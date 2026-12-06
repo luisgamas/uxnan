@@ -148,9 +148,18 @@ jobs:
         shell: bash
         run: node uxnandesktop/scripts/desktop-release-tag.mjs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
+      # Pinned to 1.99.1. Cargo 1.100 lays build-script output out as
+      # `build/<pkg>/<hash>/out`, one level deeper than before, and tauri-build
+      # 2.6.x walks up a fixed number of levels from OUT_DIR to find the
+      # profile directory: on a `--target` build (the macOS legs) it lands in
+      # `release/build/`, where `uxnan-cli` is a directory, and removing it to
+      # place the sidecar fails ("Operation not permitted"). tauri-build 2.8
+      # handles both layouts but needs the rest of Tauri moved with it —
+      # uxnandesktop/FOR-DEV.md → *Build on Cargo 1.100's layout*.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.99.1
           targets: ${{ matrix.rust-target }} # the Apple target on mac; empty otherwise
 
       - name: Cache Rust build

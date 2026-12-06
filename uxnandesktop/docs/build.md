@@ -52,6 +52,14 @@ executable: `Contents/MacOS/` in the `.app`, the install folder on Windows,
 `/usr/bin` for a deb/rpm, the mounted `usr/bin` of an AppImage, `target/debug/`
 under `tauri dev` — where `control::cli` looks for it.
 
+**Rust ≥ 1.100 and a `--target` build.** Cargo 1.100 puts build-script output
+one directory deeper, and the tauri-build this app uses then places the sidecar
+in the wrong directory — on a `--target` build (the macOS installers) it fails
+outright with "Operation not permitted". `release-desktop.yml` pins Rust 1.99.1
+until Tauri moves to a version that knows the layout (`FOR-DEV.md` → *Build on
+Cargo 1.100's layout*); locally, build with `RUSTUP_TOOLCHAIN=1.99.1` if your
+default toolchain is newer.
+
 `release-desktop.yml` names that same script (`tauriScript: npm run tauri`),
 so the released installers carry the sidecar.
 
