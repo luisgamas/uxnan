@@ -114,6 +114,50 @@ pub fn api_args(host: &str, method: &str, endpoint: &str, fields: &[Field]) -> V
     args
 }
 
+/// Longest `retry after` a call waits out by itself; a longer one (the free
+/// plan's per-minute window) is the person's to see, not worth freezing a
+/// screen over.
+const MAX_RATE_LIMIT_WAIT: Duration = Duration::from_secs(10);
+
+/// Times a call is repeated after the host asked it to wait.
+const RATE_LIMIT_RETRIES: u32 = 2;
+
+/// How long GitLab asked a rate-limited (`HTTP 429`) call to wait: `glab`
+/// reports it as `retry after 2s` / `retry after 1m0s`. `None` for any other
+/// error. Pure.
+pub fn rate_limit_wait(error: &str) -> Option<Duration> {
+    if !error.contains("429") {
+        return None;
+    }
+    let tail = error.split("retry after ").nth(1)?;
+    let spec: String = tail
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '.')
+        .collect();
+    let mut total = 0.0_f64;
+    let mut number = String::new();
+    let mut chars = spec.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_ascii_digit() || c == '.' {
+            number.push(c);
+            continue;
+        }
+        let n: f64 = number.parse().ok()?;
+        number.clear();
+        total += match c {
+            'h' => n * 3600.0,
+            'm' if chars.peek() == Some(&'s') => {
+                chars.next();
+                n / 1000.0
+            }
+            'm' => n * 60.0,
+            's' => n,
+            _ => return None,
+        };
+    }
+    (number.is_empty() && total > 0.0).then(|| Duration::from_secs_f64(total))
+}
+
 async fn api_text(
     repo: &RemoteRepository,
     method: &str,
@@ -122,7 +166,24 @@ async fn api_text(
 ) -> Result<String, AppError> {
     let args = api_args(&repo.host, method, endpoint, fields);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    GLAB.run(Some(&neutral_dir()), &refs, CLI_TIMEOUT).await
+    let mut attempt = 0;
+    loop {
+        match GLAB.run(Some(&neutral_dir()), &refs, CLI_TIMEOUT).await {
+            // A burst limit answers how long to wait: do, a couple of times,
+            // when it is short. Every call here is a read or an idempotent
+            // write, and a refused one changed nothing.
+            Err(e) if attempt < RATE_LIMIT_RETRIES => {
+                match rate_limit_wait(&e.to_string()).filter(|w| *w <= MAX_RATE_LIMIT_WAIT) {
+                    Some(wait) => {
+                        attempt += 1;
+                        tokio::time::sleep(wait + Duration::from_millis(250)).await;
+                    }
+                    None => return Err(e),
+                }
+            }
+            other => return other,
+        }
+    }
 }
 
 async fn api(
@@ -837,11 +898,18 @@ pub fn mr_detail_from_parts(p: MrParts<'_>) -> ChangeRequestDetail {
     let files = files_from_diffs(p.diffs);
     let checks = checks_from_jobs(p.jobs);
     let detailed = str_of(v, "detailed_merge_status");
+    // GitLab reports `approved: true` for a merge request nothing requires an
+    // approval of (`approvals_required: 0`), so an approval is only real when
+    // somebody gave it.
     let approved = p
         .approvals
         .get("approved")
         .and_then(Value::as_bool)
-        .unwrap_or(false);
+        .unwrap_or(false)
+        && p.approvals
+            .get("approved_by")
+            .and_then(Value::as_array)
+            .is_some_and(|by| !by.is_empty());
     ChangeRequestDetail {
         number: u64_of(v, "iid"),
         title: str_of(v, "title"),
@@ -929,9 +997,69 @@ pub async fn mr_view(
     }))
 }
 
+/// A system note's text as plain text. GitLab renders some of them as HTML
+/// (`<p>changed title from <code class="idiff">…</code>…</p>`) and some as
+/// Markdown (`marked this merge request as **ready**`); the timeline shows
+/// plain text. Only the first line is kept — the rest is a commit list. Pure.
+pub fn plain_note(body: &str) -> String {
+    let line = body.lines().next().unwrap_or("");
+    let mut text = String::with_capacity(line.len());
+    let mut in_tag = false;
+    for ch in line.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if in_tag => {}
+            _ => text.push(ch),
+        }
+    }
+    let text = text
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("**", "");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The new title in a "changed title from … to …" system note: the text of its
+/// last `<code>` element. `None` for any other note. Pure.
+fn renamed_to(body: &str) -> Option<String> {
+    let first = body.lines().next()?;
+    if !plain_note(first).starts_with("changed title from") {
+        return None;
+    }
+    let start = first.rfind("<code")?;
+    let end = first[start..].find("</code>")? + start;
+    let open = first[start..end].find('>')? + start + 1;
+    Some(plain_note(&first[open..end])).filter(|t| !t.is_empty())
+}
+
+fn blank_event(event: &str, actor: Option<String>, created_at: Option<String>) -> TimelineEvent {
+    TimelineEvent {
+        event: event.into(),
+        actor,
+        created_at,
+        body: None,
+        state: None,
+        label: None,
+        label_color: None,
+        commit_sha: None,
+        commit_message: None,
+        subject: None,
+        ref_number: None,
+        verified: None,
+    }
+}
+
 /// Notes → timeline events: comments as `commented`, an approval as
-/// `reviewed` / `APPROVED`, every other system note as `noted` with its text
-/// in `subject`. Pure.
+/// `reviewed` / `APPROVED`, a title change as `renamed`, a draft toggle as
+/// `ready_for_review` / `convert_to_draft`, every other system note as `noted`
+/// with its plain text in `subject`. State changes and label changes are not
+/// notes on GitLab — see [`timeline_from_resource_events`]. Pure.
 pub fn timeline_from_notes(notes: &Value) -> Vec<TimelineEvent> {
     notes
         .as_array()
@@ -939,31 +1067,33 @@ pub fn timeline_from_notes(notes: &Value) -> Vec<TimelineEvent> {
             rows.iter()
                 .map(|n| {
                     let body = str_of(n, "body");
-                    let system = bool_of(n, "system");
-                    let mut ev = TimelineEvent {
-                        event: "commented".into(),
-                        actor: username(n.get("author")),
-                        created_at: opt_str(n, "created_at"),
-                        body: None,
-                        state: None,
-                        label: None,
-                        label_color: None,
-                        commit_sha: None,
-                        commit_message: None,
-                        subject: None,
-                        ref_number: None,
-                        verified: None,
-                    };
-                    if !system {
+                    let mut ev = blank_event(
+                        "commented",
+                        username(n.get("author")),
+                        opt_str(n, "created_at"),
+                    );
+                    if !bool_of(n, "system") {
                         ev.body = Some(body);
                     } else if body.trim() == "approved this merge request" {
                         ev.event = "reviewed".into();
                         ev.state = Some("APPROVED".into());
+                    } else if let Some(title) = renamed_to(&body) {
+                        ev.event = "renamed".into();
+                        ev.subject = Some(title);
                     } else {
-                        ev.event = "noted".into();
-                        // A system note's first line is its sentence; the
-                        // rest (commit lists) stays out of the timeline.
-                        ev.subject = body.lines().next().map(|l| l.trim().to_string());
+                        let text = plain_note(&body);
+                        match text.as_str() {
+                            "marked this merge request as ready" => {
+                                ev.event = "ready_for_review".into();
+                            }
+                            "marked this merge request as draft" => {
+                                ev.event = "convert_to_draft".into();
+                            }
+                            _ => {
+                                ev.event = "noted".into();
+                                ev.subject = Some(text);
+                            }
+                        }
                     }
                     ev
                 })
@@ -972,7 +1102,44 @@ pub fn timeline_from_notes(notes: &Value) -> Vec<TimelineEvent> {
         .unwrap_or_default()
 }
 
-/// The timeline of a merge request or issue: its notes, oldest first.
+/// `resource_state_events` and `resource_label_events` → timeline events. On
+/// GitLab a close, a reopen, a merge and a label change are **events**, not
+/// notes — the notes endpoint never lists them. Pure.
+pub fn timeline_from_resource_events(states: &Value, labels: &Value) -> Vec<TimelineEvent> {
+    let mut events = Vec::new();
+    for e in states.as_array().into_iter().flatten() {
+        let kind = match str_of(e, "state").as_str() {
+            "closed" => "closed",
+            "reopened" => "reopened",
+            "merged" => "merged",
+            _ => continue,
+        };
+        events.push(blank_event(
+            kind,
+            username(e.get("user")),
+            opt_str(e, "created_at"),
+        ));
+    }
+    for e in labels.as_array().into_iter().flatten() {
+        let kind = match str_of(e, "action").as_str() {
+            "add" => "labeled",
+            "remove" => "unlabeled",
+            _ => continue,
+        };
+        let Some(label) = e.get("label").filter(|l| !l.is_null()) else {
+            continue;
+        };
+        let mut ev = blank_event(kind, username(e.get("user")), opt_str(e, "created_at"));
+        ev.label = opt_str(label, "name");
+        ev.label_color = opt_str(label, "color").map(|c| c.trim_start_matches('#').to_string());
+        events.push(ev);
+    }
+    events
+}
+
+/// The timeline of a merge request or issue: its notes plus its state and
+/// label events, oldest first. Only the notes are required; the events degrade
+/// to empty.
 pub async fn timeline(
     repo: &RemoteRepository,
     kind: ItemKind,
@@ -983,11 +1150,25 @@ pub async fn timeline(
         ItemKind::Change => "merge_requests",
         ItemKind::WorkItem => "issues",
     };
-    let endpoint = format!(
-        "{}/{noun}/{number}/notes?sort=asc&order_by=created_at&per_page=100",
-        project_endpoint(repo)
+    let base = format!("{}/{noun}/{number}", project_endpoint(repo));
+    let notes_endpoint = format!("{base}/notes?sort=asc&order_by=created_at&per_page=100");
+    let states_endpoint = format!("{base}/resource_state_events?per_page=100");
+    let labels_endpoint = format!("{base}/resource_label_events?per_page=100");
+    let (notes, states, labels) = tokio::join!(
+        get(repo, &notes_endpoint),
+        get(repo, &states_endpoint),
+        get(repo, &labels_endpoint),
     );
-    Ok(timeline_from_notes(&get(repo, &endpoint).await?))
+    let mut events = timeline_from_notes(&notes?);
+    events.extend(timeline_from_resource_events(
+        &states.unwrap_or(Value::Null),
+        &labels.unwrap_or(Value::Null),
+    ));
+    // GitLab stamps every record with the same UTC ISO-8601 shape, so the text
+    // sorts by time; the sort is stable, so same-instant records keep their
+    // order (notes first).
+    events.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    Ok(events)
 }
 
 /// Unresolved, resolvable discussions anchored to a file → review threads,
@@ -1374,7 +1555,30 @@ pub fn merge_fields(opts: &MergeOptions) -> Result<Vec<Field>, AppError> {
     Ok(fields)
 }
 
-/// Merge a merge request (or arm it to merge when its pipeline succeeds).
+/// Why GitLab will not merge a merge request in this `detailed_merge_status`,
+/// in words a person can act on. `None` when the status gives no reason (it is
+/// mergeable, or GitLab has not settled it). Pure.
+pub fn merge_block_reason(detailed: &str) -> Option<&'static str> {
+    Some(match detailed {
+        "draft_status" => "it is still a draft — mark it ready first",
+        "ci_must_pass" => "its pipeline has not succeeded",
+        "ci_still_running" => "its pipeline is still running",
+        "not_approved" => "it needs an approval first",
+        "requested_changes" => "changes were requested on it",
+        "discussions_not_resolved" => "it has unresolved discussions",
+        "need_rebase" => "its branch must be rebased first",
+        "conflict" => "it conflicts with the target branch",
+        "blocked_status" | "merge_request_blocked" => "another merge request blocks it",
+        "checking" | "unchecked" | "preparing" => {
+            "GitLab is still checking it — try again in a moment"
+        }
+        _ => return None,
+    })
+}
+
+/// Merge a merge request (or arm it to merge when its pipeline succeeds). A
+/// refusal GitLab answers with a bare status code (`405 Method Not Allowed`)
+/// is explained from the merge request's own merge status.
 pub async fn mr_merge(
     repo: &RemoteRepository,
     number: &str,
@@ -1382,14 +1586,26 @@ pub async fn mr_merge(
 ) -> Result<(), AppError> {
     let number = validate_number(number)?;
     let fields = merge_fields(&opts)?;
-    api(
-        repo,
-        "PUT",
-        &format!("{}/merge", mr_endpoint(repo, &number)),
-        &fields,
-    )
-    .await
-    .map(|_| ())
+    let endpoint = mr_endpoint(repo, &number);
+    match api(repo, "PUT", &format!("{endpoint}/merge"), &fields).await {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            let text = e.to_string();
+            let refused = ["405", "406", "422"].iter().any(|c| text.contains(c));
+            let reason = if refused {
+                get(repo, &endpoint)
+                    .await
+                    .ok()
+                    .and_then(|mr| merge_block_reason(&str_of(&mr, "detailed_merge_status")))
+            } else {
+                None
+            };
+            Err(match reason {
+                Some(why) => AppError::Source(format!("GitLab can't merge this yet: {why}.")),
+                None => e,
+            })
+        }
+    }
 }
 
 /// Where a merge request's head lives. `source` is the fork's project object
@@ -1773,6 +1989,90 @@ pub fn log_jobs(jobs: &Value, failed: bool) -> Vec<(u64, String)> {
         .unwrap_or_default()
 }
 
+/// The runner's timestamp prefix on a trace line: `2026-12-06T18:12:41.558651Z
+/// 01O ` (UTC time, a two-digit stream, `O`/`E` for stdout/stderr, then a space
+/// or `+` when the line continues the previous one). Returns the rest of the
+/// line.
+fn strip_trace_prefix(line: &str) -> &str {
+    let b = line.as_bytes();
+    // `YYYY-MM-DDTHH:MM:SS` then fractional seconds, `Z`, a space, `NN[OE][+]`.
+    let looks_stamped = b.len() > 28
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[10] == b'T'
+        && b[13] == b':'
+        && b[16] == b':';
+    if !looks_stamped {
+        return line;
+    }
+    let Some(z) = line.find("Z ") else {
+        return line;
+    };
+    let rest = &line[z + 2..];
+    let rb = rest.as_bytes();
+    if rb.len() >= 3
+        && rb[0].is_ascii_digit()
+        && rb[1].is_ascii_digit()
+        && matches!(rb[2], b'O' | b'E')
+    {
+        // `NNO ` before a line's text, `NNO+` before a continuation of it.
+        let after = &rest[3..];
+        return after
+            .strip_prefix('+')
+            .or_else(|| after.strip_prefix(' '))
+            .unwrap_or(after);
+    }
+    line
+}
+
+/// Whether a (cleaned) trace line is one of the runner's collapsible-section
+/// markers (`section_start:1796580745:prepare_executor`). Pure.
+fn is_section_marker(line: &str) -> bool {
+    let rest = line
+        .strip_prefix("section_start:")
+        .or_else(|| line.strip_prefix("section_end:"));
+    rest.is_some_and(|r| {
+        let mut parts = r.splitn(2, ':');
+        parts
+            .next()
+            .is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+            && parts
+                .next()
+                .is_some_and(|n| !n.is_empty() && !n.contains(char::is_whitespace))
+    })
+}
+
+/// A job trace as text a person reads. A real trace carries the runner's
+/// timestamp prefix on every line, ANSI colour sequences and the markers that
+/// make GitLab's web log collapsible; none of that belongs in a plain log
+/// view. Pure.
+pub fn clean_trace(trace: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for raw in trace.split('\n') {
+        let line = strip_trace_prefix(raw.trim_end_matches('\r'));
+        let line = crate::portscan::strip_ansi(line);
+        // A carriage return overwrites the line: the last non-empty piece shows.
+        let line = line
+            .rsplit('\r')
+            .find(|piece| !piece.is_empty())
+            .unwrap_or("")
+            .trim_end();
+        if is_section_marker(line) {
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    // The runner's own preamble leaves runs of blank lines; keep at most one.
+    let mut cleaned: Vec<&str> = Vec::with_capacity(out.len());
+    for line in &out {
+        if line.is_empty() && cleaned.last().is_none_or(|l| l.is_empty()) {
+            continue;
+        }
+        cleaned.push(line);
+    }
+    cleaned.join("\n").trim_end().to_string()
+}
+
 /// The last `n` lines of `text`, with a marker when lines were dropped. Pure.
 pub fn tail_lines(text: &str, n: usize) -> String {
     let lines: Vec<&str> = text.lines().collect();
@@ -1820,7 +2120,7 @@ pub async fn pipeline_log(
     let mut parts = Vec::with_capacity(selected.len());
     for (job, header) in selected {
         let body = match api_text(repo, "GET", &format!("{project}/jobs/{job}/trace"), &[]).await {
-            Ok(text) => text,
+            Ok(text) => clean_trace(&text),
             Err(e) => format!("(log unavailable: {e})"),
         };
         parts.push((header, body));
@@ -2165,6 +2465,149 @@ mod tests {
         assert_eq!(t[2].event, "noted");
         assert_eq!(t[2].subject.as_deref(), Some("added 2 commits"));
         assert_eq!(comments_from_notes(&notes).len(), 1);
+    }
+
+    #[test]
+    fn a_short_rate_limit_is_waited_out_and_a_long_one_is_not() {
+        let msg = |t: &str| {
+            format!("glab: HTTP 429\nglab: rate limited by burst_traffic_per_user_free_plan, retry after {t}")
+        };
+        assert_eq!(rate_limit_wait(&msg("2s")), Some(Duration::from_secs(2)));
+        assert_eq!(rate_limit_wait(&msg("1m0s")), Some(Duration::from_secs(60)));
+        assert_eq!(
+            rate_limit_wait(&msg("1.5s")),
+            Some(Duration::from_millis(1500))
+        );
+        assert_eq!(
+            rate_limit_wait(&msg("250ms")),
+            Some(Duration::from_millis(250))
+        );
+        assert_eq!(
+            rate_limit_wait(&msg("1h2m3s")),
+            Some(Duration::from_secs(3723))
+        );
+        assert_eq!(rate_limit_wait(&msg("soon")), None);
+        assert_eq!(rate_limit_wait("glab: 404 Not Found"), None);
+        assert_eq!(rate_limit_wait("HTTP 500 retry after 2s"), None);
+        assert_eq!(rate_limit_wait("HTTP 429 with no hint"), None);
+        assert!(Duration::from_secs(60) > MAX_RATE_LIMIT_WAIT);
+        assert!(Duration::from_secs(2) <= MAX_RATE_LIMIT_WAIT);
+    }
+
+    #[test]
+    fn html_and_markdown_system_notes_become_plain_text() {
+        assert_eq!(
+            plain_note("<p>changed title from <code class=\"idiff\">A &amp; B</code> to <code class=\"idiff\">A<span class=\"idiff addition\"> (edited)</span></code></p>"),
+            "changed title from A & B to A (edited)"
+        );
+        assert_eq!(
+            plain_note("marked this merge request as **ready**"),
+            "marked this merge request as ready"
+        );
+        assert_eq!(
+            plain_note("added 2 commits\n\n<ul><li>abc</li></ul>"),
+            "added 2 commits"
+        );
+        assert_eq!(plain_note(""), "");
+        assert_eq!(plain_note("a 1 &lt; 2   b"), "a 1 < 2 b");
+    }
+
+    #[test]
+    fn a_title_change_note_becomes_a_renamed_event_with_the_new_title() {
+        let body = "<p>changed title from <code class=\"idiff\">Old</code> to <code class=\"idiff\">New <b>one</b></code></p>";
+        assert_eq!(renamed_to(body).as_deref(), Some("New one"));
+        assert_eq!(renamed_to("changed the description"), None);
+        assert_eq!(renamed_to("approved this merge request"), None);
+        let notes = json!([
+            {"body": body, "system": true, "author": {"username": "ana"}, "created_at": "t"},
+            {"body": "marked this merge request as **draft**", "system": true, "author": {"username": "ana"}},
+            {"body": "marked this merge request as **ready**", "system": true, "author": {"username": "ana"}},
+            {"body": "assigned to @bo", "system": true, "author": {"username": "ana"}},
+        ]);
+        let t = timeline_from_notes(&notes);
+        let kinds: Vec<&str> = t.iter().map(|e| e.event.as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["renamed", "convert_to_draft", "ready_for_review", "noted"]
+        );
+        assert_eq!(t[0].subject.as_deref(), Some("New one"));
+        assert_eq!(t[3].subject.as_deref(), Some("assigned to @bo"));
+    }
+
+    #[test]
+    fn state_and_label_events_map_and_unknown_ones_are_skipped() {
+        let states = json!([
+            {"state": "closed", "user": {"username": "ana"}, "created_at": "t1"},
+            {"state": "locked", "user": {"username": "ana"}, "created_at": "t2"},
+            {"state": "merged", "user": {"username": "bo"}, "created_at": "t3"}
+        ]);
+        let labels = json!([
+            {"action": "add", "label": {"name": "bug", "color": "#d9534f"}, "user": {"username": "ana"}, "created_at": "t4"},
+            {"action": "remove", "label": null, "user": {"username": "ana"}, "created_at": "t5"},
+            {"action": "weird", "label": {"name": "x", "color": "#000"}, "created_at": "t6"}
+        ]);
+        let events = timeline_from_resource_events(&states, &labels);
+        let kinds: Vec<(&str, Option<&str>)> = events
+            .iter()
+            .map(|e| (e.event.as_str(), e.label.as_deref()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [("closed", None), ("merged", None), ("labeled", Some("bug"))]
+        );
+        assert_eq!(events[2].label_color.as_deref(), Some("d9534f"));
+        assert!(timeline_from_resource_events(&Value::Null, &Value::Null).is_empty());
+    }
+
+    #[test]
+    fn trace_cleaning_strips_prefixes_escapes_markers_and_carriage_returns() {
+        let trace = [
+            "2026-12-06T18:12:25.616386Z 00O section_start:1796580745:prepare_executor\r\u{1b}[0K",
+            "2026-12-06T18:12:25.616390Z 00O+\u{1b}[0K\u{1b}[36;1mPreparing environment\u{1b}[0;m",
+            "2026-12-06T18:12:41.558651Z 01O \u{1b}[32;1m$ echo hi\u{1b}[0;m",
+            "2026-12-06T18:12:41.558677Z 01E boom",
+            "2026-12-06T18:12:41.558678Z 00O ",
+            "2026-12-06T18:12:41.558679Z 00O ",
+            "progress 10%\rprogress 100%",
+            "a line without a prefix",
+            "2026-12-06T18:12:41.663526Z 00O section_end:1796580761:step_script\r\u{1b}[0K",
+            "",
+        ]
+        .join("\n");
+        assert_eq!(
+            clean_trace(&trace),
+            "Preparing environment\n$ echo hi\nboom\n\nprogress 100%\na line without a prefix"
+        );
+        // A line that only looks like a section marker stays.
+        assert_eq!(
+            clean_trace("section_start: not a marker"),
+            "section_start: not a marker"
+        );
+        assert_eq!(clean_trace(""), "");
+        // Something that looks like a timestamp but is not a runner prefix stays.
+        assert_eq!(
+            clean_trace("2026-12-06T18:12:41Z built it"),
+            "2026-12-06T18:12:41Z built it"
+        );
+    }
+
+    #[test]
+    fn merge_refusals_are_explained_in_the_merge_requests_own_terms() {
+        for (status, needle) in [
+            ("draft_status", "draft"),
+            ("ci_must_pass", "pipeline has not succeeded"),
+            ("ci_still_running", "still running"),
+            ("not_approved", "approval"),
+            ("discussions_not_resolved", "unresolved"),
+            ("need_rebase", "rebased"),
+            ("conflict", "conflicts"),
+            ("checking", "try again"),
+        ] {
+            let why = merge_block_reason(status).unwrap_or_else(|| panic!("{status}"));
+            assert!(why.contains(needle), "{status}: {why}");
+        }
+        assert_eq!(merge_block_reason("mergeable"), None);
+        assert_eq!(merge_block_reason("something_new"), None);
     }
 
     #[test]

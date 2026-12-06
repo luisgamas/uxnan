@@ -42,12 +42,12 @@ runtime copied, verified, to a per-user folder and run as the user's service
 from the first launch, updated with the app, switched atomically with rollback
 (`bridgeclient/runtime.rs`, `docs/bridge-runtime.md`) — and **a welcome tour
 that leaves it ready**: the agents found turned on (one owner with Settings →
-Agents) and a phone paired with the running bridge's QR. 1,238 Rust tests (775 unit in the app crate + 24 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 19 in `uxnan-cli` + 321
-in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (29 against the daemon itself) + 51
-integration), of which 56 are ignored probes that need something real to talk to
+Agents) and a phone paired with the running bridge's QR. 1,257 Rust tests (784 unit in the app crate + 24 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 19 in `uxnan-cli` + 321
+in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (29 against the daemon itself) + 61
+integration), of which 63 are ignored probes that need something real to talk to
 (one copies and runs a built bridge runtime, 48 live SSH probes — 3 of them against a **Linux host in a
 container**, `npm run test:ssh:linux` — and 7 supervised live
-GitHub tests) + 2,299 frontend Vitest tests across two
+GitHub tests and 7 supervised live GitLab tests) + 2,294 frontend Vitest tests across two
 projects — pure logic and **Svelte
 component tests** — plus a **real E2E suite** (WebdriverIO + tauri-driver: 8
 journeys, 24 tests, green on Windows, plus an opt-in GitHub journey pending its
@@ -375,8 +375,12 @@ Continue as chat / Open in terminal, holds and the sessions list — is built
   head-guarded merge with its policy, auto-merge), issues (list, detail, create
   with labels/assignees, comment, close/reopen, edit), pipelines (list, failed
   job log tails, retry, cancel), unresolved discussions and fork-aware checkout,
-  contract-tested against captured gitlab.com payloads and a stand-in `glab`
-  (**live signed-in validation still owed**, see below). The dock names the
+  contract-tested against captured gitlab.com payloads — public-project and
+  sandbox captures — and a stand-in `glab`, and **validated live against gitlab.com**
+  by a supervised suite (`tests/gitlab_live.rs`, 7 ignored tests;
+  `docs/gitlab-sandbox-runbook.md` has what it found). Still unexercised: a
+  self-hosted instance, a subgroup, a fork and protected-branch rules
+  (`FOR-HUMAN.md`). The dock names the
   provider (mark, name, *Self-hosted at <host>*) or an unknown host, and tells a
   missing CLI from a signed-out one. **Fix with agent** hands a change's failing
   checks (log tail) and unresolved threads to the worktree's agent chat as one
@@ -768,23 +772,20 @@ leaving it alone.
 ## Source providers (GitHub, GitLab) — follow-ups ☐
 
 **GitLab (`glab`) — open items:**
-- [ ] **Live validation against a signed-in account** — the adapter is contract-tested
-      against captured public gitlab.com payloads (`tests/fixtures/gitlab/`,
-      `src-tauri/src/source/gitlab/fixture_tests.rs`) and a stand-in `glab`
-      (`src-tauri/tests/gitlab_cli.rs`), but notes, discussions, labels, members and
-      job logs need a signed-in account even on public projects (their fixtures are
-      modeled on the documented shape), and no write has run against a real instance.
-      **Where:** an ignored `src-tauri/tests/gitlab_live.rs` mirroring
-      `github_live.rs`, plus re-capturing the modeled fixtures. **Blocked on** the
-      maintainer's GitLab sandbox (`FOR-HUMAN.md` → *GitLab live validation*).
 - [ ] **Request reviewers on GitLab** — needs a username → user-id lookup
       (`reviewer_ids`). **Where:** `source/gitlab.rs` + flip `capabilities().reviewers`.
 - [ ] **Merge-request commits in the timeline** and a per-row CI roll-up in the
       merge-request list (today: no per-row call, so rows show no CI icon).
       **Where:** `source/gitlab.rs` `timeline` / `mr_list`.
 - [ ] **Clone a GitLab project from Add project** (`glab repo clone` exists in the
-      adapter; the dialog's input parser and tab are GitHub-only).
-      **Where:** `src/lib/source/input.ts` + `DirectoryPicker.svelte`.
+      adapter and cloned a private project live; the dialog's input parser and tab
+      are GitHub-only). `glab repo clone` authenticates **git** through whatever
+      credential helper the machine has, not through `glab`'s own session — with a
+      stale Keychain entry for gitlab.com it fails with "could not read Username".
+      The live suite hands git `glab auth git-credential` through the child's
+      environment; the dialog must do the same (or surface that error).
+      **Where:** `src/lib/source/input.ts` + `DirectoryPicker.svelte`, and
+      `gitlab::clone` for the credential environment.
 - [ ] **Re-run a whole pipeline** (GitLab only retries failed jobs; a fresh pipeline
       for the ref is a different action). Declared unsupported until designed.
 

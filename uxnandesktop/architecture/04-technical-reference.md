@@ -161,8 +161,10 @@ Estas son las funcionalidades **estrictamente necesarias** para un ADE ligero qu
       layer (`source/model.rs`, capability-gated) with a `glab`-backed adapter
       (merge requests, issues, pipelines, discussions, policy-driven head-guarded
       merge), self-hosted instances counted only when `glab` is signed in to them,
-      and **Fix with agent** for failing checks and unresolved threads. Live
-      signed-in validation is still owed (`FOR-DEV.md → "Source providers"`).
+      and **Fix with agent** for failing checks and unresolved threads. Validated
+      live against gitlab.com with a supervised sandbox suite
+      (`docs/gitlab-sandbox-runbook.md`); self-hosted instances, subgroups, forks
+      and protected-branch rules are still unexercised (`FOR-HUMAN.md`).
 
 #### T3.3 - Navegador Embebido
 

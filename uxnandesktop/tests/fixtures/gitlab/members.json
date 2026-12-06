@@ -1,43 +1,37 @@
 {
-  "$comment": "Hand-written from the GitLab REST API documentation and glab's source, because this endpoint answers only to a signed-in account even on a public project. NOT a capture: re-check it against a real signed-in response (FOR-HUMAN in uxnandesktop/FOR-HUMAN.md).",
-  "modeled": true,
-  "modeledFrom": "GET /projects/:id/members/all?per_page=100 (Members API)",
+  "$comment": "Frozen capture of a real GitLab response for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs or capture-sandbox.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/luisgamas%2Fuxnan-gitlab-sandbox/members/all?per_page=100",
+  "capturedFrom": "luisgamas/uxnan-gitlab-sandbox",
+  "capturedAt": "2026-12-06",
+  "sanitized": [
+    "avatar URLs dropped (they hash the account's email address)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
   "payload": [
     {
-      "id": 21,
-      "username": "maintainer-a",
-      "name": "Maintainer-A",
+      "id": 12253650,
+      "username": "luisgamas",
+      "public_email": "",
+      "name": "Luis Gamas",
       "state": "active",
       "locked": false,
       "avatar_url": null,
-      "web_url": "https://gitlab.com/maintainer-a",
-      "access_level": 40,
-      "created_at": "2025-01-01T00:00:00.000Z",
-      "expires_at": null
-    },
-    {
-      "id": 22,
-      "username": "developer-b",
-      "name": "Developer-B",
-      "state": "active",
-      "locked": false,
-      "avatar_url": null,
-      "web_url": "https://gitlab.com/developer-b",
-      "access_level": 30,
-      "created_at": "2025-02-01T00:00:00.000Z",
-      "expires_at": null
-    },
-    {
-      "id": 23,
-      "username": "former-c",
-      "name": "Former-C",
-      "state": "blocked",
-      "locked": false,
-      "avatar_url": null,
-      "web_url": "https://gitlab.com/former-c",
-      "access_level": 30,
-      "created_at": "2025-03-01T00:00:00.000Z",
-      "expires_at": null
+      "web_url": "https://gitlab.com/luisgamas",
+      "access_level": 50,
+      "created_at": "2026-12-06T18:00:05.820Z",
+      "created_by": {
+        "id": 12253650,
+        "username": "luisgamas",
+        "public_email": "",
+        "name": "Luis Gamas",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/luisgamas"
+      },
+      "expires_at": null,
+      "membership_state": "active"
     }
   ]
 }

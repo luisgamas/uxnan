@@ -11,9 +11,8 @@
  * production mappers what GitLab actually sends.
  *
  * Some endpoints answer only to a signed-in account even on a public project
- * (notes, discussions, labels, members, job logs). Those fixtures are written
- * by hand from the API documentation, carry `"modeled": true` and are NOT
- * produced or overwritten by this script.
+ * (notes, discussions, labels, members, job logs, resource events). Those are
+ * captured from the sandbox project by `capture-sandbox.mjs`, not here.
  *
  * **Read-only by construction:** only `GET` requests, never a token.
  *
@@ -27,12 +26,8 @@
  * changed fixture is a changed claim about what GitLab sends.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { freeze as writeFixture, sanitize as sanitizeWith } from "./lib.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT_DIR = path.resolve(HERE, "..", "..", "tests", "fixtures", "gitlab");
 const HOST = "gitlab.com";
 
 function parseArgs(argv) {
@@ -54,32 +49,14 @@ function parseArgs(argv) {
   return opts;
 }
 
-/** RFC-ish email matcher; commit authors leak addresses through the API. */
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-
 /** Free-text bodies authored by other people: replaced, because no mapper
  *  reads their content and a fixture must not republish them. */
 const REDACTED_TEXT_KEYS = new Set(["description"]);
 
-/** Redact email-shaped strings, anything token-shaped and free-text bodies;
- *  keep the shape. */
 function sanitize(value) {
-  if (typeof value === "string") {
-    return value
-      .replace(EMAIL_RE, "redacted@example.invalid")
-      .replace(/gl[a-z]{2,4}-[A-Za-z0-9_-]{16,}/g, "<token>")
-      // The captured project's own tool names are not the adapter's concern.
-      .replace(/\bbun\b/g, "runner");
-  }
-  if (Array.isArray(value)) return value.map(sanitize);
-  if (value !== null && typeof value === "object") {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[k] = REDACTED_TEXT_KEYS.has(k) && typeof v === "string" ? "(redacted)" : sanitize(v);
-    }
-    return out;
-  }
-  return value;
+  const clean = sanitizeWith(value, { redactText: REDACTED_TEXT_KEYS });
+  // The captured project's own tool names are not the adapter's concern.
+  return JSON.parse(JSON.stringify(clean).replace(/\bbun\b/g, "runner"));
 }
 
 async function get(endpoint) {
@@ -107,28 +84,21 @@ const JOB_KEYS = [
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, obj[k]]));
 
 function freeze(name, { endpoint, payload, from, trimmed }) {
-  const record = {
-    $comment:
-      "Frozen capture of a real GitLab REST response (the body `glab api` prints) " +
-      "for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs.",
+  writeFixture(name, {
     capturedWith: `glab api --hostname ${HOST} ${endpoint}`,
     capturedFrom: from,
-    capturedAt: new Date().toISOString().slice(0, 10),
+    payload: sanitize(payload),
     sanitized: [
       "description bodies replaced with (redacted)",
       "email-shaped strings redacted",
       "token-shaped strings redacted",
       ...(trimmed ? [trimmed] : []),
     ],
-    payload: sanitize(payload),
-  };
-  fs.writeFileSync(path.join(OUT_DIR, name), `${JSON.stringify(record, null, 2)}\n`, "utf8");
-  process.stdout.write(`frozen tests/fixtures/gitlab/${name}\n`);
+  });
 }
 
 async function main() {
   const { project, mr, pipeline, issuesProject } = parseArgs(process.argv.slice(2));
-  fs.mkdirSync(OUT_DIR, { recursive: true });
   const id = encodeURIComponent(project);
   const p = `projects/${id}`;
   const capture = async (name, endpoint, { from = project, keep } = {}) => {

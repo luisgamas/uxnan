@@ -1146,6 +1146,10 @@
         return st.t("source.timeline.readyForReview");
       case "convert_to_draft":
         return st.t("source.timeline.convertToDraft");
+      // A provider's own one-line note: its sentence is the subject, so there
+      // is no verb to put in front of it.
+      case "noted":
+        return "";
       default:
         return ev.event;
     }
@@ -1325,7 +1329,7 @@
       </span>
       <div class={cn("flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1", text.body)}>
         {#if ev.actor}<span class="font-medium text-foreground">{ev.actor}</span>{/if}
-        <span class="text-muted-foreground">{eventVerb(ev)}</span>
+        {#if eventVerb(ev)}<span class="text-muted-foreground">{eventVerb(ev)}</span>{/if}
         {#if ev.label}
           <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px]" style={labelStyle(ev.labelColor)}>{ev.label}</span>
         {/if}

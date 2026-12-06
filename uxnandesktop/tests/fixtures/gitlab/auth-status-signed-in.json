@@ -1,6 +1,11 @@
 {
-  "$comment": "Hand-written from the GitLab REST API documentation and glab's source, because this endpoint answers only to a signed-in account even on a public project. NOT a capture: re-check it against a real signed-in response (FOR-HUMAN in uxnandesktop/FOR-HUMAN.md).",
-  "modeled": true,
-  "modeledFrom": "glab auth status --all --output json (hostStatus struct: host, state=success|error, user, error, token_source, git_protocol, api_protocol, api_endpoint, graphql_endpoint, ssh_host)",
-  "payloadText": "{\"hosts\": [{\"host\": \"gitlab.com\", \"state\": \"success\", \"user\": \"sample-user\", \"token_source\": \"keyring\", \"git_protocol\": \"ssh\", \"api_protocol\": \"https\", \"api_endpoint\": \"https://gitlab.com/api/v4/\", \"graphql_endpoint\": \"https://gitlab.com/api/graphql/\"}, {\"host\": \"gitlab.example.com\", \"state\": \"success\", \"user\": \"sample-user\", \"token_source\": \"keyring\", \"git_protocol\": \"ssh\", \"api_protocol\": \"https\", \"api_endpoint\": \"https://gitlab.example.com/api/v4/\", \"graphql_endpoint\": \"https://gitlab.example.com/api/graphql/\", \"ssh_host\": \"ssh.gitlab.example.com\"}, {\"host\": \"git.other.example\", \"state\": \"error\", \"error\": \"GET https://git.other.example/api/v4/user: 401 {message: 401 Unauthorized}\", \"token_source\": \"config\", \"api_endpoint\": \"https://git.other.example/api/v4/\", \"graphql_endpoint\": \"https://git.other.example/api/graphql/\"}]}"
+  "$comment": "Frozen capture of a real GitLab response for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs or capture-sandbox.mjs.",
+  "capturedWith": "glab auth status --all --output json",
+  "capturedFrom": "gitlab.com",
+  "capturedAt": "2026-12-06",
+  "sanitized": [
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payloadText": "{\"hosts\":[{\"host\":\"gitlab.com\",\"state\":\"success\",\"user\":\"luisgamas\",\"token_source\":\"keyring\",\"git_protocol\":\"https\",\"api_protocol\":\"https\",\"api_endpoint\":\"https://gitlab.com/api/v4/\",\"graphql_endpoint\":\"https://gitlab.com/api/graphql/\"}]}"
 }

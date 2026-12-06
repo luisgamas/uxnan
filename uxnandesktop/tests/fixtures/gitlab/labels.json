@@ -1,33 +1,37 @@
 {
-  "$comment": "Hand-written from the GitLab REST API documentation and glab's source, because this endpoint answers only to a signed-in account even on a public project. NOT a capture: re-check it against a real signed-in response (FOR-HUMAN in uxnandesktop/FOR-HUMAN.md).",
-  "modeled": true,
-  "modeledFrom": "GET /projects/:id/labels?per_page=100 (Labels API)",
+  "$comment": "Frozen capture of a real GitLab response for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs or capture-sandbox.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/luisgamas%2Fuxnan-gitlab-sandbox/labels?per_page=100",
+  "capturedFrom": "luisgamas/uxnan-gitlab-sandbox",
+  "capturedAt": "2026-12-06",
+  "sanitized": [
+    "avatar URLs dropped (they hash the account's email address)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
   "payload": [
     {
-      "id": 1,
+      "id": 56508985,
       "name": "bug",
       "description": null,
-      "color": "#d9534f",
       "text_color": "#FFFFFF",
-      "open_issues_count": 3,
-      "closed_issues_count": 10,
-      "open_merge_requests_count": 1,
+      "description_html": "",
+      "color": "#d9534f",
+      "archived": false,
       "subscribed": false,
       "priority": null,
       "is_project_label": true
     },
     {
-      "id": 2,
-      "name": "type::maintenance",
-      "description": "Scoped label",
-      "color": "#6699cc",
+      "id": 56509115,
+      "name": "documentation",
+      "description": null,
       "text_color": "#FFFFFF",
-      "open_issues_count": 0,
-      "closed_issues_count": 0,
-      "open_merge_requests_count": 2,
+      "description_html": "",
+      "color": "#428bca",
+      "archived": false,
       "subscribed": false,
       "priority": null,
-      "is_project_label": false
+      "is_project_label": true
     }
   ]
 }

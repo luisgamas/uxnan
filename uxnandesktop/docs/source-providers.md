@@ -75,6 +75,32 @@ name. What GitLab does differently is shown as it is, not mapped onto GitHub:
 GitLab list rows carry no per-row CI roll-up (it would cost one call per row);
 the detail and the branch's change request do.
 
+How GitLab's own behavior shows through (each one observed against a real
+account, see [`gitlab-sandbox-runbook.md`](gitlab-sandbox-runbook.md)):
+
+- **The timeline is three reads, not one.** Comments and system notes come from
+  the notes endpoint; a close, reopen, merge and every label change are separate
+  events GitLab keeps out of the notes, so they are read too and merged by time.
+  System notes are shown as plain text (GitLab sends some as HTML or Markdown).
+- **A draft is a title prefix.** The title is shown as GitLab holds it
+  (`Draft: …`) next to the draft marker, so editing it in place can never
+  silently mark the request ready.
+- **Approval is whatever GitLab accepts.** With no approval rule on the project
+  an author can approve their own request; a review decision is shown only when
+  someone actually approved (GitLab reports `approved: true` for a request that
+  needs none).
+- **"Update branch" appears when GitLab says the branch is behind**, which under
+  its default merge-commit method it never is; a fast-forward or semi-linear
+  project does.
+- **Pipeline logs are read from each job's trace and cleaned** — the runner's
+  timestamp prefixes, colour sequences and section-fold markers are removed.
+- **A short rate limit is waited out.** The free plan limits bursts per user;
+  GitLab says how long to wait, and a wait of ten seconds or less is honored
+  (twice at most) before the call is reported as failed.
+- **A refused merge is explained** from the request's merge status (still a
+  draft, pipeline not green, unresolved discussions…) because GitLab itself
+  answers a bare `405 Method Not Allowed`.
+
 ## Clone and add a project
 
 Open **Add project** from the Projects sidebar. The dialog starts in **Auto** mode,
@@ -514,12 +540,13 @@ never a token, never a body).
 
 - **WSL repos:** a Windows `gh`/`glab` can't see a `\\wsl.localhost\…`
   checkout, so source features degrade to "no provider" for WSL worktrees.
-- **GitLab is validated against captured public gitlab.com responses and a
-  stand-in `glab`, not yet against a signed-in account** — the writes (create,
-  approve, merge, rebase, retry…) and a self-hosted instance still owe a
-  supervised run (`FOR-HUMAN.md`). Notes, discussions, labels, members and job
-  logs need a signed-in account even on public projects, so their fixtures are
-  modeled on the API's documented shape.
+- **GitLab is validated live against gitlab.com, not yet against a self-hosted
+  instance.** A supervised suite drives every read and write the adapter offers
+  against a disposable private project, and the fixtures that need a signed-in
+  account are captures from it — [`gitlab-sandbox-runbook.md`](gitlab-sandbox-runbook.md)
+  records what it found and what one account cannot check (a self-hosted
+  instance, a subgroup, a fork, protected branches and required approvals —
+  `FOR-HUMAN.md`).
 - **Other providers** (Bitbucket, Gitea, Azure DevOps…) are not covered; their
   hosts show as an unknown provider.
 - **Native (no-CLI) sign-in:** a device-flow login + OS-keychain token — which

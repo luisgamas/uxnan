@@ -1,0 +1,91 @@
+{
+  "$comment": "Frozen capture of a real GitLab response for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs or capture-sandbox.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/luisgamas%2Fuxnan-gitlab-sandbox/merge_requests/1/resource_label_events?per_page=100",
+  "capturedFrom": "luisgamas/uxnan-gitlab-sandbox",
+  "capturedAt": "2026-12-06",
+  "sanitized": [
+    "avatar URLs dropped (they hash the account's email address)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payload": [
+    {
+      "id": 621720193,
+      "user": {
+        "id": 12253650,
+        "username": "luisgamas",
+        "public_email": "",
+        "name": "Luis Gamas",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/luisgamas"
+      },
+      "created_at": "2026-12-06T18:13:13.746Z",
+      "resource_type": "MergeRequest",
+      "resource_id": 582579250,
+      "label": {
+        "id": 56508985,
+        "name": "bug",
+        "description": null,
+        "text_color": "#FFFFFF",
+        "description_html": "",
+        "color": "#d9534f",
+        "archived": false
+      },
+      "action": "add"
+    },
+    {
+      "id": 621720194,
+      "user": {
+        "id": 12253650,
+        "username": "luisgamas",
+        "public_email": "",
+        "name": "Luis Gamas",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/luisgamas"
+      },
+      "created_at": "2026-12-06T18:13:13.746Z",
+      "resource_type": "MergeRequest",
+      "resource_id": 582579250,
+      "label": {
+        "id": 56509115,
+        "name": "documentation",
+        "description": null,
+        "text_color": "#FFFFFF",
+        "description_html": "",
+        "color": "#428bca",
+        "archived": false
+      },
+      "action": "add"
+    },
+    {
+      "id": 621720215,
+      "user": {
+        "id": 12253650,
+        "username": "luisgamas",
+        "public_email": "",
+        "name": "Luis Gamas",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/luisgamas"
+      },
+      "created_at": "2026-12-06T18:13:15.653Z",
+      "resource_type": "MergeRequest",
+      "resource_id": 582579250,
+      "label": {
+        "id": 56508985,
+        "name": "bug",
+        "description": null,
+        "text_color": "#FFFFFF",
+        "description_html": "",
+        "color": "#d9534f",
+        "archived": false
+      },
+      "action": "remove"
+    }
+  ]
+}
