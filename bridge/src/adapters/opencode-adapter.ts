@@ -778,7 +778,11 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
           const text = event.windowTooSmall
             ? this.#windowTooSmallText(run, event.message)
             : event.message;
-          this.#finish(run, { type: 'turn_error', text });
+          this.#finish(run, {
+            type: 'turn_error',
+            text,
+            ...(event.usageLimit !== undefined ? { usageLimit: event.usageLimit } : {}),
+          });
         }
         return;
       }
@@ -946,7 +950,7 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
           text: string;
           usage: { tokens: number; contextWindow?: number } | undefined;
         }
-      | { type: 'turn_error'; text: string }
+      | { type: 'turn_error'; text: string; usageLimit?: { resetsAt?: number } }
       | { type: 'turn_aborted' },
   ): void {
     run.finished = true;
@@ -962,7 +966,14 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
         data: { text: end.text, ...(end.usage !== undefined ? { usage: end.usage } : {}) },
       });
     } else if (end.type === 'turn_error') {
-      this.emit({ type: 'turn_error', ...base, data: { text: end.text } });
+      this.emit({
+        type: 'turn_error',
+        ...base,
+        data: {
+          text: end.text,
+          ...(end.usageLimit !== undefined ? { usageLimit: end.usageLimit } : {}),
+        },
+      });
     } else {
       this.emit({ type: 'turn_aborted', ...base });
     }

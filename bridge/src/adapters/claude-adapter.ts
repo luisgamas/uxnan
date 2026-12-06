@@ -284,11 +284,25 @@ export interface ClaudeEvent {
     | 'task_started'
     | 'task_ended'
     | 'permission_request'
+    /** `rate_limit_event`: where the plan's usage window stands. */
+    | 'rate_limit'
     | 'other';
   sessionId?: string;
   text?: string;
   /** Only for `api_retry`: the attempt that just failed, how many the CLI allows, the wait, the HTTP status. */
   retry?: { attempt: number; maxRetries: number; delayMs: number; status?: number };
+  /**
+   * Only for `assistant_text`: the API error the message stands for, as the
+   * CLI names it on the line's `error` (`rate_limit`, `billing_error`, …) —
+   * verified on a real limit (2.1.336: `"error":"rate_limit"`, status 429).
+   */
+  apiError?: string;
+  /**
+   * Only for `rate_limit`: whether the window still admits requests
+   * (`allowed`, `allowed_warning`) or refuses them (`rejected`), and when it
+   * resets (epoch ms; the CLI sends seconds).
+   */
+  rateLimit?: { status: string; resetsAt?: number };
   /**
    * Only for `replay`: the `uuid` the adapter gave a message it wrote to stdin,
    * echoed back by `--replay-user-messages` the moment the CLI reads it.
@@ -567,12 +581,30 @@ export function parseClaudeLine(line: string): ClaudeEvent | null {
       // the full input context at that point) — a fallback for turns whose final
       // `result` event omits usage, so the context meter still fills in.
       const usage = message && isRecord(message['usage']) ? message['usage'] : undefined;
+      const apiError = typeof parsed['error'] === 'string' ? parsed['error'] : undefined;
       return {
         kind: 'assistant_text',
         ...base,
         text,
         ...(toolUses.length > 0 ? { toolUses } : {}),
         ...(usage !== undefined ? { usage } : {}),
+        ...(apiError !== undefined ? { apiError } : {}),
+      };
+    }
+    case 'rate_limit_event': {
+      // The CLI's schema (2.1.336): `rate_limit_info: { status, resetsAt
+      // (unix seconds), rateLimitType, … }`.
+      const info = isRecord(parsed['rate_limit_info']) ? parsed['rate_limit_info'] : undefined;
+      const status = typeof info?.['status'] === 'string' ? info['status'] : undefined;
+      if (status === undefined) return { kind: 'other', ...base };
+      const resetsAt = info?.['resetsAt'];
+      return {
+        kind: 'rate_limit',
+        ...base,
+        rateLimit: {
+          status,
+          ...(typeof resetsAt === 'number' && resetsAt > 0 ? { resetsAt: resetsAt * 1000 } : {}),
+        },
       };
     }
     case 'user': {
@@ -633,6 +665,15 @@ export function parseClaudeLine(line: string): ClaudeEvent | null {
     default:
       return { kind: 'other', ...base };
   }
+}
+
+/**
+ * Whether an assistant message's API `error` is the plan's or the account's
+ * usage limit (`rate_limit` — the 5-hour and weekly windows; `billing_error` —
+ * a spend cap), rather than an error the person can fix by retrying now.
+ */
+export function isLimitError(apiError: string | undefined): boolean {
+  return apiError === 'rate_limit' || apiError === 'billing_error';
 }
 
 /** Whether a failed `result` says the resumed session does not exist — the
@@ -959,6 +1000,11 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
     let resolvedModel: string | undefined;
     let errored = false;
     let completed = false;
+    // The plan's usage limit stopped this turn: an assistant message stood for
+    // a `rate_limit` / `billing_error` API error, or a `rate_limit_event` said
+    // `rejected`. Its reset (epoch ms) comes from the latest such event.
+    let limited = false;
+    let limitResetsAt: number | undefined;
     // The most recent assistant-message usage, used if the `result` event omits
     // its own usage (so the context meter still reports tokens).
     let lastUsage: unknown;
@@ -1250,6 +1296,12 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
           });
         }
       }
+      if (event.kind === 'rate_limit' && event.rateLimit) {
+        if (event.rateLimit.resetsAt !== undefined) limitResetsAt = event.rateLimit.resetsAt;
+        if (event.rateLimit.status === 'rejected') limited = true;
+        return;
+      }
+      if (event.kind === 'assistant_text' && isLimitError(event.apiError)) limited = true;
       if (subagent) return; // everything below folds into the MAIN message only
       if (event.kind === 'api_retry' && event.retry) {
         // One line per turn, replaced in place by each new attempt.
@@ -1356,7 +1408,12 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
             type: 'turn_error',
             threadId,
             turnId,
-            data: { text: reason && reason.length > 0 ? reason : 'claude error' },
+            data: {
+              text: reason && reason.length > 0 ? reason : 'claude error',
+              ...(limited
+                ? { usageLimit: limitResetsAt !== undefined ? { resetsAt: limitResetsAt } : {} }
+                : {}),
+            },
           });
         } else {
           // Prefer the accumulated assistant envelopes (`full`) — they are the

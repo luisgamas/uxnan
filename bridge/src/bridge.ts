@@ -18,6 +18,7 @@ import {
   LOCAL_CONTROL_FILE,
   directRoute,
   StreamNotification,
+  CONTINUE_AFTER_LIMIT_TEXT,
   isDesktopClientId,
   localReceiverId,
   makeNotification,
@@ -38,6 +39,7 @@ import {
   type HistoryChangedParams,
   type ThreadDeletedParams,
   type ThreadUpdatedParams,
+  type TurnUpdatedParams,
 } from '@uxnan/shared';
 import type { BridgeContext } from './bridge-context.js';
 import { HandlerRouter } from './handler-router.js';
@@ -93,6 +95,10 @@ import { MetricsService } from './metrics/metrics-service.js';
 import { MetricsStore } from './metrics/metrics-store.js';
 import { AgentManager } from './agents/agent-manager.js';
 import { KeepAwake, type KeepAwakeSpawner } from './power/keep-awake.js';
+import { TurnCheckpoints } from './agents/turn-checkpoints.js';
+import { LimitContinuations } from './agents/limit-continuations.js';
+import { turnRuntimeOptions } from './handlers/turn-runtime.js';
+import { CheckpointService } from './workspace/checkpoint-service.js';
 import { SessionHolds } from './agents/session-holds.js';
 import { SessionTitles } from './agents/session-titles.js';
 import { EchoAgentAdapter } from './adapters/echo-agent-adapter.js';
@@ -305,7 +311,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
   const sessionRegistry = new SessionRegistry();
   const trustStore = new FileTrustStore(state);
   const metricsStore = new MetricsStore(state);
-  const threadStore = new ThreadStore(state, metricsStore, ledger);
+  const threadStore = new ThreadStore(state, metricsStore, ledger, { now });
   // Bridge-owned profile metrics: every conversation, turn, token report,
   // session and Git action is retained in a durable ledger and sealed into the
   // tamper-proof backup file. The phone reads these over `metrics/*`.
@@ -450,7 +456,15 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     enabled: options.keepAwake === true && config.keepAwakeWhileWorking,
     ...(options.keepAwakeSpawn !== undefined ? { spawn: options.keepAwakeSpawn } : {}),
   });
+  // Working-tree snapshots: one service (it serializes `checkpoints.json`),
+  // and the turn checkpoints the manager takes around every turn it drives.
+  const checkpoints = new CheckpointService(state, {
+    maxPerProject: config.checkpointMaxPerProject,
+    ttlDays: config.checkpointTtlDays,
+  });
+  const turnCheckpoints = new TurnCheckpoints({ checkpoints, store: threadStore, now, logger });
   const agentManager = new AgentManager({
+    turnCheckpoints,
     store: threadStore,
     notify: (message) => sessionRegistry.broadcast(message),
     now,
@@ -499,6 +513,11 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
         threadId: change.threadId,
         rev: change.rev,
       } satisfies ThreadDeletedParams);
+      return;
+    }
+    if (change.type === 'turn') {
+      const { type: _type, ...params } = change;
+      broadcast(StreamNotification.TurnUpdated, params satisfies TurnUpdatedParams);
       return;
     }
     const activeTurnId = agentManager.activeTurnId(change.thread.id);
@@ -790,6 +809,18 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
   );
   await updater.init();
 
+  // "Continue when it resets" after a usage limit: the bridge holds the timer.
+  // It sends the way `turn/send` does — the conversation's own agent, model,
+  // folder and access mode (refused while a terminal holds the session).
+  const limitContinuations = new LimitContinuations({
+    store: threadStore,
+    send: async (threadId) => {
+      const options = await turnRuntimeOptions(context, threadId, undefined);
+      await agentManager.sendTurn(threadId, CONTINUE_AFTER_LIMIT_TEXT, options);
+    },
+    now,
+    logger,
+  });
   const context: BridgeContext = {
     version: BRIDGE_VERSION,
     startedAt,
@@ -817,6 +848,9 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     presence,
     host,
     browse,
+    checkpoints,
+    turnCheckpoints,
+    limitContinuations,
     pushService,
     logger,
     relayConnected: () => relayService?.status().state === 'connected',
@@ -840,6 +874,10 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
 
   const router = new HandlerRouter(context);
   registerAllHandlers(router);
+  // Continuations scheduled before a restart are re-armed (or sent, when due).
+  await limitContinuations
+    .init()
+    .catch((err: unknown) => logger.warn(`failed to re-arm continuations: ${String(err)}`));
   // Idle until a client reads a conversation; stopped with the bridge.
   historyWatcher.start();
 
@@ -1087,6 +1125,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       await historyWatcher.stop();
       await viewMcp.close();
       clearInterval(updateTimer);
+      limitContinuations.stop();
       await agentManager.stopAll();
       keepAwake.stop();
       if (childLedger) {

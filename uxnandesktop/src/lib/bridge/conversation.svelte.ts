@@ -24,6 +24,7 @@ import type {
   QueuePausedReason,
   Turn,
   TurnList,
+  TurnUsageLimit,
 } from '$shared/models/thread';
 import type {
   ApprovalResolvedParams,
@@ -35,6 +36,8 @@ import type {
   ThinkingDeltaParams,
   TurnCompletedParams,
   TurnCreatedParams,
+  TurnErrorParams,
+  TurnUpdatedParams,
   TurnUsage,
 } from '$shared/jsonrpc/notifications';
 import type {
@@ -90,12 +93,37 @@ const TIMELINE_METHODS = new Set([
   'stream/turn/error',
   'stream/turn/aborted',
   'stream/turn/cancelled',
+  'stream/turn/updated',
   'stream/queue/updated',
   'stream/model/resolved',
   'stream/approval/resolved',
   'stream/question/resolved',
   'stream/history/changed',
 ]);
+
+/**
+ * A turn's usage limit on this machine's clock. The bridge sends ages ("resets
+ * in", "continues in") because two clocks never agree; each is turned into a
+ * moment here, the instant it arrives, and counted down from there.
+ */
+export interface LocalUsageLimit {
+  agentId: string;
+  /** When the limit resets (epoch ms, this machine), when known. */
+  resetsAt?: number;
+  /** When the bridge sends "continue", when scheduled. */
+  continueAt?: number;
+}
+
+/** [limit] as received at [receivedAt] (this machine's clock). */
+export function localUsageLimit(limit: TurnUsageLimit, receivedAt: number): LocalUsageLimit {
+  return {
+    agentId: limit.agentId,
+    ...(typeof limit.resetsInMs === 'number' ? { resetsAt: receivedAt + limit.resetsInMs } : {}),
+    ...(typeof limit.continueInMs === 'number'
+      ? { continueAt: receivedAt + limit.continueInMs }
+      : {}),
+  };
+}
 
 /** Whether a notification belongs to some thread's timeline (vs. the thread list). */
 export function isTimelineMethod(method: string): boolean {
@@ -197,6 +225,8 @@ export class Conversation {
   questions = $state<Record<string, QuestionOutcome>>({});
   /** Messages the bridge has not confirmed — mirrored to the outbox. */
   pending = $state<PendingSend[]>([]);
+  /** Each loaded turn's usage limit on this machine's clock ({@link limitOf}). */
+  readonly #limits = new SvelteMap<string, LocalUsageLimit>();
 
   running = $derived(this.activeTurnId !== null);
   /** Approvals and questions of the running turn nobody has answered yet, in
@@ -284,6 +314,7 @@ export class Conversation {
     this.oldestOffset =
       typeof page.offset === 'number' ? page.offset : Math.max(0, this.total - turns.length);
     this.turns = orderBySeq(turns);
+    this.#noteLimits(turns);
     // What was opened in a turn this page no longer holds is not shown again.
     const kept = new Set(turns.map((t) => t.id));
     this.#forgetDetail((turnId) => !kept.has(turnId));
@@ -322,6 +353,7 @@ export class Conversation {
       const known = new Set(this.turns.map((t) => t.id));
       const older = (page.turns ?? []).filter((t) => !known.has(t.id));
       this.turns = orderBySeq([...older, ...this.turns]);
+      this.#noteLimits(older);
       // Trimmed to the byte budget, the page starts later than asked: the
       // turns before it are the next page back.
       this.oldestOffset = typeof page.offset === 'number' ? Math.max(start, page.offset) : start;
@@ -424,9 +456,36 @@ export class Conversation {
         if (continuedIn) this.#editTurn(params.turnId, (turn) => ({ ...turn, continuedIn }));
         return;
       }
-      case 'stream/turn/error':
+      case 'stream/turn/error': {
+        const params = p as unknown as TurnErrorParams;
         this.#settle(str(p.turnId), 'error');
+        if (params.usageLimit && typeof params.turnId === 'string') {
+          const usageLimit = params.usageLimit;
+          this.#editTurn(params.turnId, (turn) => ({ ...turn, usageLimit }));
+          this.#limits.set(params.turnId, localUsageLimit(usageLimit, Date.now()));
+        }
         return;
+      }
+      case 'stream/turn/updated': {
+        // The turn's measured state, whole: each field replaces ours, an
+        // absent one clears it.
+        const params = p as unknown as TurnUpdatedParams;
+        if (typeof params.turnId !== 'string') return;
+        this.#editTurn(params.turnId, (turn) => {
+          const { changes: _changes, usageLimit: _limit, ...rest } = turn;
+          return {
+            ...rest,
+            ...(params.changes ? { changes: params.changes } : {}),
+            ...(params.usageLimit ? { usageLimit: params.usageLimit } : {}),
+          };
+        });
+        if (params.usageLimit) {
+          this.#limits.set(params.turnId, localUsageLimit(params.usageLimit, Date.now()));
+        } else {
+          this.#limits.delete(params.turnId);
+        }
+        return;
+      }
       case 'stream/turn/aborted':
         this.#settle(str(p.turnId), 'aborted');
         return;
@@ -721,12 +780,28 @@ export class Conversation {
    *  may fold its steps differently (a run that went on live is one now), so
    *  what was opened in it is read again when asked. */
   #upsert(turn: Turn): boolean {
+    this.#noteLimits([turn]);
     const index = this.turns.findIndex((t) => t.id === turn.id);
     const isNew = index === -1;
     const next = isNew ? [...this.turns, turn] : this.turns.map((t, i) => (i === index ? turn : t));
     this.turns = orderBySeq(next);
     if (!isNew) this.#forgetDetail((turnId) => turnId === turn.id);
     return isNew;
+  }
+
+  /** A turn's usage limit, its ages turned into moments on this machine's
+   *  clock when it arrived; undefined when the turn did not end on one. */
+  limitOf(turnId: string): LocalUsageLimit | undefined {
+    return this.#limits.get(turnId);
+  }
+
+  /** Turn the usage limits of turns just received into this machine's moments. */
+  #noteLimits(turns: readonly Turn[]): void {
+    const now = Date.now();
+    for (const turn of turns) {
+      if (turn.usageLimit) this.#limits.set(turn.id, localUsageLimit(turn.usageLimit, now));
+      else this.#limits.delete(turn.id);
+    }
   }
 
   /** Replace a turn with [edit] of it; false when no such turn is loaded. The

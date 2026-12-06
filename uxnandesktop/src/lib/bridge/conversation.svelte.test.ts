@@ -10,6 +10,7 @@ import {
   Conversation,
   assistantOf,
   isTimelineMethod,
+  localUsageLimit,
   placeBlock,
   threadIdOf,
   userText,
@@ -698,5 +699,80 @@ describe('what the timeline opens', () => {
     c.apply(note('stream/thinking/delta', { turnId: 'x', messageId: 'x-a', delta: 'more' }));
     c.flush();
     expect(assistantOf(c.turns[0])?.segments).toEqual([{ ...page, last: { ...cut, textChars: 904 } }]);
+  });
+});
+
+describe('a turn the bridge measured (changes, usage limit)', () => {
+  const changes = {
+    fileCount: 1,
+    additions: 3,
+    deletions: 1,
+    files: [{ path: 'a.ts', status: 'modified' as const, additions: 3, deletions: 1 }],
+  };
+
+  it('listens for stream/turn/updated', () => {
+    expect(isTimelineMethod('stream/turn/updated')).toBe(true);
+  });
+
+  it('takes a turn update whole: each field replaces, an absent one clears', () => {
+    const { c } = conversation();
+    c.adoptPage({ turns: [turn('a', 'hi')], total: 1 });
+    c.apply(note('stream/turn/updated', { turnId: 'a', changes }));
+    expect(c.turns[0].changes).toEqual(changes);
+    c.apply(note('stream/turn/updated', { turnId: 'a', changes: { ...changes, undone: true } }));
+    expect(c.turns[0].changes?.undone).toBe(true);
+    c.apply(note('stream/turn/updated', { turnId: 'a' }));
+    expect(c.turns[0].changes).toBeUndefined();
+  });
+
+  it('turns a usage limit’s ages into moments on this clock as it arrives', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    try {
+      const { c } = conversation();
+      c.adoptPage({
+        turns: [{ ...turn('a', 'hi', 'error'), usageLimit: { agentId: 'codex', resetsInMs: 60_000 } }],
+        total: 1,
+      });
+      expect(c.limitOf('a')).toEqual({ agentId: 'codex', resetsAt: 1_060_000 });
+      vi.setSystemTime(2_000_000);
+      c.apply(
+        note('stream/turn/updated', {
+          turnId: 'a',
+          usageLimit: { agentId: 'codex', resetsInMs: 5_000, continueInMs: 65_000 },
+        }),
+      );
+      expect(c.limitOf('a')).toEqual({ agentId: 'codex', resetsAt: 2_005_000, continueAt: 2_065_000 });
+      c.apply(note('stream/turn/updated', { turnId: 'a' }));
+      expect(c.limitOf('a')).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a turn error that carries a limit puts it on the turn', () => {
+    const { c } = conversation();
+    c.adoptPage({ turns: [turn('a', 'hi', 'streaming')], total: 1, activeTurnId: 'a' });
+    c.apply(
+      note('stream/turn/error', {
+        turnId: 'a',
+        error: { code: -32000, message: 'limit' },
+        usageLimit: { agentId: 'claude-code' },
+      }),
+    );
+    expect(c.turns[0].status).toBe('error');
+    expect(c.turns[0].usageLimit).toEqual({ agentId: 'claude-code' });
+    expect(c.limitOf('a')).toEqual({ agentId: 'claude-code' });
+  });
+});
+
+describe('localUsageLimit', () => {
+  it('adds each age to the moment it arrived, and only those it has', () => {
+    expect(localUsageLimit({ agentId: 'pi-agent' }, 10)).toEqual({ agentId: 'pi-agent' });
+    expect(localUsageLimit({ agentId: 'x', resetsInMs: 5, continueInMs: 7 }, 10)).toEqual({
+      agentId: 'x',
+      resetsAt: 15,
+      continueAt: 17,
+    });
   });
 });

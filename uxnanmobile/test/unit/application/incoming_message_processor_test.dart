@@ -297,6 +297,32 @@ void main() {
       expect((event as TurnErrorEvent).message, 'usage balance exhausted');
     });
 
+    test('stream/turn/error carries the usage limit the turn ended on', () {
+      final event = processor.classify(
+        note('stream/turn/error', {
+          'turnId': 't1',
+          'error': {'code': -32000, 'message': 'limit'},
+          'usageLimit': {'agentId': 'codex', 'resetsInMs': 5},
+        }),
+      );
+      expect((event as TurnErrorEvent).usageLimit?['agentId'], 'codex');
+    });
+
+    test("stream/turn/updated carries the turn's whole measured state", () {
+      final event = processor.classify(
+        note('stream/turn/updated', {
+          'threadId': 'th',
+          'turnId': 't1',
+          'changes': {'fileCount': 1},
+        }),
+      );
+      expect(event, isA<TurnUpdatedEvent>());
+      final updated = event as TurnUpdatedEvent;
+      expect(updated.turnId, 't1');
+      expect(updated.threadId, 'th');
+      expect((updated.state['changes'] as Map)['fileCount'], 1);
+    });
+
     test('stream/turn/aborted', () {
       final event =
           processor.classify(note('stream/turn/aborted', {'turnId': 't1'}));

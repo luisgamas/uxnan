@@ -27,6 +27,10 @@ export const METHOD_NAMES = [
   'turn/send',
   'turn/cancel',
   'turn/attachment',
+  'turn/changes',
+  'turn/undoChanges',
+  'turn/scheduleContinue',
+  'turn/cancelContinue',
   // Agent views
   'view/read',
   // Message queue

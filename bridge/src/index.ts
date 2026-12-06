@@ -316,6 +316,10 @@ export {
   type NativeHistoryReconcileResult,
   type TransferThreadInput,
   type TransferThreadResult,
+  type TurnMeta,
+  type TurnCheckpointIds,
+  type StoredUsageLimit,
+  servedUsageLimit,
 } from './conversation/thread-store.js';
 export { ThreadSearch, type ThreadSearchOptions } from './conversation/thread-search.js';
 export { buildTransferContext, type TransferContext } from './conversation/transfer-context.js';
@@ -324,7 +328,34 @@ export {
   type AgentManagerOptions,
   type AgentMeta,
   type SendTurnOptions as AgentManagerSendTurnOptions,
+  type TurnCheckpointHooks,
 } from './agents/agent-manager.js';
+export {
+  TurnCheckpoints,
+  TURN_CHECKPOINT_BUDGET_MS,
+  TURN_DIFF_MAX_BYTES,
+  boundDiff,
+  summarize as summarizeTurnChanges,
+  type TurnCheckpointsOptions,
+  type TurnMetaStore,
+} from './agents/turn-checkpoints.js';
+export {
+  LimitContinuations,
+  CONTINUE_GRACE_MS,
+  MAX_CONTINUE_DELAY_MS,
+  STALE_CONTINUATION_MS,
+  type ContinuationStore,
+  type LimitContinuationsOptions,
+} from './agents/limit-continuations.js';
+export {
+  classifyUsageLimit,
+  looksLikeUsageLimit,
+  nextWallClock,
+  parseResetFromText,
+  readUsageLimitHint,
+  type UsageLimitHint,
+  type UsageLimitReading,
+} from './agents/usage-limit.js';
 
 // Profile metrics (bridge-owned, survivable stats + tamper-proof backup)
 export { MetricsService, type MetricsServiceOptions } from './metrics/metrics-service.js';
@@ -446,5 +477,12 @@ export { GitService, parseWorktreePorcelain } from './git/git-service.js';
 export { runGit, GitCommandError, sanitizePaths, type RunGitResult } from './git/git-runner.js';
 export { WorkspaceService } from './workspace/workspace-service.js';
 export { BrowseService, browseRootIdFor } from './workspace/browse-service.js';
-export { CheckpointService, type CaptureOptions } from './workspace/checkpoint-service.js';
+export {
+  CheckpointService,
+  type CaptureOptions,
+  type CapturedCheckpoint,
+  type CheckpointComparison,
+  type CheckpointRetention,
+  type RevertResult,
+} from './workspace/checkpoint-service.js';
 export { resolveWithinRoot, isSensitiveName } from './workspace/path-guard.js';

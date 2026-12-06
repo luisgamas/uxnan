@@ -4,7 +4,10 @@ All notable changes to the Uxnan Desktop ADE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+
 ### Added
+
 - **Share a view or a file as a link.** A chat view's header and an HTML or
   Markdown file tab get a **Share** button: pick how long the link lives (1, 7
   or 30 days, or until revoked) and create it — the bridge encrypts the page
@@ -17,14 +20,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 - **Settings → Bridge & mobile → Shared links**: every link the bridge
   published (with its time left and whether an agent published it), Copy and
   Revoke, and **Let agents publish links** (off by default).
-
-### Changed
-- Opening Settings at an anchor (Remote access from the relay popover or a
-  Share popover) is one helper, `src/lib/settingsAnchor.ts`.
-
-
-### Added
-
+- **What a turn changed, its diff, and Undo.** A finished turn ends with the
+  bridge's own measure of the files it changed — "3 files changed +12 −4" —
+  with **Review** (the turn's diff, file by file, in the diff view) and
+  **Undo** (after a confirmation; the bridge refuses, and says which files, if
+  any changed since). An undo made on any device shows as "Changes undone".
+- **Review notes for the agent.** Rest on a line in a diff — a file's Changes
+  view or a turn's diff — for a "+", press it for that line or drag for a
+  range, and write a note. Notes wait above the chat composer of that folder
+  as chips and go with the next message (or alone with **Send**), in one
+  format every agent reads the same way.
+- **A usage-limit card.** A turn that ended on the agent's usage limit says
+  when it resets and offers **Continue with another agent** or **Continue
+  when it resets** — the bridge continues the conversation then, even with the
+  app closed, and the card counts down to it (cancellable).
 - **Find in a terminal.** ⌘F / Ctrl+F in a focused terminal (or *Find…* in its
   context menu) opens a find bar over the pane: every match marked in the
   terminal's own colours, `n of N`, case / whole-word / regex, Enter and
@@ -74,6 +83,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Changed
 
+- Opening Settings at an anchor (Remote access from the relay popover or a
+  Share popover) is one helper, `src/lib/settingsAnchor.ts`.
 - **A Claude Code turn that dies on an API error shows as blocked, not idle.**
   Claude fires `StopFailure` instead of `Stop` then (verified on 2.1.336); the
   hook is now registered, so the agent card says so instead of spinning.

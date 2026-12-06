@@ -33,6 +33,7 @@ import {
   isRecord,
   openCodeUsageTokens,
   readErrorMessage,
+  readLimitOfError,
   reconcileSuffix,
   str,
   type IOpenCodeServer,
@@ -211,6 +212,7 @@ export class OpenCodeV2Translator {
           this.#autoCompactionEmpty.delete(sessionId) &&
           isRecord(d['error']) &&
           d['error']['type'] === 'compaction.unavailable';
+        const usageLimit = readLimitOfError(d['error'], Date.now());
         return sessionId
           ? [
               {
@@ -218,6 +220,7 @@ export class OpenCodeV2Translator {
                 sessionId,
                 message: readErrorMessage(d['error']),
                 ...(windowTooSmall ? { windowTooSmall: true as const } : {}),
+                ...(usageLimit !== undefined ? { usageLimit } : {}),
               },
             ]
           : [];

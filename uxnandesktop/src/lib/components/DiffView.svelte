@@ -4,6 +4,12 @@
   // (stage / unstage / discard) live in a small bar above the editor — kept out
   // of the CodeMirror render so they can never blank it out. Hunk actions are
   // emitted via `onHunk`; the parent applies the single-hunk sub-patch.
+  //
+  // Review notes (plan 017, phase 0): with `onnote`, the unified view has a
+  // gutter — rest on a line of code for a "+", press it for that line or drag
+  // for a range within one hunk (`diffNotes.ts`) — and a small editor under
+  // the diff asks what the note says. The note goes to the parent, which keeps
+  // it for the folder's chat (`reviewNotes`).
   import { onMount, onDestroy } from "svelte";
   import {
     Decoration,
@@ -13,7 +19,10 @@
     type ViewUpdate,
   } from "@codemirror/view";
   import { EditorState, RangeSetBuilder } from "@codemirror/state";
-  import { parseDiff, hunkPatch, toSideRows } from "$lib/diff";
+  import { parseDiff, hunkPatch, toSideRows, diffLines, noteRange, type DiffLine, type NoteRange } from "$lib/diff";
+  import { noteGutter, setNotePick } from "$lib/diffNotes";
+  import { reviewNoteRange } from "$shared/models/review-notes";
+  import { Textarea } from "$lib/components/ui/textarea";
   import { Button } from "$lib/components/ui/button";
   import { Segmented } from "$lib/components/ui/segmented";
   import { TooltipSimple } from "$lib/components/ui/tooltip";
@@ -34,12 +43,51 @@
     diff,
     area = null,
     onHunk,
+    notePath,
+    onnote,
   }: {
     diff: string;
     /** Which actions to offer per hunk; null = read-only (no buttons). */
     area?: "staged" | "changes" | null;
     onHunk?: (patch: string, action: HunkAction) => void;
+    /** The file's path, as the note names it. */
+    notePath?: string;
+    /** Notes may be written on the diff's lines; this takes each one. */
+    onnote?: (note: NoteRange & { body: string }) => void;
   } = $props();
+
+  // --- review notes ------------------------------------------------------------
+  /** The diff's lines, numbered, for the note gutter (kept in step by `rebuild`). */
+  let noteLines: DiffLine[] = [];
+  let noteDraft = $state<NoteRange | null>(null);
+  let noteBody = $state("");
+  let noteInput = $state<HTMLTextAreaElement | null>(null);
+  // The note editor takes the focus the moment it opens.
+  $effect(() => {
+    if (noteDraft && noteInput) noteInput.focus();
+  });
+
+  function pickNote(from: number, to: number) {
+    const range = noteRange(noteLines, from, to);
+    if (!range) {
+      unifiedView?.dispatch({ effects: setNotePick.of(null) });
+      return;
+    }
+    noteDraft = range;
+    noteBody = "";
+  }
+
+  function closeNote() {
+    noteDraft = null;
+    noteBody = "";
+    unifiedView?.dispatch({ effects: setNotePick.of(null) });
+  }
+
+  function addNote() {
+    if (!noteDraft) return;
+    onnote?.({ ...noteDraft, body: noteBody.trim() });
+    closeNote();
+  }
 
   let mode = $state<"unified" | "side">("unified");
   const parsed = $derived(parseDiff(diff));
@@ -148,7 +196,12 @@
     };
   }
 
-  function makeView(host: HTMLDivElement, doc: string, classOf: (t: string, n: number) => string | null) {
+  function makeView(
+    host: HTMLDivElement,
+    doc: string,
+    classOf: (t: string, n: number) => string | null,
+    notes = false,
+  ) {
     return new EditorView({
       doc,
       parent: host,
@@ -157,6 +210,7 @@
         EditorView.editable.of(false),
         lineHighlighter(classOf),
         baseTheme,
+        ...(notes ? [noteGutter(() => noteLines, pickNote)] : []),
       ],
     });
   }
@@ -167,7 +221,9 @@
     leftView?.destroy();
     rightView?.destroy();
 
-    unifiedView = makeView(unifiedHost, diff, classForLine);
+    noteLines = diffLines(diff);
+    noteDraft = null;
+    unifiedView = makeView(unifiedHost, diff, classForLine, onnote !== undefined);
 
     const rows = toSideRows(diff);
     leftView = makeView(leftHost, rows.map((r) => r.left ?? "").join("\n"), sideClasses(rows, "left"));
@@ -317,6 +373,40 @@
     <div bind:this={leftHost} class="min-h-0 overflow-hidden rounded-md border border-border bg-background"></div>
     <div bind:this={rightHost} class="min-h-0 overflow-hidden rounded-md border border-border bg-background"></div>
   </div>
+
+  {#if noteDraft && mode === "unified"}
+    <!-- The note being written on the picked lines: Enter with ⌘/Ctrl adds it,
+         Escape drops it. -->
+    <div class="flex shrink-0 flex-col gap-1.5 rounded-md border border-border/60 bg-card p-2">
+      <span class={cn(textToken.meta, "truncate")}>
+        {i18n.t(noteDraft.side === "old" ? "diff.noteOnRemoved" : "diff.noteOn", {
+          file: notePath ?? "",
+          lines: reviewNoteRange(noteDraft),
+        })}
+      </span>
+      <Textarea
+        bind:value={noteBody}
+        bind:ref={noteInput}
+        rows={2}
+        density="compact"
+        placeholder={i18n.t("diff.notePlaceholder")}
+        class="text-[13px]"
+        onkeydown={(e: KeyboardEvent) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            closeNote();
+          } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            addNote();
+          }
+        }}
+      />
+      <div class="flex items-center justify-end gap-1.5">
+        <Button variant="ghost" size="sm" onclick={closeNote}>{i18n.t("common.cancel")}</Button>
+        <Button size="sm" onclick={addNote}>{i18n.t("diff.addNote")}</Button>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <ConfirmDialog

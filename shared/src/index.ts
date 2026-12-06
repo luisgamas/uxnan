@@ -56,6 +56,7 @@ export * from './models/agent-session.js';
 export * from './models/relay.js';
 export * from './models/view.js';
 export * from './models/share.js';
+export * from './models/review-notes.js';
 
 // Agent views: the page <-> host protocol
 export * from './views/view-protocol.js';

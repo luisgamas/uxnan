@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:rxdart/rxdart.dart';
 import 'package:uuid/uuid.dart';
 import 'package:uxnan/application/managers/action_outbox.dart';
+import 'package:uxnan/application/managers/turn_outcome_manager.dart';
 import 'package:uxnan/application/processors/domain_event.dart';
 import 'package:uxnan/core/utils/json_fingerprint.dart';
 import 'package:uxnan/core/utils/logger.dart';
@@ -65,9 +66,11 @@ class ThreadManager {
     String? Function()? foregroundThreadId,
     String? Function()? currentDeviceId,
     ActionOutbox? outbox,
+    TurnOutcomeManager? turnOutcomes,
     Uuid? uuid,
     Duration resyncTimeout = const Duration(seconds: 8),
   })  : _threadRepository = threadRepository,
+        _turnOutcomes = turnOutcomes,
         _messageRepository = messageRepository,
         _sendRequest = sendRequest,
         _foregroundThreadId = foregroundThreadId,
@@ -110,6 +113,10 @@ class ThreadManager {
   final ActionOutbox? _outbox;
 
   final Uuid _uuid;
+
+  /// Where each turn's measured state (changes, usage limit) is kept: every
+  /// page of turns read here is handed to it.
+  final TurnOutcomeManager? _turnOutcomes;
 
   /// Approvals and questions the bridge announced as settled — answered here,
   /// on another client, or timed out. The card providers listen and retire
@@ -1530,6 +1537,7 @@ class ThreadManager {
       final messages = rawTurn['messages'];
       if (turnId == null || messages is! List) continue;
       _noteSeq(turnId, rawTurn['seq']);
+      _turnOutcomes?.adoptTurn(rawTurn);
       final userOrder = _seqOrder(rawTurn['seq'], MessageRole.user);
       final assistantOrder = _seqOrder(rawTurn['seq'], MessageRole.assistant);
       // The turn the agent's run went on in, when a message reached it
@@ -2471,7 +2479,10 @@ class ThreadManager {
             withdrawn: withdrawn,
           ),
         );
+      // A turn's measured state (changes, usage limit) is kept by
+      // `TurnOutcomeManager`.
       case GitProgressEvent() ||
+            TurnUpdatedEvent() ||
             ModelResolvedEvent() ||
             ProjectUpdatedEvent() ||
             ProjectRemovedEvent() ||
@@ -2893,6 +2904,7 @@ class ThreadManager {
         TurnErrorEvent(:final threadId) => threadId,
         TurnAbortedEvent(:final threadId) => threadId,
         TurnCancelledEvent(:final threadId) => threadId,
+        TurnUpdatedEvent(:final threadId) => threadId,
         QueueUpdatedEvent(:final threadId) => threadId,
         GitProgressEvent(:final threadId) => threadId,
         ModelResolvedEvent(:final threadId) => threadId,

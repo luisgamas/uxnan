@@ -4549,4 +4549,109 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get connectionReasonFailed => 'falló';
+
+  @override
+  String turnChangesSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count archivos cambiados',
+      one: '1 archivo cambiado',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get turnChangesReview => 'Revisar';
+
+  @override
+  String get turnChangesUndo => 'Deshacer';
+
+  @override
+  String get turnChangesUndone => 'Cambios deshechos';
+
+  @override
+  String get turnChangesTitle => 'Cambios de este turno';
+
+  @override
+  String get turnChangesOverlapped =>
+      'Otra conversación trabajó en esta carpeta al mismo tiempo; sus cambios pueden estar incluidos.';
+
+  @override
+  String get turnChangesTruncated =>
+      'El diff es demasiado grande para mostrarlo entero; se corta en un archivo.';
+
+  @override
+  String turnChangesLoadFailed(String reason) {
+    return 'No se pudieron leer los cambios de este turno: $reason';
+  }
+
+  @override
+  String get turnUndoTitle => '¿Deshacer los cambios de este turno?';
+
+  @override
+  String turnUndoBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Los $count archivos que cambió este turno vuelven a como estaban antes del turno. Nada más de la carpeta se toca.',
+      one:
+          'El archivo que cambió este turno vuelve a como estaba antes del turno. Nada más de la carpeta se toca.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get turnUndoOverlapped =>
+      'Otra conversación trabajó aquí al mismo tiempo, así que sus cambios en estos archivos también se deshacen.';
+
+  @override
+  String get turnUndoConfirm => 'Deshacer cambios';
+
+  @override
+  String turnUndoConflicts(String files) {
+    return 'No se deshizo nada: $files cambió después de que terminara este turno.';
+  }
+
+  @override
+  String turnUndoFailed(String reason) {
+    return 'No se pudo deshacer: $reason';
+  }
+
+  @override
+  String turnLimitTitle(String agent) {
+    return '$agent alcanzó su límite de uso';
+  }
+
+  @override
+  String turnLimitResets(String time, String at) {
+    return 'El límite se restablece en $time ($at).';
+  }
+
+  @override
+  String get turnLimitResetPassed =>
+      'El límite ya debería haberse restablecido.';
+
+  @override
+  String get turnLimitResetUnknown => 'No dijo cuándo se restablece el límite.';
+
+  @override
+  String turnLimitScheduled(String time) {
+    return 'Esta conversación continúa sola en $time.';
+  }
+
+  @override
+  String get turnLimitContinueOther => 'Continuar con otro agente';
+
+  @override
+  String get turnLimitContinueAtReset => 'Continuar cuando se restablezca';
+
+  @override
+  String get turnLimitCancel => 'No continuar';
+
+  @override
+  String turnLimitActionFailed(String reason) {
+    return 'No se pudo cambiar: $reason';
+  }
 }

@@ -4521,4 +4521,108 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connectionReasonFailed => 'failed';
+
+  @override
+  String turnChangesSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files changed',
+      one: '1 file changed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get turnChangesReview => 'Review';
+
+  @override
+  String get turnChangesUndo => 'Undo';
+
+  @override
+  String get turnChangesUndone => 'Changes undone';
+
+  @override
+  String get turnChangesTitle => 'Changes in this turn';
+
+  @override
+  String get turnChangesOverlapped =>
+      'Another conversation worked in this folder at the same time; its edits may be included.';
+
+  @override
+  String get turnChangesTruncated =>
+      'The diff is too large to show whole; it stops at a file.';
+
+  @override
+  String turnChangesLoadFailed(String reason) {
+    return 'Could not read this turn\'s changes: $reason';
+  }
+
+  @override
+  String get turnUndoTitle => 'Undo this turn\'s changes?';
+
+  @override
+  String turnUndoBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'The $count files this turn changed go back to how they were before the turn. Nothing else in the folder is touched.',
+      one:
+          'The file this turn changed goes back to how it was before the turn. Nothing else in the folder is touched.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get turnUndoOverlapped =>
+      'Another conversation worked here at the same time, so its edits to these files are undone too.';
+
+  @override
+  String get turnUndoConfirm => 'Undo changes';
+
+  @override
+  String turnUndoConflicts(String files) {
+    return 'Nothing was undone: $files changed after this turn ended.';
+  }
+
+  @override
+  String turnUndoFailed(String reason) {
+    return 'Could not undo: $reason';
+  }
+
+  @override
+  String turnLimitTitle(String agent) {
+    return '$agent reached its usage limit';
+  }
+
+  @override
+  String turnLimitResets(String time, String at) {
+    return 'The limit resets in $time ($at).';
+  }
+
+  @override
+  String get turnLimitResetPassed => 'The limit should have reset by now.';
+
+  @override
+  String get turnLimitResetUnknown => 'It did not say when the limit resets.';
+
+  @override
+  String turnLimitScheduled(String time) {
+    return 'This conversation continues by itself in $time.';
+  }
+
+  @override
+  String get turnLimitContinueOther => 'Continue with another agent';
+
+  @override
+  String get turnLimitContinueAtReset => 'Continue when it resets';
+
+  @override
+  String get turnLimitCancel => 'Don\'t continue';
+
+  @override
+  String turnLimitActionFailed(String reason) {
+    return 'Could not change that: $reason';
+  }
 }

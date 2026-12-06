@@ -15,6 +15,15 @@ Deferred implementation work (code the team/agent will do later). Distinct from
 **MVP wired — Android alpha-ready.** All core modules are implemented and
 connected to live bridge data, validated on-device against a real bridge.
 
+**Turn outcomes (2026-12):** under a settled answer the conversation shows what
+the turn changed (bridge-measured, `Turn.changes`) with *Review* (the turn's
+diff in a sheet, the commit detail's file cards — `DiffFilesSection`) and
+*Undo* (confirmed; refused with the files that changed since), and a turn that
+ended on its agent's usage limit gets a card that continues with another agent
+or when the limit resets (`TurnOutcomeManager`, kept in memory and re-read with
+every page of turns). Rendered in widget tests and golden previews; **pending
+the maintainer's on-device review**.
+
 **Agent views:** `view` message blocks, `view/read` with an eight-page LRU,
 isolated lazy WebViews (maximum three live inline), host protocol validation,
 composer handoff, annotation notes, external-link confirmation and full-screen

@@ -7783,6 +7783,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'failed'**
   String get connectionReasonFailed;
+
+  /// Header of the card under a turn's answer that lists the files the turn changed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 file changed} other{{count} files changed}}'**
+  String turnChangesSummary(int count);
+
+  /// Button that opens the diff of what a turn changed.
+  ///
+  /// In en, this message translates to:
+  /// **'Review'**
+  String get turnChangesReview;
+
+  /// Button that puts back the files a turn changed.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get turnChangesUndo;
+
+  /// Shown on a turn whose file changes were undone.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes undone'**
+  String get turnChangesUndone;
+
+  /// Title of the sheet with a turn's diff.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes in this turn'**
+  String get turnChangesTitle;
+
+  /// Note in the turn diff sheet when two conversations changed the same repository at once.
+  ///
+  /// In en, this message translates to:
+  /// **'Another conversation worked in this folder at the same time; its edits may be included.'**
+  String get turnChangesOverlapped;
+
+  /// Note when the turn's diff was cut.
+  ///
+  /// In en, this message translates to:
+  /// **'The diff is too large to show whole; it stops at a file.'**
+  String get turnChangesTruncated;
+
+  /// Shown when the turn's diff could not be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this turn\'s changes: {reason}'**
+  String turnChangesLoadFailed(String reason);
+
+  /// Title of the dialog that confirms undoing a turn's changes.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo this turn\'s changes?'**
+  String get turnUndoTitle;
+
+  /// Body of the undo confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{The file this turn changed goes back to how it was before the turn. Nothing else in the folder is touched.} other{The {count} files this turn changed go back to how they were before the turn. Nothing else in the folder is touched.}}'**
+  String turnUndoBody(int count);
+
+  /// Extra warning in the undo confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'Another conversation worked here at the same time, so its edits to these files are undone too.'**
+  String get turnUndoOverlapped;
+
+  /// Confirm button of the undo dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo changes'**
+  String get turnUndoConfirm;
+
+  /// Shown when undo was refused because files changed since.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was undone: {files} changed after this turn ended.'**
+  String turnUndoConflicts(String files);
+
+  /// Shown when the undo request failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not undo: {reason}'**
+  String turnUndoFailed(String reason);
+
+  /// Title of the card on a turn that ended on the agent's usage limit.
+  ///
+  /// In en, this message translates to:
+  /// **'{agent} reached its usage limit'**
+  String turnLimitTitle(String agent);
+
+  /// When the usage limit resets: a countdown and the clock time.
+  ///
+  /// In en, this message translates to:
+  /// **'The limit resets in {time} ({at}).'**
+  String turnLimitResets(String time, String at);
+
+  /// The usage limit's reset time already passed.
+  ///
+  /// In en, this message translates to:
+  /// **'The limit should have reset by now.'**
+  String get turnLimitResetPassed;
+
+  /// The agent gave no reset time.
+  ///
+  /// In en, this message translates to:
+  /// **'It did not say when the limit resets.'**
+  String get turnLimitResetUnknown;
+
+  /// A continuation after the reset is scheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'This conversation continues by itself in {time}.'**
+  String turnLimitScheduled(String time);
+
+  /// Button: continue the conversation with another agent now.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue with another agent'**
+  String get turnLimitContinueOther;
+
+  /// Button: the PC continues the conversation when the limit resets.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue when it resets'**
+  String get turnLimitContinueAtReset;
+
+  /// Button: cancel the scheduled continuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t continue'**
+  String get turnLimitCancel;
+
+  /// Shown when scheduling or cancelling the continuation failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not change that: {reason}'**
+  String turnLimitActionFailed(String reason);
 }
 
 class _AppLocalizationsDelegate

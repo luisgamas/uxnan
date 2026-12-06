@@ -1613,3 +1613,76 @@ test('blockIndex counts thoughts; a beforeText block after a thought is appended
   await store.completeTurn(thread.id, turnId, undefined, 8);
   await rmrf(baseDir);
 });
+
+test('a turn meta change is kept on disk, served on the turn and announced once', async () => {
+  const base = join(tmpdir(), `uxnan-meta-${randomUUID()}`);
+  const store = new ThreadStore(new DaemonState(base), undefined, undefined, { now: () => 5000 });
+  const thread = await store.startThread({ projectId: 'p' }, 1);
+  const { turnId } = await store.startTurn(thread.id, 'hi', 2);
+  await store.completeTurn(thread.id, turnId, 'ok', 3);
+  const announced: ThreadChange[] = [];
+  store.onChange((change) => announced.push(change));
+  const revBefore = await revOf(store, thread.id);
+
+  const changes = {
+    fileCount: 1,
+    additions: 2,
+    deletions: 0,
+    files: [{ path: 'a.ts', status: 'modified' as const, additions: 2, deletions: 0 }],
+  };
+  await store.updateTurnMeta(thread.id, turnId, (meta) => ({
+    ...meta,
+    checkpoints: { before: 'b', after: 'a' },
+    changes,
+    usageLimit: { agentId: 'codex', resetsAt: 65_000 },
+  }));
+  const turnChanges = announced.filter((c) => c.type === 'turn');
+  assert.equal(turnChanges.length, 1);
+  assert.deepEqual(turnChanges[0], {
+    type: 'turn',
+    threadId: thread.id,
+    turnId,
+    changes,
+    usageLimit: { agentId: 'codex', resetsInMs: 60_000 },
+  });
+  assert.ok(((await revOf(store, thread.id)) ?? 0) > (revBefore ?? 0));
+
+  // The same state again changes nothing and tells no one.
+  await store.updateTurnMeta(thread.id, turnId, (meta) => meta);
+  assert.equal(announced.filter((c) => c.type === 'turn').length, 1);
+
+  // A fresh store (a restart) reads it back; the private snapshot ids stay private.
+  const reopened = new ThreadStore(new DaemonState(base), undefined, undefined, {
+    now: () => 25_000,
+  });
+  const turn = await reopened.getTurn(turnId);
+  assert.deepEqual(turn.changes, changes);
+  assert.deepEqual(turn.usageLimit, { agentId: 'codex', resetsInMs: 40_000 });
+  assert.equal((turn as unknown as Record<string, unknown>)['checkpoints'], undefined);
+  assert.deepEqual((await reopened.turnMeta(thread.id, turnId)).checkpoints, {
+    before: 'b',
+    after: 'a',
+  });
+  const page = await reopened.listTurns(thread.id);
+  assert.deepEqual(page.turns[0]?.changes, changes);
+  assert.equal(await reopened.lastTurnId(thread.id), turnId);
+  await rmrf(base);
+});
+
+test('a usage limit past its reset is served as zero, never negative', async () => {
+  const base = join(tmpdir(), `uxnan-meta-${randomUUID()}`);
+  const store = new ThreadStore(new DaemonState(base), undefined, undefined, { now: () => 9000 });
+  const thread = await store.startThread({ projectId: 'p' }, 1);
+  const { turnId } = await store.startTurn(thread.id, 'hi', 2);
+  await store.updateTurnMeta(thread.id, turnId, (meta) => ({
+    ...meta,
+    usageLimit: { agentId: 'pi-agent', resetsAt: 1000, continueAt: 2000 },
+  }));
+  assert.deepEqual((await store.getTurn(turnId)).usageLimit, {
+    agentId: 'pi-agent',
+    resetsInMs: 0,
+    continueInMs: 0,
+  });
+  assert.equal((await store.scheduledContinuations()).length, 1);
+  await rmrf(base);
+});

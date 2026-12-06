@@ -1531,6 +1531,60 @@ tokens per response but cost only per CLI process (`cost-state`), so a new gener
 on the model id rather than its family. A model without one is shown as
 unpriced tokens, never a guess.
 
+## What a turn changed, and undoing it (turn checkpoints)
+
+The bridge snapshots the conversation's git repository before every turn it
+drives and when the turn ends, so every agent's turns carry what they changed
+(`Turn.changes`), their diff (`turn/changes`) and an undo (`turn/undoChanges`)
+— the bridge looks at the files, not the agent, so no adapter takes part
+(`src/agents/turn-checkpoints.ts`, architecture/02a §5.8.7). What it costs, per
+snapshot, measured with the real `CheckpointService` on scratch clones (median
+of 5; a "turn" edits 3 files and adds 1):
+
+| Repository | Files | Before | After | Compare | Undo | New objects |
+|---|---|---|---|---|---|---|
+| small | 20 | 62 ms | 66 ms | 25 ms | 75 ms | 28 KB |
+| medium | 2 449 | 87 ms | 91 ms | 28 ms | 97 ms | 36 KB |
+| large | 41 862 | 728 ms | 641 ms | 46 ms | 668 ms | 32 KB |
+
+The snapshot before used to seed its temporary index from HEAD, which makes
+`git add -A` read every file again: 61 / 402 / 9 164 ms on the same three
+repositories. Seeding it with a copy of the real index keeps git's stat cache.
+
+A folder that is not a git repository, or a snapshot past 10 s, leaves the turn
+without changes; the turn is never held by it.
+
+## Usage limits (a turn that ends on the plan's or provider's quota)
+
+One classifier for every agent (`src/agents/usage-limit.ts`): an adapter whose
+driven surface names a limit in a structured field says so on its
+`turn_error` (`data.usageLimit`, with the reset when the CLI gives one); for
+the rest the classifier reads the error's words. The reset is read from the
+words too when the field has none (a duration — "try again in ~45 min", a
+clock time with its zone — "resets 7:10pm (America/Mexico_City)", or a date —
+"Try again at Dec 6th, 2026 3:04 PM"). The turn keeps `Turn.usageLimit`, and
+both apps show a card: continue with another agent, or when it resets
+(`turn/scheduleContinue`, a timer the bridge holds). What each driven surface
+says, and how sure that is:
+
+| Agent | What the driven surface emits on a limit | Reset | Evidence |
+|---|---|---|---|
+| Claude Code | `assistant` line with `error: "rate_limit"` (429) or `"billing_error"`; `rate_limit_event` with `rate_limit_info.status: "rejected"` and `resetsAt` (unix s) | `rate_limit_event.resetsAt`, else the words ("resets 7:10pm (zone)") | `error` field seen on a real transcript (2.1.336); `rate_limit_event` from the CLI's schema |
+| Codex | `error` / `turn.error` with `codexErrorInfo: usageLimitExceeded \| rateLimitExceeded \| quotaExceeded \| sessionBudgetExceeded \| apiSpendLimitExceeded` | the words ("Try again at <date> <time>") | read from the 0.172.0 binary; not seen live |
+| OpenCode 2 | `session.execution.failed` with `error.type` `provider.rate-limit`, `provider.quota`, `provider.*-limit` | `retryAfterMs` | read from the 2.4.3 binary; not seen live |
+| OpenCode 1 | `session.error` `APIError` (text only) | — | words only; 1.x not installed here |
+| pi | `message_end` `stopReason: "error"` with the provider's words (`insufficient_quota`, `GoUsageLimitError`, "usage limit … Try again in ~N min"; through OpenRouter: `402: {"message":"This request requires more credits…","metadata":{"limit_source":"openrouter_credits"}}`) | the words | the OpenRouter 402 seen live (1.7.0); the rest from pi's own retry list |
+| Antigravity | `result` `status: "ERROR"` with "You have exhausted your quota on this model." | — | binary strings (1.5.25); not seen live |
+| Grok | prompt failure `grok prompt failed: Rate limited`; its binary also carries "You've hit the rate limit for your plan.", "You hit your weekly limit.", "out of credits or over your spending limit" | — | `Rate limited` seen live (1.0.104); the rest binary strings |
+| Zero | prompt failure with "provider usage limit reached", "Rate limited — …", `rate_limit_exceeded` | — | binary strings (0.10.0); not seen live |
+
+A limit can't be produced on demand without spending a plan's quota. Seen for
+real: Claude Code's `error` field (a transcript), Grok's `Rate limited` and pi's
+OpenRouter 402 (a probe turn on 2026-12-05, run through the real adapters);
+Zero's failure in the same probe was an auth error, correctly not a limit. The
+rest is pinned by `test/agents/usage-limit.test.ts` against the words above and
+listed in `FOR-DEV.md` until a real one is seen.
+
 ## Plan limits (`agent/usageStats`)
 
 The bridge is the one reader of each provider's plan limits

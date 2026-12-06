@@ -1,7 +1,7 @@
 /**
  * Registers all JSON-RPC handlers on a router.
  *
- * Git, workspace, thread/turn, conversations (continue, search), project, replica sync and shared settings,
+ * Git, workspace (and a turn's changes), thread/turn, a turn's usage limit, conversations (continue, search), project, replica sync and shared settings,
  * agent, account (auth/status), usage (`agent/usageStats`), notifications,
  * Uxnan Desktop's tools (`desktop/*`, local channel only), the user's relay
  * (`relay/*`), shared links (`share/*`) and bridge-control.
@@ -24,6 +24,7 @@ import { registerBridgeControlHandlers } from './bridge-control-handler.js';
 import { registerRelayHandlers } from './relay-handler.js';
 import { registerViewHandlers } from './view-handler.js';
 import { registerShareHandlers } from './share-handler.js';
+import { registerTurnLimitHandlers } from './turn-limit-handler.js';
 
 export function registerAllHandlers(router: HandlerRouter): void {
   registerThreadHandlers(router);
@@ -42,6 +43,7 @@ export function registerAllHandlers(router: HandlerRouter): void {
   registerRelayHandlers(router);
   registerViewHandlers(router);
   registerShareHandlers(router);
+  registerTurnLimitHandlers(router);
   // Real implementations last so they win over any earlier stub of the same name.
   registerBridgeControlHandlers(router);
 }

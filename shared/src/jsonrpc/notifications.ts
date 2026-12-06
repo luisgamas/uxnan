@@ -11,7 +11,13 @@
  */
 import type { ApprovalDecision, ApprovalOutcome } from '../models/approval.js';
 import type { QuestionOutcome } from '../models/question.js';
-import type { QueuePausedReason, Thread, Turn } from '../models/thread.js';
+import type {
+  QueuePausedReason,
+  Thread,
+  Turn,
+  TurnChanges,
+  TurnUsageLimit,
+} from '../models/thread.js';
 import type { StepPreview } from '../models/history.js';
 import type { Project } from '../models/project.js';
 import type { BridgeSettings, ClientPresence } from '../models/sync.js';
@@ -30,6 +36,12 @@ export const StreamNotification = {
   TurnAborted: 'stream/turn/aborted',
   /** A queued turn was removed before it ever ran (status → `cancelled`). */
   TurnCancelled: 'stream/turn/cancelled',
+  /**
+   * What the bridge knows about an ended turn changed: its file changes were
+   * measured or undone, or a continuation after its usage limit was scheduled,
+   * cancelled or sent (`TurnUpdatedParams`).
+   */
+  TurnUpdated: 'stream/turn/updated',
   /** The thread's message queue changed (queued, drained, cancelled, paused). */
   QueueUpdated: 'stream/queue/updated',
   /** The agent resolved an alias (e.g. `opus`) to a concrete model id for this turn. */
@@ -198,6 +210,21 @@ export interface TurnErrorParams {
   threadId: string;
   turnId: string;
   error: { code: number; message: string };
+  /** The turn ended on a usage limit (`Turn.usageLimit`). */
+  usageLimit?: TurnUsageLimit;
+}
+
+/**
+ * An ended turn's bridge-measured state, WHOLE: what it changed and its usage
+ * limit as they stand now, each absent when the turn has none. Idempotent — a
+ * client replaces both fields of its copy of the turn — and `turn/list` serves
+ * the same fields, so a client that missed one converges on its next read.
+ */
+export interface TurnUpdatedParams {
+  threadId: string;
+  turnId: string;
+  changes?: TurnChanges;
+  usageLimit?: TurnUsageLimit;
 }
 
 export interface TurnAbortedParams {

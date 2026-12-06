@@ -469,9 +469,42 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   …*) — which opens back to it, each work group then closed to its summary
   (*Ran 3 commands · 2 edits*, and how many failed). The closing answer stays
   open — with any notice the bridge added after it (a background task cut
-short) — followed by a card of the **files the turn changed** (+/− per file; a
-  click opens the file). Scrolling to the top loads older
+  short) — followed by a card of the **files the turn changed**. In a git
+  repository it is the bridge's own measure (`Turn.changes`, from snapshots it
+  takes before and after every turn, for every agent — `architecture/02a`
+  §5.8.7): "3 files changed +12 −4", each file with its +/−, **Review** (the
+  turn's whole diff in a dialog: the files on one side, the chosen file's
+  diff on the other, unified or side by side; `TurnChangesDialog.svelte`,
+  `turn/changes`) and **Undo** (after a confirmation, `turn/undoChanges`: the
+  turn's files go back to how they were before it and nothing else moves; the
+  bridge refuses, and the dialog names the files, when one changed after the
+  turn, or while an agent works in the same folder). An undo made anywhere
+  shows as *Changes undone* (`stream/turn/updated`). Outside a git repository
+  the card lists the files the turn's edit steps name, and a click opens one
+  (`ChatTurnChanges.svelte`). Scrolling to the top loads older
   turns.
+- **A turn that ended on the agent's usage limit** ends with a card that says
+  so, when the limit resets (counted down on this machine's clock from the
+  age the bridge sent) and the two ways on: **Continue with another agent**
+  (the same dialog as the menu's) and **Continue when it resets** — the bridge
+  holds the timer and sends "Continue where you left off." on the
+  conversation a minute after the reset, with the app closed too; the card
+  then counts down to it and *Don't continue* cancels it
+  (`ChatUsageLimit.svelte`, `turn/scheduleContinue`, `architecture/02a`
+  §5.8.14). An agent that does not say when its limit resets gets only the
+  first. The phone shows the same card.
+- **Review notes for the agent** (plan 017, first phase). In a file's Changes
+  view and a turn's diff, resting on a line of code shows a **+** in the
+  gutter; press it for that line, or drag for a range (within one hunk), and a
+  small editor under the diff asks what the note says (⌘/Ctrl+Enter adds it,
+  Escape drops it; `diffNotes.ts`, `diff.ts` → `noteRange`). Notes wait above
+  the composer of the chat working in that folder, one chip per note
+  (`src/a.ts:12-18`, the note on hover, ✕ to drop it), and go with the next
+  message — before its words — or alone with **Send**
+  (`ChatReviewNotes.svelte`, `state/reviewNotes.svelte.ts`). The text is the
+  shared `formatReviewNotes`, so every agent reads the same thing. Notes live
+  while the app runs: they are not kept, re-anchored after the file changes,
+  or tracked as resolved yet (`FOR-DEV.md`).
 - **The agent's reasoning sits where it happened**: each stretch of it is a
   thought among the steps of its work group (`{ type: 'thinking', text }`,
   built live from `stream/thinking/delta` by the bridge's own rule,

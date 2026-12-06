@@ -1136,7 +1136,7 @@ export class CodexAdapter extends BaseAgentAdapter {
           type: 'turn_error',
           threadId: run.threadId,
           turnId: run.bridgeTurnId,
-          data: { text: message },
+          data: { text: message, ...codexLimitHint(error) },
         });
         // The bridge ends the turn on this event, so the adapter must too:
         // a run left "in flight" here would hold the app-server — and with it
@@ -1346,7 +1346,7 @@ export class CodexAdapter extends BaseAgentAdapter {
         type: 'turn_error',
         threadId: run.threadId,
         turnId: run.bridgeTurnId,
-        data: { text: message },
+        data: { text: message, ...(error ? codexLimitHint(error) : {}) },
       });
       this.#releaseAppServerIfIdle();
       return;
@@ -1862,4 +1862,36 @@ function isThreadHeldElsewhere(err: unknown): boolean {
 function unseenCompleteText(streamed: string, complete: string): string {
   if (complete.length === 0 || streamed === complete || streamed.includes(complete)) return '';
   return complete.startsWith(streamed) ? complete.slice(streamed.length) : complete;
+}
+
+/**
+ * The app-server's own name for a turn error (`codexErrorInfo`): a bare
+ * string for a unit variant (`"usageLimitExceeded"`) or a one-key object for
+ * one that carries data (`{ "httpConnectionFailed": { … } }`).
+ */
+export function codexErrorKind(error: Record<string, unknown>): string | undefined {
+  const info = error['codexErrorInfo'];
+  if (typeof info === 'string') return info;
+  if (isRecord(info)) return Object.keys(info)[0];
+  return undefined;
+}
+
+/** `codexErrorInfo` values that mean the plan's or the account's limit ended the turn. */
+const CODEX_LIMIT_ERRORS = new Set([
+  'usageLimitExceeded',
+  'usageLimitReached',
+  'rateLimitExceeded',
+  'quotaExceeded',
+  'sessionBudgetExceeded',
+  'apiSpendLimitExceeded',
+]);
+
+/**
+ * `{ usageLimit: {} }` for a turn error the app-server names as a usage limit
+ * (read from the CLI's error kinds, 0.172.0); its reset is only in the
+ * message ("Try again at …"), which the bridge reads (`usage-limit.ts`).
+ */
+export function codexLimitHint(error: Record<string, unknown>): { usageLimit?: object } {
+  const kind = codexErrorKind(error);
+  return kind !== undefined && CODEX_LIMIT_ERRORS.has(kind) ? { usageLimit: {} } : {};
 }

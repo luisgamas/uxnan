@@ -14,7 +14,7 @@ only a human can provide.)
 ## Status
 
 The bridge is **alpha-functional** on its primary path (LAN/Tailscale-direct,
-standalone). It builds clean and the suite is green (bridge 1378, shared 126, relay
+standalone). It builds clean and the suite is green (bridge 1478, shared 137, relay
 29). The **npm releases shipped** — `uxnan-bridge` is published to npm; releases
 publish to the **`latest`** dist-tag (`@uxnan/shared` pinned to the same version by
 the release workflow). Nothing below blocks LAN/Tailscale-direct use; the remaining
@@ -22,6 +22,19 @@ release follow-ups are the post-publish *Packaging* hardening items and real-dev
 push validation (FOR-HUMAN).
 
 **Implemented (DONE):**
+
+- **Reversible turns and usage limits, 2026-12-05** (architecture/02a §5.8.7,
+  §5.8.14; `docs/agents.md` → *What a turn changed*, *Usage limits*): the bridge
+  snapshots the repository before and after every turn it drives, for every
+  agent (`agents/turn-checkpoints.ts`, a seeded temporary index: 0.7 s instead
+  of 6–9 s on a 42k-file repository), keeps `Turn.changes`, serves
+  `turn/changes` and undoes a turn's files only when none changed since
+  (`turn/undoChanges`). A turn that ends on a plan or provider limit carries
+  `Turn.usageLimit` (one classifier; structured for Claude Code, Codex and
+  OpenCode 2, the words for the rest), and `turn/scheduleContinue` holds a
+  durable timer that continues the conversation when the limit resets.
+  `stream/turn/updated` announces both. What is left is in *Turn checkpoints
+  and usage limits — follow-ups*.
 
 - **Agent CLI drift, 2026-12-05** (`docs/agents.md` → *Verified against the
   installed CLIs*, *When an agent loses its session*, *Access modes*): a
@@ -764,6 +777,35 @@ measured and did **not** finish. Each is open work, not a defect of what shipped
       `prompt.delivery: "queue"` + the session inbox and
       `session.retry.scheduled`; pi `get_session_stats`, `compact`, `follow_up`,
       `abort` instead of killing the process.
+
+## Turn checkpoints and usage limits — follow-ups (2026-12-05)
+
+- [ ] **Usage limits seen live on four more agents.** Claude Code (a real
+  transcript), Grok (`Rate limited`) and pi (an OpenRouter 402) are confirmed
+  from real failures; Codex (`codexErrorInfo`), OpenCode 2 (`provider.*` error
+  types), Antigravity and Zero are read from each CLI's own code and pinned by
+  `test/agents/usage-limit.test.ts`.
+  Confirm each against a real limit on its driven surface and correct the
+  table in `docs/agents.md` → *Usage limits*. OpenCode 1 is not installed here.
+  Site: `FOR-DEV:` in `src/agents/usage-limit.ts`. Unblocked by: hitting a real
+  limit on each plan (it cannot be produced without spending quota).
+- [ ] **A reset for the agents that do not say one.** Antigravity, Grok and
+  Zero (and OpenCode 1) give no reset time, so their card offers only
+  "continue with another agent". The plan windows `agent/usageStats` already
+  reads know when each resets; take the soonest exhausted window's reset for
+  that agent. Site: `AgentManager#recordUsageLimit`. Why deferred: reading a
+  window starts the CLI; it needs a cached reading, not a fresh one per
+  failure.
+- [ ] **Turn checkpoints for desktop terminal agents.** The bridge snapshots
+  only turns it drives; an agent in a Uxnan Desktop terminal has turn hooks
+  (`UserPromptSubmit` / `Stop`) but no snapshot, so its turns have no changes
+  or undo. Site: `FOR-DEV:` in `src/agents/turn-checkpoints.ts`. Unblocked by:
+  a local-channel method the desktop's hooks call at a terminal turn's start
+  and end.
+- [ ] **Rewind the conversation with the files.** Undo puts back files only;
+  the agent still remembers the turn. A fork of the agent's session at that
+  turn (where the CLI can) or a new session seeded from the history before it
+  is the next step. Unblocked by: a per-agent rewind capability.
 
 ## Known issues
 

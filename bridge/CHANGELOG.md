@@ -16,6 +16,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   Windows) and lets go as soon as none does, or after 2 hours at most. Turn it
   off with `keepAwakeWhileWorking: false`. Closing a laptop's lid still sleeps
   it.
+- **Every turn knows what it changed, and can be undone.** The bridge snapshots
+  the conversation's git repository before each turn it drives and when the
+  turn ends — every agent, since the bridge looks at the files — and keeps
+  `Turn.changes` on the turn. `turn/changes` serves the turn's diff;
+  `turn/undoChanges` puts back only that turn's files, and refuses (touching
+  nothing) when one of them changed after the turn, or while an agent works in
+  the same repository. A turn that changed nothing keeps no snapshots; a
+  folder that is not a git repository, or a snapshot past 10 s, simply has no
+  changes. `stream/turn/updated` tells every client.
+- **A turn that ends on a usage limit says so.** One classifier for every
+  agent: Claude Code (`error: "rate_limit"`, `rate_limit_event`), Codex
+  (`codexErrorInfo`) and OpenCode 2 (`provider.*` limit errors) name it in a
+  field; pi, Antigravity, Grok and Zero in words, which the bridge reads — with
+  the reset when the agent gives one. The turn carries `Turn.usageLimit`
+  (ages, not timestamps), and `turn/scheduleContinue` keeps a durable timer
+  that sends "Continue where you left off." on the conversation a minute after
+  the limit resets — with every app closed, and after a bridge restart
+  (`turn/cancelContinue` takes it back).
+
 - **A conversation whose agent lost its session carries its own history into the
   new one.** When a CLI refuses the session id the bridge stored (deleted from
   another client, expired, another folder), every adapter started a fresh
@@ -65,6 +84,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Changed
 
+- **Checkpoints are 8–13× faster on large repositories.** A snapshot seeds its
+  temporary index with a copy of the real one, so git re-reads only files that
+  changed: 9.2 s → 0.7 s on a 41 862-file repository, 0.40 s → 0.09 s on a
+  2 449-file one. The service is one instance for the bridge, so concurrent
+  snapshots never lose a `checkpoints.json` record, and `checkpointMaxPerProject`
+  defaults to 200 (a turn that changed files keeps two).
 - **Codex resumes a thread without its history.** `thread/resume` now asks for
   `excludeTurns`: on a 20-turn thread the answer is 12 540 bytes instead of
   236 921 (codex-cli 0.172.0). The dead `effort` on `thread/start` (ignored by

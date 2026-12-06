@@ -212,7 +212,14 @@ export type OpenCodeEvent =
    * own prompt, the tools, the latest message) already exceeds the room the
    * model's context window leaves it.
    */
-  | { kind: 'error'; sessionId?: string; message: string; windowTooSmall?: true };
+  | {
+      kind: 'error';
+      sessionId?: string;
+      message: string;
+      windowTooSmall?: true;
+      /** The provider's limit ended the turn (OpenCode 2's `provider.*` limit types). */
+      usageLimit?: { resetsAt?: number };
+    };
 
 /** One session, as the server lists it. */
 export interface OpenCodeListedSession {
@@ -406,4 +413,30 @@ export function reconcileSuffix(map: Map<string, string>, id: string, full: stri
   const suffix = full.startsWith(previous) ? full.slice(previous.length) : full;
   map.set(id, full);
   return suffix;
+}
+
+/**
+ * OpenCode 2's error `type`s that mean a provider's plan or quota limit
+ * ended the turn (read from its binary, 2.4.3).
+ */
+const OPENCODE_LIMIT_TYPES = new Set([
+  'provider.rate-limit',
+  'provider.quota',
+  'provider.free-limit',
+  'provider.go-limit',
+  'provider.budget-limit',
+  'provider.model-budget-limit',
+  'provider.chatgpt-limit',
+  'provider.chatgpt-workspace-limit',
+]);
+
+/**
+ * The usage limit an OpenCode 2 `session.execution.failed` error stands for,
+ * with its reset when it carries `retryAfterMs` (a duration, from [now]).
+ */
+export function readLimitOfError(error: unknown, now: number): { resetsAt?: number } | undefined {
+  if (!isRecord(error) || typeof error['type'] !== 'string') return undefined;
+  if (!OPENCODE_LIMIT_TYPES.has(error['type'])) return undefined;
+  const after = error['retryAfterMs'];
+  return typeof after === 'number' && after > 0 ? { resetsAt: now + after } : {};
 }

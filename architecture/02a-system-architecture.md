@@ -37,6 +37,21 @@
 > Desktop, phone and `uxnan-bridge share` ask the bridge (`share/*`,
 > `stream/share/changed`); "Export as HTML file" needs no relay.
 >
+> **Also in 1.14.0:** turns are **reversible**, and a turn that
+> ends on a usage limit says so (§5.8.7, §5.8.14). The bridge snapshots the
+> conversation's git repository before every turn it drives and when the turn
+> ends — every agent, since the bridge, not the agent, looks at the files — so
+> each turn carries what it changed (`Turn.changes`), its diff
+> (`turn/changes`) and an undo that puts back only those files, refusing when
+> one changed since (`turn/undoChanges`). An agent's failure that is a plan or
+> provider limit is read once for every agent (structured where the CLI names
+> it, its words otherwise) and kept on the turn as `Turn.usageLimit` — ages,
+> never timestamps — and the apps show a card: continue with another agent
+> (`thread/transfer`) or when the limit resets (`turn/scheduleContinue`; the
+> bridge holds a durable timer). `stream/turn/updated` carries a turn's measured
+> state whole. Review notes written on diff lines reach the agent as one
+> message in one format for every agent (`formatReviewNotes`).
+>
 > **Executive summary (1.13.0):** provider usage (§5.8.10) is read for **six
 > providers** — Codex, Claude Code, GitHub Copilot, Grok, Antigravity and
 > OpenCode — and **every one is asked of its own CLI** (Copilot through `gh api`,
@@ -2668,6 +2683,58 @@ los estados git (added/modified/deleted/untracked) conservan su color
 convencional. El ADE de escritorio replica el atenuado con su propio
 `FsEntry.ignored` (tipo local, vía git2 `is_path_ignored`).
 
+**Turn checkpoints (2026-12).** The bridge snapshots the repository a
+conversation works in before every turn it drives and when that turn ends
+(`bridge/src/agents/turn-checkpoints.ts`, over `CheckpointService`), so each
+turn knows what it changed whichever agent ran it:
+
+- A snapshot is a checkpoint: `git add -A` of the whole working tree (tracked
+  and untracked, ignored files left out, the bridge's own `.uxnan-attachments`
+  too) into a temporary index **seeded with a copy of the real one**, so git's
+  stat cache holds and only changed files are read again; then `write-tree`,
+  `commit-tree` and a ref under `refs/uxnan/checkpoints/<id>`. The user's index,
+  HEAD and branches never move. Measured per snapshot on a 41 862-file
+  repository: 0.6–0.8 s (seeding the index from HEAD, as before, took 5.7–9.2 s),
+  ~30 KB of new objects per turn; on a 2 449-file one, ~90 ms.
+- The before-snapshot is taken as the turn starts, before its attachments are
+  written; the after-snapshot when it ends — completed, failed or stopped —
+  and before the next queued turn may run. A message taken mid-turn
+  (§5.8.13) ends the earlier turn at a snapshot the later one starts from.
+- Bounded and never blocking: a folder that is not a git repository, or a
+  snapshot past 10 s (`TURN_CHECKPOINT_BUDGET_MS`), leaves the turn without
+  changes; the turn itself never waits on, nor fails because of, a snapshot.
+- A turn that changed nothing keeps nothing (both snapshots dropped), so
+  retention (`checkpointMaxPerProject`, default 200 — the last 100 turns that
+  changed files, per folder) counts only turns that did.
+- What changed is kept on the turn (`Turn.changes`: file count, lines, the
+  first `TURN_CHANGES_MAX_FILES` files) and announced by the store
+  (`stream/turn/updated`). Two conversations working in one repository at
+  once cannot tell their edits apart: both turns are marked `overlapped`, and
+  the apps say so.
+- `turn/changes` serves the diff between the two snapshots (cut at a file past
+  2 MB). `turn/undoChanges` restores each of the turn's files to its
+  before-content (`git restore --source=<before> --worktree`, literal
+  pathspecs) and removes the ones the turn created — after snapshotting the
+  folder as it is now and checking that **none of those files changed since
+  the turn ended**; if one did, nothing is touched and the answer names them.
+  Refused while any agent works in the same repository. Commits the agent made
+  stay: undo puts files back, never history.
+
+Not covered yet (`bridge/FOR-DEV.md`): a terminal agent's turns in Uxnan
+Desktop (its hooks know turn boundaries but the bridge does not drive them),
+and rewinding the agent's own conversation with the files.
+
+**Review notes (2026-12, plan 017 phase 0).** A person writes notes on lines of
+a diff — Uxnan Desktop's Changes view of a file and a turn's diff — and they go
+to the chat working in that folder as **one message**, before whatever the
+person types. The text is `formatReviewNotes` (`shared/src/models/review-notes.ts`):
+the file, the side (lines as they are now, or removed lines), the range, the
+lines quoted in a fence no backtick inside can close, and the note — the same
+for every agent, from every client. A range stays inside one hunk, so the same
+anchor can later be placed back or posted as an inline comment. Notes are not
+kept: persistence, re-anchoring after the file changes and a resolution
+report from the agent are later phases (`uxnandesktop/FOR-DEV.md`).
+
 #### 5.8.8 Native-session history convergence
 
 The bridge reconciles the agent-owned transcript into its store whenever that
@@ -3378,6 +3445,32 @@ cambia):
 Las reglas 3 y 4 son deliberadamente **agnosticas del adaptador**: viven en el
 store y en el manager porque la exposicion la comparte todo adaptador de la
 tabla, hoy o tras cualquier cambio upstream.
+
+**Limites de uso (2026-12).** Un turno que falla porque el plan o el proveedor
+del agente agoto su cuota se distingue de cualquier otro fallo, con **un
+clasificador para todos los agentes** (`bridge/src/agents/usage-limit.ts`):
+
+- Donde la CLI lo nombra en un campo, su adaptador lo dice en el `turn_error`
+  (`data.usageLimit`, con el reinicio si la CLI lo da): Claude Code (un mensaje
+  `assistant` con `error: "rate_limit" | "billing_error"`, y `rate_limit_event`
+  `status: rejected` con `resetsAt`), Codex (`codexErrorInfo`
+  `usageLimitExceeded`, `rateLimitExceeded`, …), OpenCode 2 (tipos
+  `provider.*-limit` / `provider.quota`, con `retryAfterMs`). pi, Antigravity,
+  Grok y Zero solo lo dicen con palabras, que el clasificador lee; el
+  reinicio se lee del texto cuando lo trae (una duracion, una hora con zona,
+  una fecha). Que dice cada agente: `bridge/docs/agents.md` → *Usage limits*.
+- El turno guarda `Turn.usageLimit { agentId, resetsInMs?, continueInMs? }` y
+  `stream/turn/error` lo lleva. El bridge guarda momentos de su propio reloj y
+  los sirve como **edades** medidas al responder; cada cliente las convierte a
+  su reloj al recibirlas.
+- Las apps muestran una tarjeta: **continuar con otro agente** (§5.8.21) o
+  **continuar cuando se restablezca** (`turn/scheduleContinue`): el bridge
+  guarda el momento en el turno (`continueAt`), arma un temporizador, lo
+  rearma al arrancar y, un minuto despues del reinicio, envia
+  `CONTINUE_AFTER_LIMIT_TEXT` en la conversacion por el mismo camino que
+  `turn/send`. Se descarta si la conversacion siguio (otro turno), si vence con
+  mas de un dia de retraso (el bridge estaba apagado) o al cancelarlo
+  (`turn/cancelContinue`); una conversacion tiene a lo sumo una.
 
 #### 5.8.15 Canal de control local (desktop ↔ bridge en la misma maquina)
 

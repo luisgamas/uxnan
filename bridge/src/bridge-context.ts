@@ -29,6 +29,9 @@ import type { BridgeHost, PairingCode, PairingPayload } from '@uxnan/shared';
 import type { AgentInstalls } from './agents/agent-installs.js';
 import type { ViewStore } from './views/view-store.js';
 import type { ThreadSearch } from './conversation/thread-search.js';
+import type { CheckpointService } from './workspace/checkpoint-service.js';
+import type { TurnCheckpoints } from './agents/turn-checkpoints.js';
+import type { LimitContinuations } from './agents/limit-continuations.js';
 
 export interface BridgeContext {
   readonly version: string;
@@ -86,6 +89,12 @@ export interface BridgeContext {
   readonly host: BridgeHost;
   /** Root-confined directory browsing for plug-and-play project selection. */
   readonly browse: BrowseService;
+  /** Working-tree snapshots (`workspace/checkpoint`…), one instance for the whole bridge. */
+  readonly checkpoints: CheckpointService;
+  /** What each turn changed, and putting it back (`turn/changes`, `turn/undoChanges`). */
+  readonly turnCheckpoints: TurnCheckpoints;
+  /** "Continue when it resets" after a turn's usage limit (`turn/scheduleContinue`). */
+  readonly limitContinuations: LimitContinuations;
   /** Push-notification coordination (token registration + turn-end delivery). */
   readonly pushService: PushService;
   readonly logger: Logger;

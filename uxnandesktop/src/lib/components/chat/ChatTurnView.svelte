@@ -9,7 +9,12 @@
   //    under it.
   //  - Once it settles, the work that led to the answer folds behind one line
   //    ("Worked for 1m 3s"). The closing answer stays open, and the files the
-  //    turn changed are gathered into one card at its end.
+  //    turn changed are gathered into one card at its end: the bridge's own
+  //    measure of them when it has one (`Turn.changes` — with the turn's diff
+  //    and Undo, `ChatTurnChanges`), else the files its edit steps name (a
+  //    folder that is not a git repository).
+  //  - A turn that ended on the agent's usage limit ends with a card that
+  //    continues elsewhere or when the limit resets (`ChatUsageLimit`).
   //
   // The agent's reasoning is part of its work: each stretch of it is a
   // thought in its place among the steps (`ChatActivity`), never a block of
@@ -27,6 +32,8 @@
   import ChatBlock from "./ChatBlock.svelte";
   import ChatMessageMeta from "./ChatMessageMeta.svelte";
   import ChatWorkGroup from "./ChatWorkGroup.svelte";
+  import ChatTurnChanges from "./ChatTurnChanges.svelte";
+  import ChatUsageLimit from "./ChatUsageLimit.svelte";
   import { useChat } from "$lib/bridge/chat.svelte";
   import {
     assistantOf,
@@ -103,7 +110,10 @@
     return step?.type === "thinking" ? step : undefined;
   });
   const split = $derived(splitAnswer(items));
-  const files = $derived(streaming ? [] : changedFiles(parts));
+  const files = $derived(streaming || turn.changes ? [] : changedFiles(parts));
+  /** The usage limit the turn ended on, on this machine's clock. */
+  const limit = $derived(turn.status === "error" ? conversation.limitOf(turn.id) : undefined);
+  const latest = $derived(conversation.turns[conversation.turns.length - 1]?.id === turn.id);
   /** The closing answer's text, for its copy button. */
   const answerText = $derived(
     split.answer.map((i) => (i.kind === "text" ? i.text : "")).join("\n\n"),
@@ -230,7 +240,9 @@
 
         {@render timeline(split.answer, false)}
 
-        {#if files.length > 0}
+        {#if turn.changes}
+          <ChatTurnChanges changes={turn.changes} {threadId} turnId={turn.id} folder={cwd} />
+        {:else if files.length > 0}
           <div class={cn(chat.card, "mt-1 flex flex-col gap-0.5 p-1.5")}>
             <span class={cn(text.menuLabel, "px-1.5 pb-1 pt-0.5")}>
               {i18n.plural(files.length, "chat.filesChangedOne", "chat.filesChanged")}
@@ -250,6 +262,10 @@
               </button>
             {/each}
           </div>
+        {/if}
+
+        {#if limit}
+          <ChatUsageLimit {limit} {threadId} turnId={turn.id} {latest} />
         {/if}
 
         {#if answerText}

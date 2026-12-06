@@ -20,6 +20,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   desktop's local control channel.
 - **`parseResumeState`**: reads `clientHello.resumeState` defensively (a
   non-negative `seq`, a non-empty instance id of at most 128 characters).
+- **Reversible turns** (architecture/02a §5.8.7): `Turn.changes?: TurnChanges`
+  (`fileCount`, `additions`, `deletions`, `files: TurnChangedFile[]` up to
+  `TURN_CHANGES_MAX_FILES`, `undone?`, `overlapped?`) and the methods
+  `turn/changes` (`TurnChangesResult`) and `turn/undoChanges`
+  (`TurnUndoResult`). New notification `stream/turn/updated`
+  (`TurnUpdatedParams`: a turn's `changes` and `usageLimit`, whole).
+- **Usage limits** (§5.8.14): `Turn.usageLimit?: TurnUsageLimit` (`agentId`,
+  `resetsInMs?`, `continueInMs?` — ages, never timestamps),
+  `TurnErrorParams.usageLimit?`, `CONTINUE_AFTER_LIMIT_TEXT`, and the methods
+  `turn/scheduleContinue` / `turn/cancelContinue` (`TurnContinueResult`).
+  `METHOD_NAMES` 108 → 112; notifications 26 → 27.
+- **Review notes**: `ReviewNote`, `formatReviewNotes`, `withReviewNotes`,
+  `reviewNoteRange`, `reviewNoteLabel` (`models/review-notes.ts`) — the one text
+  every agent gets for notes written on diff lines.
 - **`SendTurnOptions.recoverHistory`**: what the conversation said so far, as the
   text that goes before the turn's message, for an adapter whose CLI refused the
   stored native session and starts the turn in a fresh one. The bridge builds it
