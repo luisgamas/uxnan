@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+
+- **The macOS installers build again.** The release job builds with Rust 1.99.1:
+  Cargo 1.100's new build-script layout made the sidecar step fail on the
+  `--target` builds the macOS installers use.
+
 ## [0.0.89] - 20261206
 ### Added
 

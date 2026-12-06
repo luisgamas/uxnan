@@ -462,6 +462,14 @@ Continue as chat / Open in terminal, holds and the sessions list — is built
 
 ## Agent hooks — follow-ups ☐
 
+- [ ] FOR-DEV: **Build on Cargo 1.100's layout.** Cargo 1.100 puts build-script
+      output one directory deeper (`build/<pkg>/<hash>/out`); tauri-build 2.6.x
+      then resolves the profile directory as `release/build/` and, on a `--target`
+      build, fails to place the `uxnan-cli` sidecar there (a directory of that
+      name exists). `release-desktop.yml` pins Rust 1.99.1 until then. Fix:
+      move Tauri as a set (tauri-build ≥ 2.8 pulls tauri-utils 2.11, which
+      `tauri` 2.11.x's `test` feature does not compile against), then unpin the
+      release job. Where: `src-tauri/Cargo.toml`, `.github/workflows/release-desktop.yml`.
 - [ ] **Antigravity `UserPromptSubmit`.** `agy` 1.5.x documents a portable
       `UserPromptSubmit` for plugin `hooks.json` files (Agent Plugins 1.1.0).
       Whether the user file Uxnan writes (`~/.gemini/config/hooks.json`) dispatches
