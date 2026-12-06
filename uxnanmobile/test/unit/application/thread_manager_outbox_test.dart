@@ -99,6 +99,33 @@ void main() {
     expect(stored?.status, ThreadStatus.archived);
   });
 
+  test('closing goes to the connected PC and folds the row at once', () async {
+    await manager.closeThread('t1');
+    expect(sent, ['thread/close']);
+    expect((await threads.getThread('t1'))?.status, ThreadStatus.closed);
+    await manager.reopenThread('t1');
+    expect(sent, ['thread/close', 'thread/reopen']);
+    expect((await threads.getThread('t1'))?.status, ThreadStatus.active);
+  });
+
+  test('a close and a reopen made offline wait as one: the newer', () async {
+    phases.add(ConnectionPhase.disconnected);
+    await _settle();
+    await manager.closeThread('t1');
+    await manager.reopenThread('t1');
+    await manager.closeThread('t1');
+    expect(sent, isEmpty);
+    expect(await waiting('pc-1'), ['t1:closeThread']);
+    expect((await threads.getThread('t1'))?.status, ThreadStatus.closed);
+  });
+
+  test('closing never touches an archived conversation', () async {
+    await manager.archiveThread('t1');
+    await manager.closeThread('t1');
+    expect(sent, ['thread/archive']);
+    expect((await threads.getThread('t1'))?.status, ThreadStatus.archived);
+  });
+
   test('a conversation of another PC waits for that PC, not this one',
       () async {
     await manager.deleteThread('t2');

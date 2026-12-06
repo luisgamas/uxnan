@@ -283,12 +283,16 @@ interface ThreadMeta {
    */
   lastSeq?: number;
   /**
-   * When someone last DECIDED its title (a hand rename) and its status
-   * (archive / unarchive), on the bridge's clock. Private: what lets an action
-   * a client took offline lose to a later one taken elsewhere
-   * (architecture/02a §5.8.17) — the latest decision wins, whoever made it.
+   * When someone last DECIDED its title (a hand rename), its status (archive /
+   * unarchive) and whether it is open (close / reopen, `open`), on the
+   * bridge's clock. Private: what lets an action a client took offline lose to
+   * a later one taken elsewhere (architecture/02a §5.8.17) — the latest
+   * decision wins, whoever made it. `open` is its own: a close never outranks
+   * an archive, nor a reopen an unarchive. A conversation stored before
+   * conversations could be closed has no `open` yet; see
+   * {@link ThreadStore.closeIdleUndecidedThreads}.
    */
-  decidedAt?: { title?: number; status?: number };
+  decidedAt?: { title?: number; status?: number; open?: number };
   /**
    * The agent transcript last merged into this thread ({@link nativeKey}): its
    * source signature together with the shape of the thread it was merged
@@ -426,6 +430,12 @@ export function decisionTime(now: number, ageMs?: number): number {
 function isLatest(at: number, previous: number | undefined): boolean {
   return previous === undefined || at >= previous;
 }
+
+/**
+ * How long a conversation stored before conversations could be closed may
+ * have sat unmoved and still stay open ({@link ThreadStore.closeIdleUndecidedThreads}).
+ */
+export const UNDECIDED_OPEN_IDLE_MS = 24 * 60 * 60 * 1000;
 
 const DEFAULT_TURN_LIMIT = 20;
 
@@ -811,6 +821,8 @@ export class ThreadStore {
         status: 'active',
         createdAt: now,
         updatedAt: now,
+        // Starting a conversation is deciding it is open.
+        decidedAt: { open: now },
         turns: [],
         ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
         ...(input.model !== undefined ? { model: input.model } : {}),
@@ -1019,6 +1031,65 @@ export class ThreadStore {
   }
 
   /**
+   * Closes a conversation (status → `closed`): the person is done with it for
+   * now, on every client. Nothing is deleted or stopped — a running turn keeps
+   * running. [at] dates the decision; one older than the last close/reopen is
+   * superseded. An archived conversation is left as it is.
+   */
+  closeThread(threadId: string, at: number): Promise<Thread> {
+    return this.#setOpen(threadId, false, at);
+  }
+
+  /** Reopens a closed conversation (status → `active`); [at] as for closing. */
+  reopenThread(threadId: string, at: number): Promise<Thread> {
+    return this.#setOpen(threadId, true, at);
+  }
+
+  #setOpen(threadId: string, open: boolean, at: number): Promise<Thread> {
+    return this.#mutate(async (tx) => {
+      const thread = tx.thread(threadId);
+      // Archived outranks closed: only `thread/unarchive` brings it back.
+      if (thread.status === 'archived') return toThread(thread);
+      if (!isLatest(at, thread.decidedAt?.open)) return toThread(thread);
+      thread.decidedAt = { ...thread.decidedAt, open: at };
+      const status: ThreadStatus = open ? 'active' : 'closed';
+      // Not activity: opening or closing a conversation never moves
+      // `updatedAt`, so no list reorders over it.
+      if (thread.status !== status) {
+        thread.status = status;
+        this.#bump(thread);
+      }
+      return toThread(thread);
+    });
+  }
+
+  /**
+   * Closes, once, the conversations stored before conversations could be
+   * closed that have not moved for [idleMs] — every one of them was "open",
+   * which put a PC's whole history in the phone's list while the desktop
+   * showed only its tabs. The ones that moved since are kept open. Each
+   * decision is dated at the conversation's creation, the weakest possible:
+   * any real one — a desktop tab that shows it, a reopen, a message — wins.
+   * Afterwards only a person closes a conversation. Returns how many closed.
+   */
+  closeIdleUndecidedThreads(now: number, idleMs: number): Promise<number> {
+    return this.#mutate(async (tx) => {
+      let closed = 0;
+      for (const candidate of [...(this.#loaded?.values() ?? [])]) {
+        if (candidate.decidedAt?.open !== undefined) continue;
+        const thread = tx.thread(candidate.id);
+        thread.decidedAt = { ...thread.decidedAt, open: thread.createdAt };
+        if (thread.status === 'active' && now - thread.updatedAt > idleMs) {
+          thread.status = 'closed';
+          this.#bump(thread);
+          closed += 1;
+        }
+      }
+      return closed;
+    });
+  }
+
+  /**
    * Permanently removes a thread (and its turns). Rejects if it is unknown.
    *
    * [at] dates the decision. A delete decided before the thread's last
@@ -1114,6 +1185,7 @@ export class ThreadStore {
         status: 'active',
         createdAt: now,
         updatedAt: now,
+        decidedAt: { open: now },
         turns: [],
         agentId: input.agentId,
         ...(input.model !== undefined ? { model: input.model } : {}),
@@ -1469,6 +1541,12 @@ export class ThreadStore {
       thread.turns.push(turn);
       this.#layouts.set(turnKey(threadId, turnId), new SegmentLayout());
       thread.updatedAt = now;
+      // A person writing to a closed conversation is working on it again: it
+      // is back in every client's list (never an archived one).
+      if (thread.status === 'closed') {
+        thread.status = 'active';
+        thread.decidedAt = { ...thread.decidedAt, open: now };
+      }
       // The bridge names the conversation from its opening message the moment
       // it is stored — every client sees the same provisional name, and none
       // has to (or may) invent its own. Only over the placeholder: a name the

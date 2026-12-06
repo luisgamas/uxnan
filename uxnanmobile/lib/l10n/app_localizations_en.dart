@@ -249,6 +249,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get spacesOther => 'Other spaces';
 
   @override
+  String spacesClosedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count closed conversations',
+      one: '1 closed conversation',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get spacesHideClosed => 'Hide closed conversations';
+
+  @override
   String get spacesNoFolder => 'No folder';
 
   @override
@@ -918,6 +932,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get threadActionUnarchive => 'Unarchive';
+
+  @override
+  String get threadActionClose => 'Close';
+
+  @override
+  String get threadActionCloseHint =>
+      'Leaves the list on every device. Nothing is deleted or stopped.';
+
+  @override
+  String get threadActionReopen => 'Reopen';
+
+  @override
+  String get threadActionReopenHint => 'Back in the list on every device.';
+
+  @override
+  String get threadClosedSnack => 'Conversation closed';
+
+  @override
+  String get threadReopenedSnack => 'Conversation reopened';
+
+  @override
+  String get actionUndo => 'Undo';
 
   @override
   String get threadActionDelete => 'Delete';
@@ -3978,6 +4014,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get catalogFilterArchived => 'Archived';
+
+  @override
+  String get catalogClosed => 'Closed';
 
   @override
   String get catalogGroupToday => 'Today';

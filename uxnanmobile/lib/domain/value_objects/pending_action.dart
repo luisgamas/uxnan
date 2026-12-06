@@ -11,6 +11,12 @@ enum PendingActionKind {
   /// `thread/unarchive`.
   unarchiveThread,
 
+  /// `thread/close`.
+  closeThread,
+
+  /// `thread/reopen`.
+  reopenThread,
+
   /// `thread/delete`.
   deleteThread,
 
@@ -26,6 +32,8 @@ enum PendingActionKind {
         PendingActionKind.renameThread => 'thread/rename',
         PendingActionKind.archiveThread => 'thread/archive',
         PendingActionKind.unarchiveThread => 'thread/unarchive',
+        PendingActionKind.closeThread => 'thread/close',
+        PendingActionKind.reopenThread => 'thread/reopen',
         PendingActionKind.deleteThread => 'thread/delete',
         PendingActionKind.renamePc => 'settings/set',
         PendingActionKind.setRelay => 'relay/set',
@@ -42,10 +50,18 @@ enum PendingActionKind {
             PendingActionKind.archiveThread,
             PendingActionKind.unarchiveThread,
           ],
+        PendingActionKind.closeThread ||
+        PendingActionKind.reopenThread =>
+          const [
+            PendingActionKind.closeThread,
+            PendingActionKind.reopenThread,
+          ],
         PendingActionKind.deleteThread => const [
             PendingActionKind.renameThread,
             PendingActionKind.archiveThread,
             PendingActionKind.unarchiveThread,
+            PendingActionKind.closeThread,
+            PendingActionKind.reopenThread,
             PendingActionKind.deleteThread,
           ],
         PendingActionKind.renamePc => const [PendingActionKind.renamePc],

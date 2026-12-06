@@ -175,6 +175,11 @@ export interface ChatTab extends BaseTab {
   /** Drafts the composer held when a message came back into it (an edited
    *  queued or failed one), set aside instead of merged — newest first. */
   rescued?: string[];
+  /** When this tab was last opened on its conversation (epoch ms, this
+   *  machine's clock): a tab is the person deciding the conversation is open,
+   *  as of then. A close made later on another device wins over it and closes
+   *  the tab (`chatTabsMirror`); one made before is undone by it. */
+  openedAt: number;
 }
 
 /** The Conversations tab: every bridge conversation, searchable, with what can
@@ -510,6 +515,7 @@ function serializeTab(t: GroupTab): SavedTab {
       agentId: t.agentId,
       ...(t.draft ? { draft: t.draft } : {}),
       ...(t.rescued?.length ? { rescued: [...t.rescued] } : {}),
+      openedAt: t.openedAt,
     };
   }
   if (t.kind === 'file') {
@@ -582,6 +588,9 @@ function buildTab(t: SavedTab): GroupTab {
       agentId: t.agentId,
       ...(t.draft ? { draft: t.draft } : {}),
       ...(t.rescued?.length ? { rescued: [...t.rescued] } : {}),
+      // A layout saved before tabs were dated: open as of now, the moment the
+      // app first shows it again.
+      openedAt: typeof t.openedAt === 'number' ? t.openedAt : Date.now(),
     };
   }
   if (t.kind === 'file') {
@@ -1453,6 +1462,8 @@ class TerminalStore {
           tab.threadId === opts.threadId &&
           sameMachine(tab.target, opts.target)
         ) {
+          // Opening it again is deciding again that it is open.
+          tab.openedAt = Date.now();
           this.revealTab(workspace, tab.id);
           return tab.id;
         }
@@ -1469,6 +1480,7 @@ class TerminalStore {
       ...(opts.threadId ? { threadId: opts.threadId } : {}),
       ...(opts.agentId ? { agentId: opts.agentId } : {}),
       ...(opts.draft && !opts.threadId ? { draft: opts.draft } : {}),
+      openedAt: Date.now(),
     };
     this.insertTab(tab, opts.groupId);
     return id;
@@ -1529,6 +1541,7 @@ class TerminalStore {
       if (tab.kind === 'chat' && tab.id === tabId) {
         // Reactive: the layout-persistence effect picks the change up. Once
         // bound, the thread's own title names the tab (`tabDisplayTitle`).
+        if (threadId !== tab.threadId) tab.openedAt = Date.now();
         tab.threadId = threadId;
         if (threadId) delete tab.customTitle;
         return;
@@ -1717,13 +1730,25 @@ class TerminalStore {
   /** Close one tab in the active workspace: guard unsaved file edits, kill its
    *  PTY (terminals only), drop its per-tab state; if it was the region's last
    *  tab, collapse the region (or empty the workspace if it was the last). */
-  async closeTab(groupId: string, tabId: string): Promise<void> {
+  async closeTab(
+    groupId: string,
+    tabId: string,
+    /** `closeConversation: false` — the conversation was already closed
+     *  elsewhere; only the view goes. */
+    opts: { closeConversation?: boolean } = {},
+  ): Promise<void> {
     if (!this.root) return;
     const group = findGroup(this.root, groupId);
     if (!group) return;
     const tab = group.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     if (!(await this.confirmDirty(tab))) return;
+    // Closing a chat's tab is the person being done with that conversation
+    // for now — on every device, not only here (architecture/02a §5.8.16):
+    // the bridge closes it, and a running turn keeps running.
+    if (tab.kind === 'chat' && tab.threadId && opts.closeConversation !== false) {
+      void chatFor(tab.target).close(tab.threadId).catch(() => undefined);
+    }
     if (tab.kind === 'terminal') {
       noteRemoteTab(tab, 'closing a tab the user closed');
       noteTopology(
@@ -2172,6 +2197,19 @@ class TerminalStore {
     const ids: string[] = [];
     for (const { tab } of this.tabsWithWorkspace()) {
       if (tab.kind === 'file' && (tab.path === path || tab.path.startsWith(prefix))) {
+        ids.push(tab.id);
+      }
+    }
+    for (const id of ids) this.forceRemoveTab(id);
+  }
+
+  /** Remove, at once and wherever they live, the chat tabs showing [threadId]
+   *  on the machine [target] names — the conversation was closed (here from a
+   *  menu, or on another device). Only the views go: nothing is sent. */
+  closeChatTabsOf(threadId: string, target: TargetId | undefined): void {
+    const ids: string[] = [];
+    for (const { tab } of this.tabsWithWorkspace()) {
+      if (tab.kind === 'chat' && tab.threadId === threadId && sameMachine(tab.target, target)) {
         ids.push(tab.id);
       }
     }

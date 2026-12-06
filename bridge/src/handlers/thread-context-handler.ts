@@ -236,6 +236,22 @@ export function registerThreadHandlers(router: HandlerRouter): void {
       decisionTime(now, optionalAge(p)),
     );
   });
+  // Open ↔ closed: whether the conversation is in the working set every client
+  // lists (architecture/02a §5.8.16). Nothing stops or is deleted.
+  router.register('thread/close', (p, ctx: BridgeContext) => {
+    const now = ctx.now();
+    return ctx.threadStore.closeThread(
+      requireString(p, 'threadId'),
+      decisionTime(now, optionalAge(p)),
+    );
+  });
+  router.register('thread/reopen', (p, ctx: BridgeContext) => {
+    const now = ctx.now();
+    return ctx.threadStore.reopenThread(
+      requireString(p, 'threadId'),
+      decisionTime(now, optionalAge(p)),
+    );
+  });
   router.register('thread/delete', async (p, ctx: BridgeContext) => {
     const threadId = requireString(p, 'threadId');
     const age = optionalAge(p);

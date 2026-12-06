@@ -31,6 +31,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   `reason` when background push is off. `push-state.json` moves to version 2;
   older entries (no key) are dropped and the phone registers again on its next
   connection.
+- **Checkpoints are 8–13× faster on large repositories.** A snapshot seeds its
+  temporary index with a copy of the real one, so git re-reads only files that
+  changed: 9.2 s → 0.7 s on a 41 862-file repository, 0.40 s → 0.09 s on a
+  2 449-file one. The service is one instance for the bridge, so concurrent
+  snapshots never lose a `checkpoints.json` record. Retention is per turn
+  (`checkpointMaxTurnsPerFolder`, 50, and `checkpointTtlDays`, 30; see
+  *Every turn knows what it changed* above) — `checkpointMaxPerProject` is
+  gone.
+- **Codex resumes a thread without its history.** `thread/resume` now asks for
+  `excludeTurns`: on a 20-turn thread the answer is 12 540 bytes instead of
+  236 921 (codex-cli 0.172.0). The dead `effort` on `thread/start` (ignored by
+  Codex) is gone; `turn/start` still carries it.
+- **pi switches model and reasoning effort in place** (`set_model`,
+  `set_thinking_level`, each confirmed by pi's answer before the prompt; a
+  refusal fails the turn) instead of restarting the process for each change.
+- GPT-5.6 Sol is priced at its regular rate ($5 / $30, no longer the
+  promotional $4 / $20); the spend cache is read again once so no sum made at
+  the old price is kept.
+- **Deploying the relay adds the `ShareVault` Durable Object** (binding
+  `SHARES`) with the migration `v2`: a first deploy creates both classes, a
+  redeploy only those added since the tag the account reports
+  (`RELAY_MIGRATIONS`, `migrationsFrom`). The same token permission is enough.
+  `relayVersion` reports whether a Worker serves shared links.
+- Removing the relay with `--delete-worker` forgets the shared links that lived
+  on it.
 
 ### Removed
 
@@ -40,6 +65,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   the fixed English push texts (`notificationText`) — the phone writes the copy
   in its own language now.
 
+- **Closing a conversation, for every device.** `thread/close` and
+  `thread/reopen` keep, on the bridge, whether a conversation is open — the
+  working set the desktop's sidebar and the phone's list both show. Nothing is
+  deleted or stopped (a running turn keeps running); each decision is dated
+  and the latest wins (`ageMs` for one made offline), on its own clock beside
+  archiving, which it never overrides. A person's message to a closed
+  conversation reopens it. Every change goes out as `stream/thread/updated`
+  with its revision. Conversations stored before this that had not moved for
+  a day are closed once at start (`closeIdleUndecidedThreads`), dated at their
+  creation so any real decision — a desktop tab that shows one — wins. On a
+  scratch state of 23 conversations with 3 desktop tabs open, the phone went
+  from listing 23 to the same 5 the desktop lists.
 - **The machine stays awake while a turn runs.** A turn started from the phone
   or the desktop chat ran on a computer nobody was touching, so it could fall
   asleep in the middle of the agent's work. While any turn runs, `uxnan-bridge
@@ -142,37 +179,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   [--expires <days>|never]`**, `share list`, `share update <id>`,
   `share revoke <id>` — asking the running bridge.
 - New guide: `docs/sharing.md`.
-
-### Changed
-
-- **Checkpoints are 8–13× faster on large repositories.** A snapshot seeds its
-  temporary index with a copy of the real one, so git re-reads only files that
-  changed: 9.2 s → 0.7 s on a 41 862-file repository, 0.40 s → 0.09 s on a
-  2 449-file one. The service is one instance for the bridge, so concurrent
-  snapshots never lose a `checkpoints.json` record. Retention is per turn
-  (`checkpointMaxTurnsPerFolder`, 50, and `checkpointTtlDays`, 30; see
-  *Every turn knows what it changed* above) — `checkpointMaxPerProject` is
-  gone.
-- **Codex resumes a thread without its history.** `thread/resume` now asks for
-  `excludeTurns`: on a 20-turn thread the answer is 12 540 bytes instead of
-  236 921 (codex-cli 0.172.0). The dead `effort` on `thread/start` (ignored by
-  Codex) is gone; `turn/start` still carries it.
-- **pi switches model and reasoning effort in place** (`set_model`,
-  `set_thinking_level`, each confirmed by pi's answer before the prompt; a
-  refusal fails the turn) instead of restarting the process for each change.
-- GPT-5.6 Sol is priced at its regular rate ($5 / $30, no longer the
-  promotional $4 / $20); the spend cache is read again once so no sum made at
-  the old price is kept.
-- **Deploying the relay adds the `ShareVault` Durable Object** (binding
-  `SHARES`) with the migration `v2`: a first deploy creates both classes, a
-  redeploy only those added since the tag the account reports
-  (`RELAY_MIGRATIONS`, `migrationsFrom`). The same token permission is enough.
-  `relayVersion` reports whether a Worker serves shared links.
-- Removing the relay with `--delete-worker` forgets the shared links that lived
-  on it.
-
-### Removed
-
 - Grok's notice that its own permission mode "will not ask" and the reading of
   `~/.grok/config.toml` and the Claude settings behind it
   (`grokPermissionSource`): the thread's mode is set on the session now.

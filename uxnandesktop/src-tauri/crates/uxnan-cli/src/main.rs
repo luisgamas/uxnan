@@ -364,6 +364,12 @@ enum ChatCmd {
         /// The chat (`id:<id>` from `chat ls`).
         chat: String,
     },
+    /// Close a chat you are done with: it leaves the open chats on every
+    /// device; nothing is deleted or stopped.
+    Close {
+        /// The chat (`id:<id>` from `chat ls`).
+        chat: String,
+    },
     /// Start a chat with an agent in a worktree (shown in a tab and on the phone).
     Start {
         /// The worktree (`current`, `path:<folder>`, `branch:<name>`).
@@ -995,6 +1001,7 @@ fn plan(command: Command) -> Result<Plan, String> {
                 with("chat/list", p)
             }
             ChatCmd::Open { chat } => with("chat/open", json!({ "chat": chat })),
+            ChatCmd::Close { chat } => with("chat/close", json!({ "chat": chat })),
             ChatCmd::Start {
                 worktree,
                 agent,

@@ -12,7 +12,7 @@ const thread = {
   id: "th-del",
   projectId: "p",
   title: "Old experiment",
-  status: "idle" as const,
+  status: "closed" as const,
   turnCount: 1,
   createdAt: 0,
   updatedAt: 0,

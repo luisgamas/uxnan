@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uxnan/application/services/open_conversations.dart';
 import 'package:uxnan/application/services/workspace_grouping.dart';
 import 'package:uxnan/domain/entities/thread.dart';
 import 'package:uxnan/domain/entities/trusted_device.dart';
@@ -205,6 +206,7 @@ class _ThreadsScreenState extends ConsumerState<ThreadsScreen> {
           : const {},
     );
     final collapsed = ref.watch(collapsedProjectsProvider);
+    final closedShown = ref.watch(expandedClosedFoldersProvider);
     // Each level is ordered by its OWN setting, including the worktrees inside
     // a project — the one list the menu could not reach while the tree sorted
     // them itself.
@@ -212,7 +214,11 @@ class _ThreadsScreenState extends ConsumerState<ThreadsScreen> {
       groups,
       orderWorkspaces: (a, b) => _compareGroups(a, b, worktreeSort),
     );
-    final rows = _flatten(_sortNodes(tree, projectSort), collapsed: collapsed);
+    final rows = _flatten(
+      _sortNodes(tree, projectSort),
+      collapsed: collapsed,
+      closedShown: closedShown,
+    );
 
     final l10n = AppLocalizations.of(context);
     final actions = [
@@ -471,6 +477,7 @@ class _ThreadsScreenState extends ConsumerState<ThreadsScreen> {
   List<_SpaceRow> _flatten(
     List<WorkspaceTreeNode> nodes, {
     required Set<String> collapsed,
+    required Set<String> closedShown,
   }) {
     final rows = <_SpaceRow>[];
 
@@ -483,10 +490,31 @@ class _ThreadsScreenState extends ConsumerState<ThreadsScreen> {
         rows.add(_WorkspaceRow(group, expanded: open, depth: depth));
       }
       if (headed && !open) return;
-      for (final thread in group.threads) {
-        rows.add(
-          _ThreadRow(thread, depth: headed ? depth + 1 : depth),
-        );
+      final inner = headed ? depth + 1 : depth;
+      // The working set — what the desktop's sidebar lists — then the closed
+      // ones behind one fold (architecture/02a §5.8.16). A closed one that
+      // needs the person stays among the listed.
+      final split = splitOpenConversations(
+        group.threads,
+        needsAttention: (t) =>
+            ref.watch(agentRunStatusProvider(t.id)).state != AgentRunState.idle,
+      );
+      for (final thread in split.listed) {
+        rows.add(_ThreadRow(thread, depth: inner));
+      }
+      if (split.closed.isEmpty) return;
+      final showClosed = closedShown.contains(group.key);
+      rows.add(
+        _ClosedRow(
+          group.key,
+          count: split.closed.length,
+          expanded: showClosed,
+          depth: inner,
+        ),
+      );
+      if (!showClosed) return;
+      for (final thread in split.closed) {
+        rows.add(_ThreadRow(thread, depth: inner));
       }
     }
 
@@ -587,6 +615,26 @@ class _ThreadsScreenState extends ConsumerState<ThreadsScreen> {
             foldTools: widget.embedded,
           ),
         );
+      case _ClosedRow(
+          :final folderKey,
+          :final count,
+          :final expanded,
+          :final depth,
+        ):
+        return Padding(
+          padding: EdgeInsets.only(
+            left: depth * kSpaceIndent,
+            bottom: compact ? UxnanSpacing.xs : UxnanSpacing.sm,
+          ),
+          child: ClosedConversationsRow(
+            key: ValueKey('closed-$folderKey'),
+            count: count,
+            expanded: expanded,
+            onToggle: () => ref
+                .read(expandedClosedFoldersProvider.notifier)
+                .toggle(folderKey),
+          ),
+        );
       case _ThreadRow(:final thread, :final depth):
         return Padding(
           padding: EdgeInsets.only(
@@ -617,6 +665,20 @@ class _RepoRow extends _SpaceRow {
 class _WorkspaceRow extends _SpaceRow {
   const _WorkspaceRow(this.group, {required this.expanded, this.depth = 0});
   final WorkspaceGroup group;
+  final bool expanded;
+  final int depth;
+}
+
+/// The fold holding a folder's closed conversations.
+class _ClosedRow extends _SpaceRow {
+  const _ClosedRow(
+    this.folderKey, {
+    required this.count,
+    required this.expanded,
+    required this.depth,
+  });
+  final String folderKey;
+  final int count;
   final bool expanded;
   final int depth;
 }

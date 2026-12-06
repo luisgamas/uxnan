@@ -88,7 +88,7 @@ import { localHostPorts } from './transport/local-hosts.js';
 import { NetworkWatcher } from './transport/network-watcher.js';
 import { MdnsAdvertiser } from './transport/mdns-advertiser.js';
 import { SessionRegistry } from './transport/session-registry.js';
-import { ThreadStore } from './conversation/thread-store.js';
+import { ThreadStore, UNDECIDED_OPEN_IDLE_MS } from './conversation/thread-store.js';
 import { ThreadSearch } from './conversation/thread-search.js';
 import { UsageScanner } from './usage/usage-scan.js';
 import { MetricsService } from './metrics/metrics-service.js';
@@ -340,6 +340,16 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       if (count > 0) logger.info(`cancelled ${count} queued turn(s) left by a previous run`);
     })
     .catch((err: unknown) => logger.warn(`failed to close orphaned queued turns: ${String(err)}`));
+  // Conversations stored before they could be closed were all "open": the
+  // ones that have not moved for a day leave the lists once (a desktop tab
+  // that shows one, or any later decision, keeps or brings it back).
+  await threadStore
+    .closeIdleUndecidedThreads(now(), UNDECIDED_OPEN_IDLE_MS)
+    .then((count) => {
+      if (count > 0)
+        logger.info(`closed ${count} conversation(s) idle since before closing existed`);
+    })
+    .catch((err: unknown) => logger.warn(`failed to close idle conversations: ${String(err)}`));
   // A conversation's carried-over context that went with a turn this process
   // never saw end cannot be proven read: the next message carries it again.
   await threadStore

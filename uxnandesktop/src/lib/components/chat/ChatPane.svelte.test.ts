@@ -20,6 +20,7 @@ describe("ChatPane on a host", () => {
     const tab = {
       id: "tab-h",
       kind: "chat",
+      openedAt: 1,
       title: "Chat",
       cwd: "/srv/app",
       target: "ssh:h1",

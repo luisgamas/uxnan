@@ -250,6 +250,20 @@ class AppLocalizationsEs extends AppLocalizations {
   String get spacesOther => 'Otros espacios';
 
   @override
+  String spacesClosedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count conversaciones cerradas',
+      one: '1 conversación cerrada',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get spacesHideClosed => 'Ocultar las cerradas';
+
+  @override
   String get spacesNoFolder => 'Sin carpeta';
 
   @override
@@ -920,6 +934,29 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get threadActionUnarchive => 'Desarchivar';
+
+  @override
+  String get threadActionClose => 'Cerrar';
+
+  @override
+  String get threadActionCloseHint =>
+      'Sale de la lista en todos los dispositivos. No se borra ni se detiene nada.';
+
+  @override
+  String get threadActionReopen => 'Reabrir';
+
+  @override
+  String get threadActionReopenHint =>
+      'Vuelve a la lista en todos los dispositivos.';
+
+  @override
+  String get threadClosedSnack => 'Conversación cerrada';
+
+  @override
+  String get threadReopenedSnack => 'Conversación reabierta';
+
+  @override
+  String get actionUndo => 'Deshacer';
 
   @override
   String get threadActionDelete => 'Eliminar';
@@ -4005,6 +4042,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get catalogFilterArchived => 'Archivadas';
+
+  @override
+  String get catalogClosed => 'Cerrada';
 
   @override
   String get catalogGroupToday => 'Hoy';

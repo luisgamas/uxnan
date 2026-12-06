@@ -211,10 +211,11 @@ a host chat tab whose bridge goes away says so, and comes back with it:
 A worktree's agent view lists its bridge conversations next to its terminal
 agents, in the same rows (`ChatRow`): the state glyph, the agent's mark, the
 title and when it last moved; a second line says what it is doing, or — idle —
-that it is a chat and on which model. Like a terminal agent, a chat is listed
-while it is **open in a tab** or while it **needs attention** (working, waiting
-on you, failed, finished and not yet seen) — never the idle history
-(`sidebarChats`). A click opens it in a chat tab, or focuses the tab showing
+that it is a chat and on which model. A chat is listed while it is **open** —
+the working set the bridge keeps for every device, so the phone lists the same
+ones (architecture/02a §5.8.16) —, while a tab here shows it, or while it
+**needs attention** (working, waiting on you, failed, finished and not yet
+seen) — never the closed history (`sidebarChats`). A click opens it in a chat tab, or focuses the tab showing
 it; right-click offers its actions. "Not yet seen" survives a restart or an
 update: a chat that finished while the app was closed, or before you opened
 it, is still listed until you open it (see the state below).
@@ -226,7 +227,8 @@ the phone:
 
 | Action | What happens | Where |
 |---|---|---|
-| **Close the tab** | Only the view closes. The conversation goes on (a running turn keeps running) and stays on the phone and in the Conversations tab; it comes back to the sidebar if its agent finishes, fails or needs you. | the tab's × |
+| **Close** | You are done with it for now, **on every device**: it leaves the sidebar here and the phone's list (folded under its project's *N closed conversations*). Nothing is deleted or stopped — a running turn keeps running —, it stays in the Conversations tab, and it comes back to the lists if its agent finishes, fails or needs you. | the tab's ×, the sidebar row menu, the chat header menu, Conversations tab, `uxnan-cli chat close` |
+| **Reopen** | Back in the open conversations on every device. Opening it in a tab reopens it too, and so does sending it a message (here, on the phone or through an agent). | the same menus, or just open it |
 | **Archive** | Out of every list on every device (the bridge stops a running turn first). Restorable; an open tab of it turns read-only with *Restore*. | sidebar row menu, chat header menu, Conversations tab |
 | **Restore** | Back in the lists, on every device. | Conversations tab → *Filters → Archived only*, an archived tab |
 | **Delete** | Gone for every device, with its history — after a confirmation that says so. A tab still showing it offers a new chat instead. | the same menus |
@@ -237,6 +239,18 @@ the phone:
 One list of actions for every surface (`chatActionsFor`), one set of dialogs
 for the window (`ChatActionDialogs`: rename, delete, continue with another
 agent, session info).
+
+**A chat tab is a dated decision.** Each chat tab keeps when it was opened
+(`ChatTab.openedAt`, saved with the layout). Whenever a tab shows a
+conversation the bridge has closed, the window asks the bridge to reopen it
+*as of that moment* (`src/lib/bridge/chatTabsMirror.svelte.ts`): a close made
+before — or the bridge's one-time close of conversations idle since before
+closing existed — loses, and the conversation is open everywhere again; a close
+made after, on the phone or by an agent, wins, and the tab closes here too
+(unless it holds unsent text, which is never thrown away). A close made while
+the bridge is unreachable is kept, dated, in the window's storage
+(`src/lib/bridge/chatDecisions.ts`) and sent before the next `sync/changes` is
+read, so no stale "open" undoes it.
 
 ### The Conversations tab
 

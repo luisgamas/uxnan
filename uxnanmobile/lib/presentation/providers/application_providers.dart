@@ -2061,6 +2061,27 @@ class CollapsedProjects extends Notifier<Set<String>> {
 final collapsedProjectsProvider =
     NotifierProvider<CollapsedProjects, Set<String>>(CollapsedProjects.new);
 
+/// The folders whose closed conversations are unfolded in the list
+/// (architecture/02a §5.8.16). In memory only: every launch starts with them
+/// folded, so the list opens on the working set.
+class ExpandedClosedFolders extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  /// Unfolds a folder's closed conversations, or folds them again.
+  void toggle(String folderKey) {
+    final next = {...state};
+    if (!next.remove(folderKey)) next.add(folderKey);
+    state = next;
+  }
+}
+
+/// The folder keys whose closed conversations are shown.
+final expandedClosedFoldersProvider =
+    NotifierProvider<ExpandedClosedFolders, Set<String>>(
+  ExpandedClosedFolders.new,
+);
+
 /// Whether the thread list uses the compact density (persisted toggle).
 final threadDensityCompactProvider =
     NotifierProvider<ThreadDensityCompact, bool>(ThreadDensityCompact.new);

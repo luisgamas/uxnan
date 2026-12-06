@@ -19,7 +19,7 @@ uxnan-cli agent ls
 uxnan-cli agent send --to <terminal> --message-file <file> [--force] [--idempotency-key <key>]
 uxnan-cli agent wait --to <terminal> --for idle|waiting|exit [--timeout <seconds>]
 uxnan-cli terminal read <terminal> [--lines <n>]
-uxnan-cli chat ls [--worktree <worktree>] [--archived] | open <chat> | search <query> [--worktree <worktree> | --all]
+uxnan-cli chat ls [--worktree <worktree>] [--archived] | open <chat> | close <chat> | search <query> [--worktree <worktree> | --all]
 uxnan-cli chat start --agent <agent> [--worktree <worktree>] [--message-file <file>] [--continue-from <chat>]
 uxnan-cli chat send --to <chat> --message-file <file> | read <chat> | wait <chat> [--for idle|waiting]
 uxnan-cli chat fork <chat> | forward <chat> --agent <agent> [--strategy selection|reference|fork] [--message-file <file>]
@@ -74,7 +74,7 @@ Global: --json (stable machine output), --timeout <seconds>
 - `terminal/list` (MCP tool `terminal_list`) — List the terminal tabs open in Uxnan: id, title, working directory, the worktree it belongs to, and — when an agent runs in it — the agent, its model and its live state (working, waiting, blocked, done).
 - `terminal/show` (MCP tool `terminal_show`) — Describe one terminal tab, including the agent state Uxnan knows for it.
 - `agent/list` (MCP tool `agent_list`) — List the agents Uxnan is currently tracking: terminal id, agent kind, state (working, waiting, blocked, done), the prompt and tool last reported, and the worktree they run in.
-- `chat/list` (MCP tool `chat_list`) — List the chats — conversations the Uxnan bridge drives, shown in chat tabs and on the phone alike — in your scope, newest first: id, title, agent, model, folder and whether a turn is running.
+- `chat/list` (MCP tool `chat_list`) — List the chats — conversations the Uxnan bridge drives, shown in chat tabs and on the phone alike — in your scope, newest first: id, title, agent, model, folder, whether a turn is running and whether it is closed (out of the open chats every device lists, still here).
 - `chat/search` (MCP tool `chat_search`) — Search the chats in your scope by their titles and by what was said in them — the person's messages and the agents' answers (not the commands, outputs and edits of their steps).
 - `run/list` (MCP tool `run_list`) — List the orchestration runs (multi-step, multi-agent plans) with their status and step counts.
 - `run/show` (MCP tool `run_show`) — Describe one orchestration run: every step with its kind, target, dependencies, status and captured output.
@@ -114,6 +114,7 @@ Global: --json (stable machine output), --timeout <seconds>
 - `chat/fork` (MCP tool `chat_fork`) — Fork a chat: a new chat with the same agent and a copy of the whole history, to try another direction without touching the original.
 - `chat/forward` (MCP tool `chat_forward`) — Hand a chat to another agent: a new chat in the same folder, driven by `agent`, whose first message carries the source's context — no CLI can continue another's session, and a chat never changes agent, so this is how work moves between agents without copying text by hand.
 - `terminal/close` (MCP tool `terminal_close`) — Close a terminal tab: one the surface opened (`terminal/create`, `worktree/create`, `worker/start`) once its agent is no longer working, or any terminal whose shell has exited — the way a coordinator collects the workers it started.
+- `chat/close` (MCP tool `chat_close`) — Close a chat you are done with — the way a coordinator collects the chats it started: it leaves the open chats on every device (the desktop's sidebar and tabs, the phone's list) and stays in the catalog.
 - `run/start` (MCP tool `run_start`) — Start (or re-run) a saved orchestration run by id: every step is reset and the engine begins dispatching.
 - `automation/run` (MCP tool `automation_run`) — Run a saved automation now, as a manual run of the same headless runner its schedule uses.
 
@@ -993,7 +994,7 @@ List the agents Uxnan is currently tracking: terminal id, agent kind, state (wor
 
 ### `chat/list`
 
-List the chats — conversations the Uxnan bridge drives, shown in chat tabs and on the phone alike — in your scope, newest first: id, title, agent, model, folder and whether a turn is running. `worktree` narrows it to one worktree's folder. Needs Uxnan connected to the bridge (Settings → Bridge & mobile); otherwise *unavailable*.
+List the chats — conversations the Uxnan bridge drives, shown in chat tabs and on the phone alike — in your scope, newest first: id, title, agent, model, folder, whether a turn is running and whether it is closed (out of the open chats every device lists, still here). `worktree` narrows it to one worktree's folder. Needs Uxnan connected to the bridge (Settings → Bridge & mobile); otherwise *unavailable*.
 
 - **Group:** `read` · read-only
 - **MCP:** `chat_list`
@@ -1015,6 +1016,7 @@ List the chats — conversations the Uxnan bridge drives, shown in chat tabs and
   - `model` (string | null) — The model it uses now, when one was chosen.
   - `folder` (string | null) — The folder it runs in.
   - `state` (string) — `working` while a turn runs, else `idle`.
+  - `closed` (boolean) — Whether it is closed: done with for now, out of the open chats the sidebar and the phone list. `chat/open` or a message reopens it.
   - `archived` (boolean) — Whether it is archived.
   - `updatedAt` (integer) — Epoch milliseconds of its last activity.
 
@@ -2524,6 +2526,43 @@ Close a terminal tab: one the surface opened (`terminal/create`, `worktree/creat
 - `-32002` not found — the selector named no project, worktree or terminal
 - `-32602` invalid params — the terminal was opened by a person and its shell is alive — only they close it
 - `-32005` busy — the terminal's agent is working; `agent wait --for idle` first
+
+### `chat/close`
+
+Close a chat you are done with — the way a coordinator collects the chats it started: it leaves the open chats on every device (the desktop's sidebar and tabs, the phone's list) and stays in the catalog. Nothing is deleted or stopped: a running turn keeps running, and the chat comes back to the lists if it needs the person. `chat/open`, a message or the person reopens it. Needs Uxnan connected to the bridge; otherwise *unavailable*.
+
+- **Group:** `create` · mutates (receipted, audited)
+- **MCP:** `chat_close`
+- **CLI:** `uxnan-cli chat close <chat>`
+
+**Params**
+
+| Name | Type | Required | Meaning |
+|---|---|---|---|
+| `chat` | string | yes | The chat, as `id:<id>` from `chat/list`. |
+
+**Result**
+
+- `chat` (string) — The chat.
+- `closed` (boolean) — Whether it is closed now — false when it is archived, which outranks closing.
+
+**Request**
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "chat/close",
+  "params": {
+    "chat": "id:7be2af67…"
+  }
+}
+```
+
+**Errors** (besides the ones every entry can answer — see *Error codes*)
+
+- `-32002` not found — no chat has that id (`chat ls` lists them)
+- `-32004` unavailable — Uxnan is not connected to the bridge (Settings → Bridge & mobile)
 
 ### `run/start`
 

@@ -97,6 +97,7 @@ fn view(thread: &Value) -> Value {
         "model": thread.get("model").cloned().unwrap_or(Value::Null),
         "folder": thread.get("cwd").cloned().unwrap_or(Value::Null),
         "state": if running { "working" } else { "idle" },
+        "closed": thread.get("status").and_then(Value::as_str) == Some("closed"),
         "archived": thread.get("status").and_then(Value::as_str) == Some("archived"),
         "updatedAt": thread.get("updatedAt").cloned().unwrap_or(Value::Null),
     })
@@ -178,6 +179,28 @@ pub async fn open<R: tauri::Runtime>(
     )
     .await?;
     Ok(json!({ "chat": id, "tab": answer.get("tab").cloned().unwrap_or(Value::Null) }))
+}
+
+/// `chat/close`: take a conversation out of the open ones on every device
+/// (architecture/02a §5.8.16). The bridge announces it; a chat tab showing it
+/// follows (`chatTabsMirror`), so nothing here touches the window.
+pub async fn close<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    caller: &Caller,
+    params: &Value,
+) -> Result<Value, RpcError> {
+    let id = thread_id(params)?;
+    admitted(app, caller, &id).await?;
+    let thread = call(app, "thread/close", json!({ "threadId": id })).await?;
+    Ok(closed_receipt(&id, &thread))
+}
+
+/// What `chat/close` answers: the chat and whether the bridge has it closed.
+fn closed_receipt(id: &str, thread: &Value) -> Value {
+    json!({
+        "chat": id,
+        "closed": thread.get("status").and_then(Value::as_str) == Some("closed"),
+    })
 }
 
 /// `chat/send`: send a whole message to a conversation. The bridge queues it
@@ -1099,6 +1122,23 @@ mod tests {
         assert_eq!(idle["state"], "idle");
         assert_eq!(idle["archived"], true);
         assert_eq!(idle["model"], Value::Null);
+        assert_eq!(idle["closed"], false);
+    }
+
+    #[test]
+    fn a_closed_chat_says_so_and_closing_an_archived_one_does_not() {
+        let closed =
+            view(&json!({ "id": "th-3", "title": "Done", "status": "closed", "updatedAt": 1 }));
+        assert_eq!(closed["closed"], true);
+        assert_eq!(closed["archived"], false);
+        assert_eq!(
+            closed_receipt("th-3", &json!({ "id": "th-3", "status": "closed" })),
+            json!({ "chat": "th-3", "closed": true })
+        );
+        assert_eq!(
+            closed_receipt("th-4", &json!({ "id": "th-4", "status": "archived" })),
+            json!({ "chat": "th-4", "closed": false })
+        );
     }
 
     #[test]

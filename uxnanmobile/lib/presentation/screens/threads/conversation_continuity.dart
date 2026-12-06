@@ -14,6 +14,7 @@ import 'package:uxnan/presentation/router/app_router.dart';
 import 'package:uxnan/presentation/router/pane_navigation.dart';
 import 'package:uxnan/presentation/screens/conversation/support/model_picker_sheet.dart';
 import 'package:uxnan/presentation/screens/threads/new_conversation_screen.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/agent_logo.dart';
@@ -135,6 +136,7 @@ class ContinueConversationSheet extends ConsumerStatefulWidget {
   static Future<Thread?> show(BuildContext context, {required Thread source}) =>
       showModalBottomSheet<Thread>(
         context: context,
+        anchorPoint: context.displayAnchor,
         useRootNavigator: true,
         isScrollControlled: true,
         showDragHandle: true,
@@ -534,6 +536,7 @@ Future<void> showTransferContextSheet(
   final text = ref.read(threadManagerProvider).transferContext(threadId);
   return showModalBottomSheet<void>(
     context: context,
+    anchorPoint: context.displayAnchor,
     useRootNavigator: true,
     isScrollControlled: true,
     showDragHandle: true,

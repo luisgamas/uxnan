@@ -7,6 +7,7 @@ import 'package:uxnan/domain/enums/agent_id.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/agent_run_state_provider.dart';
 import 'package:uxnan/presentation/providers/workspace_git_provider.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -39,6 +40,7 @@ Future<void> showWorkspaceDetails(
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    anchorPoint: context.displayAnchor,
     useRootNavigator: true,
     showDragHandle: true,
     isScrollControlled: true,
@@ -70,6 +72,7 @@ class _WorkspaceDetails extends ConsumerWidget {
     final navigator = Navigator.of(context);
     final ok = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.spacesRemoveProjectTitle(name)),
         content: Text(l10n.spacesRemoveProjectBody),

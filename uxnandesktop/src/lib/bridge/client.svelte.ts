@@ -58,6 +58,14 @@ export function isUnknownMethodError(err: unknown): boolean {
   return RPC_CODE_SUFFIX.exec(message)?.[1] === '-32601';
 }
 
+/** The bridge itself answered with an error (the message carries its JSON-RPC
+ *  code) — as opposed to never being reached: asking again changes nothing. */
+export function isBridgeRefusal(err: unknown): boolean {
+  const message =
+    err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : '';
+  return RPC_CODE_SUFFIX.test(message);
+}
+
 /** The bridge refused to send an answer larger than the connection carries
  *  (`ResponseTooLarge`, -32011): asking again gets the same answer. */
 export function isResponseTooLargeError(err: unknown): boolean {

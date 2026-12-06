@@ -15,6 +15,16 @@ Deferred implementation work (code the team/agent will do later). Distinct from
 **MVP wired — Android alpha-ready.** All core modules are implemented and
 connected to live bridge data, validated on-device against a real bridge.
 
+**Open and closed conversations (2026-12):** the list shows each project's
+open conversations — the same set the desktop's sidebar shows — and folds the
+closed ones under *N closed conversations*; a closed one that needs the person
+stays listed. Swipe or the long-press menu closes/reopens (`thread/close`,
+`thread/reopen`, through the `ActionOutbox` when offline), and a message
+reopens. Covered by unit and widget tests and rendered at compact, medium and
+expanded widths; **pending the maintainer's on-device review**, and the swipe
+gesture itself is not yet exercised by a widget test (it acts through the real
+`ThreadManager`).
+
 **Turn outcomes (2026-12):** under a settled answer the conversation shows what
 the turn changed (bridge-measured, `Turn.changes`) with *Review* (the turn's
 diff in a sheet, the commit detail's file cards — `DiffFilesSection`) and

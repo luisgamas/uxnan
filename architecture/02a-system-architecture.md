@@ -39,7 +39,20 @@
 > self-built app at its own gateway. A settled approval or question sends a
 > `resolved` push that takes the notification back, and the phone writes the
 > copy in its own language.
-
+>
+> **Also in 1.15.0:** whether a conversation is **open** is now the
+> bridge's, the same on every device (§5.8.16). Closing a chat tab on the
+> desktop *closes* the conversation (`thread/close`): it leaves the desktop's
+> sidebar **and** the phone's list, nothing is deleted or stopped, and it
+> stays in the catalog. Opening it in a desktop tab, "Reopen" on the phone or
+> a person's message reopens it (`thread/reopen`). The phone groups each
+> project's open conversations and folds the closed ones under "N closed
+> conversations". Each close/reopen is a dated decision (the latest wins, an
+> offline one travels with its age; a desktop tab reopens as of when it was
+> opened). Conversations stored before this that had not moved for a day are
+> closed once, dated weakest. `uxnan-cli chat close` and `chat/list.closed`
+> expose it to agents (§5.8.16, §5.8.17).
+>
 > **Executive summary (1.14.0):** the phone's transport is hardened (§5.9).
 > `ready` names the bridge run (`bridgeInstanceId`) and says when catch-up has a
 > `gap`; the phone keeps the instance with its cursor (`resumeState`), so a
@@ -834,7 +847,7 @@ class WorkspaceCheckpoint {
 ```dart
 enum MessageRole { user, assistant, system, tool }
 enum TurnStatus { pending, running, completed, error, aborted }
-enum ThreadStatus { active, archived, syncing, error }
+enum ThreadStatus { active, closed, archived, syncing, error }
 enum ThreadSyncState { synced, syncing, behind, localOnly }
 enum HandshakeMode { qrBootstrap, trustedReconnect }
 enum ConnectionPhase {
@@ -3638,7 +3651,7 @@ converjan, todo lo que cambia el estado se difunde (`02b` §1.4):
 
 | Cambio | Notificacion |
 |---|---|
-| hilo creado / metadatos (titulo, modelo, acceso, archivo) | `stream/thread/updated { thread }` |
+| hilo creado / metadatos (titulo, modelo, acceso, abierto / cerrado / archivado) | `stream/thread/updated { thread }` |
 | hilo borrado | `stream/thread/deleted` |
 | turno de usuario guardado (arrancado o encolado) | `stream/turn/created { turn, clientTurnId? }` — **antes** de `stream/turn/started` |
 | aprobacion / pregunta resuelta (o retirada) | `stream/approval/resolved`, `stream/question/resolved` — y su `outcome` escrito sobre la card guardada |
@@ -3678,17 +3691,48 @@ consumen los deltas de cualquier hilo. La convergencia la garantiza la
 **sincronizacion por revision** de §5.8.17 (`sync/changes`) y el orden de cada
 conversacion lo fija `Turn.seq`, nunca el orden de llegada.
 
-**Ciclo de vida de una conversacion (igual en todos los clientes).** Cerrar la
-vista de una conversacion (la pestaña del desktop, salir de la pantalla en el
-telefono) no la toca: sigue en el bridge y un turno en curso sigue corriendo.
-**Archivar** (`thread/archive`, reversible con `thread/unarchive`) la saca de
-las listas de todos los clientes via `stream/thread/updated`; **eliminar**
-(`thread/delete`, siempre confirmado y advirtiendo que es para todos los
-dispositivos) la borra via `stream/thread/deleted`. Las listas de uso diario
-muestran lo abierto o lo que necesita atencion (trabajando, esperando al
-usuario, fallido, terminado sin ver — `activeTurnId` y los eventos de turno), no
-todo el historial.
+**Ciclo de vida de una conversacion (igual en todos los clientes, 2026-12).**
+Que una conversacion este **abierta** es del bridge, igual que su titulo
+(`ThreadStatus`: `active` | `closed` | `archived`):
 
+| Accion | Que pasa | Donde |
+|---|---|---|
+| **Cerrar** (`thread/close`) | La persona termino con ella por ahora: sale de la lista abierta de **todos** los clientes (la barra lateral del desktop, la lista del telefono). No se borra ni se detiene nada — un turno en curso sigue —, queda en el catalogo y bajo "N conversaciones cerradas" de su proyecto, y vuelve a las listas mientras necesita atencion (trabajando, esperando a la persona, bloqueada — en el desktop tambien fallida —, terminada sin ver). | la × de su pestaña en el desktop, su menu; deslizar o el menu en el telefono; `uxnan-cli chat close` |
+| **Reabrir** (`thread/reopen`) | Vuelve a la lista abierta de todos. | abrirla en una pestaña del desktop; "Reabrir" en el telefono; **un mensaje** de la persona (el bridge la reabre al guardar el turno) |
+| **Archivar** (`thread/archive`, reversible con `thread/unarchive`) | Fuera de todas las listas y del catalogo por defecto; el bridge detiene antes un turno en curso. Cerrar o reabrir nunca toca un archivado. | los mismos menus |
+| **Eliminar** (`thread/delete`) | Borrada para todos los dispositivos, siempre confirmado (`stream/thread/deleted`). | los mismos menus |
+
+*Por que cerrar no es archivar.* Cerrar una pestaña es lo mas frecuente del
+desktop y se hace con un turno corriendo ("que termine, ya no lo miro"):
+archivar detendria ese turno y escondería la conversacion del catalogo. Antes
+(hasta 2026-12) cerrar la pestaña solo cerraba la vista: la barra lateral del
+desktop listaba lo abierto en pestañas y el telefono **todo el historial**, asi
+que con el mismo bridge el desktop se veia limpio y el telefono no. Ahora las
+dos listas son el mismo conjunto, el del bridge.
+
+*Una pestaña es una decision fechada.* Cada pestaña de chat del desktop guarda
+cuando se abrio (`ChatTab.openedAt`). Siempre que una pestaña muestra una
+conversacion que el bridge tiene cerrada, el desktop pide `thread/reopen`
+fechado a esa apertura (`chatTabsMirror`): si el cierre era anterior (o el
+cierre unico de abajo), gana la pestaña y la conversacion se reabre en todos
+lados; si es posterior — el telefono la cerro despues —, gana el cierre y la
+pestaña se cierra tambien (salvo que guarde texto sin enviar). Asi converge
+tras un reinicio, una desconexion o una notificacion perdida, sin deshacer
+nunca una decision mas nueva. Un cierre hecho con el bridge fuera de alcance
+espera, durable y fechado, y sale antes de leer `sync/changes`
+(`chatDecisions`; el telefono usa su `ActionOutbox`).
+
+*Una vez, para lo guardado antes.* Una conversacion guardada antes de que
+existiera cerrar no tiene decision de apertura; al arrancar, el bridge cierra
+las que llevan mas de un dia sin moverse (`UNDECIDED_OPEN_IDLE_MS`,
+`ThreadStore.closeIdleUndecidedThreads`) fechando el cierre en su creacion —
+la decision mas debil posible: cualquier real (una pestaña que la muestra, un
+reabrir, un mensaje) gana —, y marca las demas como abiertas. Despues, solo una
+persona (o un agente por el catalogo de control) cierra una conversacion.
+Medido sobre un estado de prueba (3 proyectos, 23 conversaciones no archivadas,
+3 movidas en el ultimo dia, 3 pestañas en el desktop): el telefono listaba 23 y
+el desktop 3; tras arrancar el bridge y reconciliar las pestañas, ambos listan 5
+(y 4 tras cerrar una pestaña), con 18 plegadas en el telefono.
 
 **Agente fijo, modelo variable.** El agente de un hilo se fija en
 `thread/start` y no cambia (cambiar de CLI rompe la sesion nativa); el modelo
@@ -3728,8 +3772,8 @@ nombre de su carpeta). Continuar o transferir una de esas conversaciones
 (§5.8.21) no vuelve a registrar el proyecto; solo **empezar** una conversacion
 nueva en esa carpeta lo hace (`thread/start`). Agregar de nuevo el proyecto
 devuelve sus conversaciones a su grupo (mismo id). Cerrar la pestana de un chat
-en el desktop es una accion de vista (como cerrar una ventana) y no oculta nada
-en el telefono; lo compartido es **archivar**.
+en el desktop **cierra** la conversacion para todos los clientes (§5.8.16): la
+lista abierta del telefono y la barra lateral del desktop son el mismo conjunto.
 
 **Carpeta de inicio compartida** (`settings/get|set`, `home` en
 `daemon-config.json`, `stream/settings/updated`): de donde parte la exploracion
@@ -3863,8 +3907,11 @@ home }` (tabla `replica_cursors`), llama `sync/changes` al conectar, al volver
 la app y al detectar un salto de `rev`, y aplica cada notificacion solo si es
 posterior a lo aplicado (una tardia nunca deshace un estado nuevo). Los hilos
 entran por `ThreadManager.applyReplicaThreads`; los proyectos, por PC, en la
-tabla `projects`. La lista agrupa por carpeta y muestra tambien los proyectos
-sin conversaciones; "Nueva conversacion" elige entre los proyectos del registro
+tabla `projects`. La lista agrupa por proyecto y muestra tambien los proyectos
+sin conversaciones; en cada uno, las abiertas (y una cerrada mientras necesita
+atencion) y, plegadas detras de "N conversaciones cerradas", las cerradas
+(`splitOpenConversations`); deslizar una fila la cierra o la reabre, con
+deshacer; "Nueva conversacion" elige entre los proyectos del registro
 o agrega uno (`project/add`) explorando desde la carpeta de inicio; la hoja de
 detalles de una carpeta ofrece quitarla del registro. La pantalla del PC
 muestra y cambia la carpeta de inicio. Con el desktop conectado al mismo
@@ -3883,8 +3930,8 @@ desktop sin conexion, y una baja hecha sin conexion espera en el mismo registro.
 **Acciones sin conexion: gana la mas reciente.** Ningun cliente depende de
 otro: el desktop chatea con el bridge sin telefono y el telefono sin desktop, y
 el que llega despues lo recibe todo en una sincronizacion. Lo que el telefono
-hace mientras su PC no esta al alcance (renombrar, archivar, desarchivar o
-borrar una conversacion; renombrar el PC) se ve al instante en el telefono y
+hace mientras su PC no esta al alcance (renombrar, archivar, desarchivar,
+cerrar, reabrir o borrar una conversacion; renombrar el PC) se ve al instante en el telefono y
 espera en una bandeja persistente (`ActionOutbox`, tabla `pending_actions`; una
 accion nueva reemplaza las que deja sin efecto sobre lo mismo). Al volver el PC, la bandeja se
 envia **antes** de leer `sync/changes`, y si falla a medias no se lee nada: un
@@ -3893,7 +3940,8 @@ con `ageMs` (hace cuanto se decidio, por el reloj del telefono: una edad, no
 una hora, para que los relojes no tengan que coincidir). El bridge la fecha
 `now - ageMs` y la aplica solo si nadie decidio lo mismo despues: guarda en
 privado cuando se decidio por ultima vez el titulo (renombrado a mano; un
-titulo generado no cuenta) y el estado; un borrado anterior a la ultima
+titulo generado no cuenta), el archivado y si esta abierta (cerrar/reabrir, una
+decision aparte: un cierre nunca pisa un archivado); un borrado anterior a la ultima
 actividad del hilo (un turno, un renombrado, un archivado) se descarta, porque
 nadie borra trabajo que no vio. Una accion que el bridge rechaza se descarta.
 

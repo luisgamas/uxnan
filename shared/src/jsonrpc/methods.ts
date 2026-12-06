@@ -383,7 +383,14 @@ export interface ThreadSetModelParams {
  */
 export type ActionAgeMs = number;
 
-/** `thread/archive`, `thread/unarchive`, `thread/delete`. */
+/**
+ * `thread/archive`, `thread/unarchive`, `thread/close`, `thread/reopen`,
+ * `thread/delete`.
+ *
+ * Closing and reopening ({@link ThreadStatus} `closed` ↔ `active`) are dated
+ * decisions of their own: the latest one wins, and neither ever touches an
+ * archived conversation nor loses to an archive decided earlier.
+ */
 export interface ThreadActionParams {
   threadId: string;
   /** See {@link ActionAgeMs}. A superseded delete keeps the conversation. */
@@ -708,6 +715,14 @@ export interface JsonRpcMethodRegistry {
   'thread/setAccessMode': { params: ThreadSetAccessModeParams; result: Thread };
   'thread/archive': { params: ThreadActionParams; result: Thread };
   'thread/unarchive': { params: ThreadActionParams; result: Thread };
+  /**
+   * Takes a conversation out of the working set every client lists, without
+   * deleting or stopping anything (`ThreadStatus` `closed`). Answers with the
+   * thread as it stands — still `active` when a later reopen won.
+   */
+  'thread/close': { params: ThreadActionParams; result: Thread };
+  /** Puts a closed conversation back in the working set (`active`). */
+  'thread/reopen': { params: ThreadActionParams; result: Thread };
   'thread/delete': { params: ThreadActionParams; result: void };
   'turn/list': { params: TurnListParams; result: TurnList };
   /** One turn, as a page serves it (`summarizeTurn`). */

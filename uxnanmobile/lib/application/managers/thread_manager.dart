@@ -798,15 +798,46 @@ class ThreadManager {
     );
   }
 
+  /// Closes a conversation (`thread/close`): the person is done with it for
+  /// now, on every device (architecture/02a §5.8.16). Nothing is deleted or
+  /// stopped. Its local status flips first, so it folds away at once; the
+  /// bridge hears it now, or when its PC is reachable again (see [_deliver]).
+  /// An archived conversation is left as it is.
+  Future<void> closeThread(String threadId) => _setOpen(threadId, open: false);
+
+  /// Reopens a closed conversation (`thread/reopen`): back in every
+  /// device's list. Delivered as for [closeThread].
+  Future<void> reopenThread(String threadId) => _setOpen(threadId, open: true);
+
+  Future<void> _setOpen(String threadId, {required bool open}) async {
+    final thread = await _threadRepository.getThread(threadId);
+    if (thread?.status == ThreadStatus.archived) return;
+    if (thread != null) {
+      await _threadRepository.saveThread(
+        thread.copyWith(
+          status: open ? ThreadStatus.active : ThreadStatus.closed,
+        ),
+      );
+    }
+    await _deliver(
+      threadId,
+      open ? PendingActionKind.reopenThread : PendingActionKind.closeThread,
+      deviceId: thread?.deviceId,
+    );
+  }
+
   /// Resumes [threadId] on the bridge (`thread/resume`) so its agent session can
   /// continue a conversation that had gone idle; flips the local status back to
   /// active. Best-effort — degrades gracefully against an older bridge.
   Future<void> resumeThread(String threadId) async {
     final thread = await _threadRepository.getThread(threadId);
     // Don't reactivate a thread the user archived on purpose (merely opening it
-    // to read should not un-archive it).
+    // to read should not un-archive it), nor reopen a closed one: reading is
+    // not deciding (a message or "Reopen" is).
     if (thread?.status == ThreadStatus.archived) return;
-    if (thread != null && thread.status != ThreadStatus.active) {
+    if (thread != null &&
+        thread.status != ThreadStatus.active &&
+        thread.status != ThreadStatus.closed) {
       await _threadRepository.saveThread(
         thread.copyWith(status: ThreadStatus.active),
       );
@@ -1821,6 +1852,14 @@ class ThreadManager {
       createdAt: DateTime.now(),
     );
     await _messageRepository.saveMessage(message);
+    // Writing to a closed conversation reopens it — the bridge does the same
+    // when it stores the turn, so the list shows it open at once.
+    final thread = await _threadRepository.getThread(threadId);
+    if (thread?.status == ThreadStatus.closed) {
+      await _threadRepository.saveThread(
+        thread!.copyWith(status: ThreadStatus.active),
+      );
+    }
     // Bridge contract (TurnSendParams): { threadId, text?, attachments?,
     // options?, command? }. Text lives at the top level; nesting it under
     // `content` makes the bridge reject the turn. `options` carries the chosen

@@ -375,6 +375,20 @@ left. Removing a project neither deletes nor archives its conversations.
 Before the registry loads, and for a conversation stored by a bridge older than
 the registry (no `projectId`), the folder still decides.
 
+**Open and closed** (architecture/02a §5.8.16). Whether a conversation is open
+is the bridge's (`ThreadStatus.active` / `closed`), the same set the desktop's
+sidebar shows: closing a desktop chat tab closes it here too. Inside each
+folder the list shows the open conversations, plus a closed one while it needs
+the person (`agentRunStatusProvider` not idle), then one **N closed
+conversations** row that unfolds the rest (`splitOpenConversations` in
+`application/services/open_conversations.dart`, pure; the unfolded folders are
+`expandedClosedFoldersProvider`, in memory, so every launch opens on the
+working set). Swiping a row toward the start closes it — or reopens a closed
+one — with an undo snackbar; the long-press menu offers the same
+(`ThreadManager.closeThread` / `reopenThread`, through the `ActionOutbox`
+like archive). Sending a message to a closed conversation reopens it, locally at
+once and on the bridge when it stores the turn. Reading one changes nothing.
+
 **The catalog** (`conversation_catalog_screen.dart`, architecture/02a §5.8.21)
 is every conversation of a PC in one searchable list — the search action of
 the conversations list, and *See all* on the new-conversation screen (scoped to

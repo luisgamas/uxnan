@@ -866,6 +866,8 @@ class CatalogRow extends ConsumerWidget {
                     if (origin != null && origin.isNotEmpty) origin,
                     if (thread.status == ThreadStatus.archived)
                       l10n.catalogFilterArchived,
+                    if (thread.status == ThreadStatus.closed)
+                      l10n.catalogClosed,
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

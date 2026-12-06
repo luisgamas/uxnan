@@ -14,6 +14,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   publisher's push gateway over plain HTTPS, so the bundled bridge notifies the
   phone exactly like any other once the gateway is live.
 
+- **Closing a chat tab closes the conversation on every device.** Before, the
+  tab's × closed only the view: the sidebar stayed clean while the phone kept
+  every conversation in its list. Now it closes the conversation on the bridge
+  (nothing is deleted, a running turn keeps running), so the phone's list and
+  this sidebar hold the same open conversations. Opening a chat in a tab,
+  **Reopen** (new, in every chat menu and the Conversations tab) or sending it
+  a message reopens it; **Close** is in the same menus. A close made on the
+  phone closes the tab here too, unless it holds unsent text. Each tab keeps
+  when it was opened, so a tab reopens what it shows only over an older close,
+  and a close made while the bridge was unreachable waits and is sent first.
+  The Conversations tab marks closed chats. Control surface: `chat/list`
+  reports `closed`, and **`chat/close`** (`uxnan-cli chat close <chat>`, MCP
+  `chat_close`) closes one.
 - **Share a view or a file as a link.** A chat view's header and an HTML or
   Markdown file tab get a **Share** button: pick how long the link lives (1, 7
   or 30 days, or until revoked — preselected from the default lifetime every

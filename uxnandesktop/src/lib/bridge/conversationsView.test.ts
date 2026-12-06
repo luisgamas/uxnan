@@ -12,7 +12,7 @@ function thread(id: string, extra: Partial<Thread> = {}): Thread {
     id,
     projectId: 'p1',
     title: `Thread ${id}`,
-    status: 'idle',
+    status: 'closed',
     turnCount: 1,
     createdAt: NOW - DAY,
     updatedAt: NOW,

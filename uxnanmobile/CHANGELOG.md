@@ -32,6 +32,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   once the publisher's push gateway is live. Settings → Notifications says
   when the connected PC cannot send background notifications, and why.
 
+- **The list shows each project's open conversations; closed ones fold
+  away.** A conversation closed anywhere — its desktop tab closed, closed here,
+  or by an agent — leaves the list on every device and folds under its
+  project's *N closed conversations* (tap to show them). A closed one that is
+  working, waiting on you, blocked or has an unread reply stays in the list.
+  **Swipe a conversation** toward the start to close it, or a closed one to
+  reopen it, with *Undo*; *Close* and *Reopen* are also in its long-press menu. Sending a
+  message reopens it. Nothing is deleted. Works offline: the decision waits
+  and is sent, dated, when the PC is back. The catalog marks closed ones.
 - **Connection details: why the phone can't reach a PC.** A new screen,
   opened from the PC's *Not connected* banner (*Connection details*) and from
   the PC's details, names the most likely cause — different networks with

@@ -37,6 +37,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   (`PushOffReason`: `noGateway` | `disabled`) says why the bridge will not
   push in the background. No method or notification was added (116 / 28).
 
+- **Conversations can be closed: `ThreadStatus` is `active | closed |
+  archived`** (architecture/02a §5.8.16; `idle`, which nothing ever wrote, is
+  gone), with two methods: **`thread/close`** and **`thread/reopen`**
+  (`ThreadActionParams { threadId, ageMs? }` → `Thread`). Closing takes a
+  conversation out of the open ones every client lists, without deleting or
+  stopping anything; reopening brings it back. Each is a dated decision of its
+  own — the latest wins, and neither touches an archived conversation. 116 →
+  118 methods.
 - **`HandshakeReady.bridgeInstanceId`, `HandshakeReady.gap` and
   `HandshakeReady.outboundSeq`**, and **`ResumeState.bridgeInstanceId`**
   (architecture/02a §5.9.2): a phone's catch-up cursor now names the run of the

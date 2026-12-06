@@ -734,3 +734,64 @@ describe('ChatStore.onRequest', () => {
     expect(raised).toHaveLength(2);
   });
 });
+
+describe('closing and reopening (architecture/02a §5.8.16)', () => {
+  it('closes at once, and the bridge hears it with its age', async () => {
+    localStorage.clear();
+    const closedThread = thread('t1', '/repo', 5, { status: 'closed' });
+    const { store, calls } = harness({ 'thread/close': closedThread });
+    store.threads.set('t1', thread('t1', '/repo', 5));
+    await store.close('t1');
+    expect(store.threads.get('t1')?.status).toBe('closed');
+    const sent = calls.find((c) => c.method === 'thread/close')!.params as { threadId: string; ageMs: number };
+    expect(sent.threadId).toBe('t1');
+    expect(sent.ageMs).toBeGreaterThanOrEqual(0);
+    expect(localStorage.getItem('uxnan.chat.decisions')).toBeNull();
+  });
+
+  it('keeps a close the bridge could not hear and sends it before reading anything', async () => {
+    localStorage.clear();
+    let reachable = false;
+    const { store, calls } = harness({
+      'thread/close': () => {
+        if (!reachable) throw new Error('not connected');
+        return thread('t1', '/repo', 5, { status: 'closed' });
+      },
+      'sync/changes': () => changes({ threads: [thread('t1', '/repo', 5, { status: 'closed' })] }),
+    });
+    store.threads.set('t1', thread('t1', '/repo', 5));
+    await store.close('t1');
+    expect(store.threads.get('t1')?.status).toBe('closed');
+    // Still unreachable: nothing is read, so no stale "open" overwrites the close.
+    await store.sync();
+    expect(calls.some((c) => c.method === 'sync/changes')).toBe(false);
+    reachable = true;
+    await store.sync();
+    const order = calls.map((c) => c.method).filter((m) => m === 'thread/close' || m === 'sync/changes');
+    expect(order.slice(-2)).toEqual(['thread/close', 'sync/changes']);
+    expect(localStorage.getItem('uxnan.chat.decisions')).toBeNull();
+  });
+
+  it('drops a close the bridge refused: its next state says what holds', async () => {
+    localStorage.clear();
+    const { store } = harness({
+      'thread/close': () => {
+        throw new Error('method not found (-32601)');
+      },
+    });
+    await store.close('t1');
+    expect(localStorage.getItem('uxnan.chat.decisions')).toBeNull();
+  });
+
+  it('reopens dated as of when it was decided, and adopts what the bridge answers', async () => {
+    localStorage.clear();
+    const { store, calls } = harness({ 'thread/reopen': thread('t1', '/repo', 5, { status: 'closed' }) });
+    const answer = await store.reopen('t1', Date.now() - 60_000);
+    expect(answer.status).toBe('closed');
+    expect(store.threads.get('t1')?.status).toBe('closed');
+    const sent = calls.find((c) => c.method === 'thread/reopen')!.params as { ageMs: number };
+    expect(sent.ageMs).toBeGreaterThanOrEqual(60_000);
+    await store.reopen('t1');
+    expect((calls.at(-1)!.params as { ageMs?: number }).ageMs).toBeUndefined();
+  });
+});

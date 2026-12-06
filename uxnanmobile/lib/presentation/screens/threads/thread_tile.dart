@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +17,7 @@ import 'package:uxnan/presentation/providers/thread_preview_provider.dart';
 import 'package:uxnan/presentation/router/app_router.dart';
 import 'package:uxnan/presentation/router/pane_navigation.dart';
 import 'package:uxnan/presentation/screens/threads/conversation_continuity.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/agent_logo.dart';
@@ -30,6 +33,8 @@ enum _ThreadAction {
   copyId,
   transfer,
   fork,
+  close,
+  reopen,
   archive,
   unarchive,
   delete,
@@ -37,8 +42,9 @@ enum _ThreadAction {
 
 /// A conversation row used by both the active threads list and the archived
 /// list. Tapping opens the conversation; long-pressing opens the actions menu
-/// (rename / copy id / archive · unarchive / delete), adapted to the thread's
-/// status.
+/// (rename / copy id / close · reopen / archive · unarchive / delete), adapted
+/// to the thread's status. Swiping an open or closed row toward the start
+/// closes or reopens it (architecture/02a §5.8.16), with an undo.
 class ThreadTile extends ConsumerStatefulWidget {
   /// Creates a [ThreadTile].
   const ThreadTile({required this.thread, this.compact = false, super.key});
@@ -184,7 +190,9 @@ class _ThreadTileState extends ConsumerState<ThreadTile>
               const PolygonLoader(size: 22),
             ],
           )
-        : card;
+        : thread.status == ThreadStatus.archived
+            ? card
+            : _SwipeToClose(thread: thread, child: card);
 
     // Wraps every row: at rest the reversed animations sit at 1 (full size and
     // opacity), so this is a no-op until [_delete] drives [_removal] forward.
@@ -195,6 +203,86 @@ class _ThreadTileState extends ConsumerState<ThreadTile>
         opacity: ReverseAnimation(_fade),
         child: content,
       ),
+    );
+  }
+}
+
+/// Swiping a conversation toward the start closes it — the person is done
+/// with it for now, on every device — or reopens a closed one. Nothing is
+/// deleted, so it acts at once and offers an undo instead of asking first.
+///
+/// The row is never dismissed by the gesture itself: it springs back, and the
+/// list moves it where it now belongs (folded under its project's closed
+/// conversations, or back among the open ones). A closed conversation that
+/// still needs the person stays in place, which a dismissed row could not.
+class _SwipeToClose extends ConsumerWidget {
+  const _SwipeToClose({required this.thread, required this.child});
+
+  final Thread thread;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final closing = thread.status != ThreadStatus.closed;
+    return Dismissible(
+      key: ValueKey('swipe-${thread.id}'),
+      direction: DismissDirection.endToStart,
+      // A deliberate pull, not a scroll that drifted sideways.
+      dismissThresholds: const {DismissDirection.endToStart: 0.35},
+      background: Container(
+        alignment: AlignmentDirectional.centerEnd,
+        padding: const EdgeInsets.symmetric(horizontal: UxnanSpacing.lg),
+        decoration: BoxDecoration(
+          color: colors.secondaryContainer,
+          borderRadius: const BorderRadius.all(UxnanRadius.lg),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              closing ? l10n.threadActionClose : l10n.threadActionReopen,
+              style: textTheme.labelLarge
+                  ?.copyWith(color: colors.onSecondaryContainer),
+            ),
+            const SizedBox(width: UxnanSpacing.sm),
+            UxIcon(
+              closing ? UxIcons.closeConversation : UxIcons.reopenConversation,
+              color: colors.onSecondaryContainer,
+            ),
+          ],
+        ),
+      ),
+      confirmDismiss: (_) async {
+        final manager = ref.read(threadManagerProvider);
+        final messenger = ScaffoldMessenger.of(context);
+        if (closing) {
+          await manager.closeThread(thread.id);
+        } else {
+          await manager.reopenThread(thread.id);
+        }
+        messenger
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                closing ? l10n.threadClosedSnack : l10n.threadReopenedSnack,
+              ),
+              action: SnackBarAction(
+                label: l10n.actionUndo,
+                onPressed: () => unawaited(
+                  closing
+                      ? manager.reopenThread(thread.id)
+                      : manager.closeThread(thread.id),
+                ),
+              ),
+            ),
+          );
+        return false;
+      },
+      child: child,
     );
   }
 }
@@ -404,6 +492,7 @@ Future<void> showThreadActions(
   final canContinue = ref.read(bridgeSupportsConversationsProvider);
   final action = await showModalBottomSheet<_ThreadAction>(
     context: context,
+    anchorPoint: context.displayAnchor,
     useRootNavigator: true,
     showDragHandle: true,
     builder: (context) => SafeArea(
@@ -444,6 +533,22 @@ Future<void> showThreadActions(
                 onTap: () => Navigator.pop(context, _ThreadAction.fork),
               ),
             ],
+            // Open ↔ closed: whether it is in the list on every device. An
+            // archived conversation is restored instead.
+            if (!isArchived && thread.status == ThreadStatus.closed)
+              ListTile(
+                leading: const UxIcon(UxIcons.reopenConversation),
+                title: Text(l10n.threadActionReopen),
+                subtitle: Text(l10n.threadActionReopenHint),
+                onTap: () => Navigator.pop(context, _ThreadAction.reopen),
+              )
+            else if (!isArchived)
+              ListTile(
+                leading: const UxIcon(UxIcons.closeConversation),
+                title: Text(l10n.threadActionClose),
+                subtitle: Text(l10n.threadActionCloseHint),
+                onTap: () => Navigator.pop(context, _ThreadAction.close),
+              ),
             if (isArchived)
               ListTile(
                 leading: const UxIcon(UxIcons.unarchive),
@@ -484,6 +589,10 @@ Future<void> showThreadActions(
       await continueWithAnotherAgent(context, ref, thread);
     case _ThreadAction.fork:
       await forkConversation(context, ref, thread);
+    case _ThreadAction.close:
+      await ref.read(threadManagerProvider).closeThread(thread.id);
+    case _ThreadAction.reopen:
+      await ref.read(threadManagerProvider).reopenThread(thread.id);
     case _ThreadAction.archive:
       await ref.read(threadManagerProvider).archiveThread(thread.id);
     case _ThreadAction.unarchive:
@@ -502,6 +611,7 @@ Future<void> _promptRenameThread(
   final l10n = AppLocalizations.of(context);
   final newTitle = await showDialog<String>(
     context: context,
+    anchorPoint: context.displayAnchor,
     builder: (dialogContext) {
       final controller = TextEditingController(text: thread.title);
       return AlertDialog(
@@ -543,6 +653,7 @@ Future<bool> confirmDeleteThread(
   final colors = Theme.of(context).colorScheme;
   final confirmed = await showDialog<bool>(
     context: context,
+    anchorPoint: context.displayAnchor,
     builder: (context) => AlertDialog(
       title: Text(l10n.threadDeleteTitle),
       content: Text(l10n.threadDeleteBody),

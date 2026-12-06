@@ -537,7 +537,14 @@ src/lib/bridge/  client · chat (replica) · projectMirror · conversation  → 
   conversaciones de un proyecto quitado quedan en "Sin proyecto" (pestana
   Conversaciones, alcance Todas). La pestana **Conversaciones** es el catalogo
   completo (busqueda en el bridge, `thread/search`) y continuar con otro agente
-  es `thread/transfer` (`02a` §5.8.21). **Emparejar un telefono** (Ajustes → Bridge y movil):
+  es `thread/transfer` (`02a` §5.8.21). **Pestañas de chat y conversaciones abiertas
+  (`02a` §5.8.16):** cerrar una pestaña cierra la conversacion para todos
+  (`thread/close`; un cierre sin bridge espera fechado en
+  `src/lib/bridge/chatDecisions.ts` y sale antes de leer `sync/changes`); cada
+  pestaña guarda cuando se abrio y, si su conversacion esta cerrada, pide
+  `thread/reopen` fechado a esa apertura — gana la decision mas reciente, y si
+  gana un cierre hecho en otro lado la pestaña se cierra
+  (`src/lib/bridge/chatTabsMirror.svelte.ts`). **Emparejar un telefono** (Ajustes → Bridge y movil):
   `bridge_pairing_qr` pide `bridge/generatePairingQr` al bridge en ejecucion
   (su payload, ventana de emparejamiento armada) y lo dibuja como SVG
   (crate `qrcode`).
@@ -718,6 +725,8 @@ export interface JsonRpcMethodRegistry {
   'thread/setAccessMode': { params: ThreadSetAccessModeParams; result: Thread };
   'thread/archive':       { params: { threadId: string };      result: Thread };
   'thread/unarchive':     { params: { threadId: string };      result: Thread };
+  'thread/close':         { params: { threadId: string; ageMs?: number }; result: Thread };
+  'thread/reopen':        { params: { threadId: string; ageMs?: number }; result: Thread };
   'thread/delete':        { params: { threadId: string };      result: void };
   'turn/list':            { params: TurnListParams;            result: TurnList };
   'turn/read':            { params: { turnId: string };        result: Turn };

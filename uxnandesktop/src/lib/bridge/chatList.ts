@@ -2,11 +2,13 @@
 // so the rule is tested without a DOM.
 //
 // A folder can hold a long history (the phone's included), and the sidebar is
-// for what matters now — like a terminal agent, a chat is listed while it is
-// open in a tab, or while it needs attention (working, waiting on you, failed,
-// finished and not yet seen). Closing its tab takes it off the list until it
-// needs attention again; the history lives in the new-chat screen's "Continue
-// a conversation" and in the launcher. Archived ones are never listed.
+// for what matters now: the conversations that are **open** — the working set
+// the bridge keeps for every device (architecture/02a §5.8.16), so the phone
+// lists the same ones — plus any shown in a tab here, and any that needs
+// attention (working, waiting on you, failed, finished and not yet seen).
+// Closing a chat's tab closes the conversation everywhere and takes it off the
+// list until it needs attention again; the rest of the history lives in the
+// Conversations tab. Archived ones are never listed.
 //
 // "Not yet seen" survives a restart: what this desktop looked at is remembered
 // by the bridge's clock (`ThreadActivity`), so a chat that finished while the
@@ -25,6 +27,8 @@ export function sidebarChats(
 ): Thread[] {
   return threads
     .filter((t) => t.status !== 'archived')
-    .filter((t) => opts.open.has(t.id) || opts.activityOf(t.id) !== 'idle')
+    .filter(
+      (t) => t.status === 'active' || opts.open.has(t.id) || opts.activityOf(t.id) !== 'idle',
+    )
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
