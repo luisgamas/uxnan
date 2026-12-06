@@ -1754,6 +1754,24 @@ final notificationPreferencesProvider = NotifierProvider<
     NotificationPreferencesController,
     NotificationPreferences>(NotificationPreferencesController.new);
 
+/// Why the connected PC will not send background push — `noGateway` (no push
+/// gateway configured on it), `disabled` (its `pushEnabled` switch is off) or
+/// another reason a newer bridge names — or `null` when it will (or nothing
+/// registered yet). Set by the [PushRegistrar] from each
+/// `notifications/register` answer; Settings → Notifications explains it.
+class BackgroundPushOff extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  /// Records the latest answer.
+  // ignore: use_setters_to_change_properties
+  void report(String? reason) => state = reason;
+}
+
+/// See [BackgroundPushOff].
+final backgroundPushOffProvider =
+    NotifierProvider<BackgroundPushOff, String?>(BackgroundPushOff.new);
+
 /// Whether the agent's "thinking" section is shown in conversations. Persisted
 /// on-device; defaults to shown (the section itself starts collapsed). Hydrates
 /// from the store after returning the default synchronously.
@@ -2648,6 +2666,9 @@ final pushRegistrarProvider = Provider<PushRegistrar>((ref) {
     // The user's per-channel toggles gate both the local notification and the
     // `preferences` sent on register.
     preferences: () => ref.read(notificationPreferencesProvider),
+    // Whether the connected PC can push in the background, and why not.
+    onBackgroundPushOff: (reason) =>
+        ref.read(backgroundPushOffProvider.notifier).report(reason),
     // Resolve the agent label + thread title for the notification copy
     // ("{agent} replied" titled with the thread name).
     threadInfo: (id) {

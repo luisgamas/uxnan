@@ -2105,7 +2105,7 @@ limites del plan gratuito: `relay/docs/deploy.md`.
 
 Solo las claves publicas del bridge y de los telefonos, cuando se conectan y el
 tamano de los frames cifrados. No ve contenido, tokens push ni textos de
-notificaciones (el push lo envia el bridge directo a FCM), y corre en la cuenta
+notificaciones (el push va sellado por la pasarela de push, 02a §5.10.2), y corre en la cuenta
 del usuario, no en servidores de Uxnan.
 
 ---

@@ -48,7 +48,11 @@ after a restart (`catch-up.test.ts`), and a retried `turn/send` never run
 twice (`agent-manager.test.ts`); **keep-awake** per platform through an
 injected spawner, so no test holds a real machine awake
 (`test/power/keep-awake.test.ts`); git's environment (`git-runner.test.ts`);
-**push content** — fixed text and ids only (`push-service.test.ts`);
+**push** — every payload sealed to the phone's key and opened with it, the
+gateway seeing no word of it (`test/push/push-service.test.ts`), the seal
+reproducing the shared vector byte for byte (`push-seal.test.ts`), and the
+gateway client against the real gateway Worker on workerd
+(`push-gateway-client.test.ts`);
 **shared links** (`test/shares/`): a real bridge
 publishing to the real Worker bundle on the Workers runtime — every uploaded
 byte inspected for plaintext (none), the page opened with the viewer's own
@@ -222,9 +226,14 @@ from the chosen ref instead of a published one. The scripts are in
 
 ## 5. Push notifications (implemented, gated)
 
-The push path is implemented but gated on Firebase/APNs creds. Test the logic
-without devices: bridge `test/push/push-service.test.ts` (register + turn-end notify
-+ gating, with a fake FCM sender). The relay carries no push, so there is no relay
-side to test. Real delivery needs the user's Firebase project — setup in
+The push path is implemented but gated on the publisher's push gateway. Test it
+without devices or Google: `test/push/push-service.test.ts` (registration and its
+off reasons, sealed payloads per event, preferences and switches, `resolved`
+take-backs, dead tokens, restarts — with a fake gateway, each push opened with
+the phone's key), `push-seal.test.ts` (the shared vector), and
+`push-gateway-client.test.ts` (signing, clock correction and outcomes against
+the gateway bundle on workerd via `uxnan-relay/local-push-gateway`, Google
+replaced by a stand-in). The gateway's own suite is in `relay/docs/testing.md`.
+Real delivery needs the deployed gateway and a device — setup in
 [`push-notifications.md`](./push-notifications.md), `bridge/FOR-HUMAN.md` and
 `uxnanmobile/FOR-HUMAN.md`.

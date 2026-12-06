@@ -2,13 +2,17 @@
 
 Assets/configuration only a human can provide.
 
-**There are no open human items for the relay.** The repository holds no
+**There are no open human items for the relay itself.** The repository holds no
 Cloudflare account, token or key: each user's bridge deploys the relay into
 that user's own account with a token the user types at setup time
-(`uxnan-bridge relay setup`, see [`docs/deploy.md`](docs/deploy.md)). The relay
-carries no push traffic — the Firebase service account and the iOS APNs key are
-tracked in **`bridge/FOR-HUMAN.md`** (and the mobile client files in
-`uxnanmobile/FOR-HUMAN.md`).
+(`uxnan-bridge relay setup`, see [`docs/deploy.md`](docs/deploy.md)).
+
+The **push gateway** this package also builds needs a one-time deploy by the
+publisher, with the app's Firebase service account and a Cloudflare token. That
+item is tracked once, in **`bridge/FOR-HUMAN.md` → *Push gateway***, because
+its last step is the bridge's `DEFAULT_PUSH_GATEWAY_URL`; the how-to is
+[`docs/push-gateway.md`](docs/push-gateway.md). The iOS APNs key and the
+mobile client files are in `uxnanmobile/FOR-HUMAN.md`.
 
 Optional, for developers only: running the test suite against a **deployed**
 relay ([`docs/testing.md`](docs/testing.md) → *Against a relay deployed to

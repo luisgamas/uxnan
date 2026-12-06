@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Added
 
+- **Background push from the bridge Uxnan Desktop carries.** The bundled bridge
+  sent no background notifications to the phone (it shipped without the Firebase
+  SDK an npm install used). Push now goes, sealed for the phone, through the
+  publisher's push gateway over plain HTTPS, so the bundled bridge notifies the
+  phone exactly like any other once the gateway is live.
+
 - **Share a view or a file as a link.** A chat view's header and an HTML or
   Markdown file tab get a **Share** button: pick how long the link lives (1, 7
   or 30 days, or until revoked — preselected from the default lifetime every

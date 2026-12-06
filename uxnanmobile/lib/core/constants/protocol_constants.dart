@@ -49,4 +49,25 @@ class ProtocolConstants {
 
   /// `MAX_BRIDGE_OUTBOUND_BYTES` — outbound replay buffer size (bytes, 10 MB).
   static const int maxBridgeOutboundBytes = 10485760;
+
+  /// `PUSH_SEAL_VERSION` — first byte of a sealed background push
+  /// (architecture/02a §5.9.5).
+  static const int pushSealVersion = 1;
+
+  /// `PUSH_SEAL_INFO` — HKDF info of a sealed push's key; distinct from
+  /// [hkdfInfoTag] so a push key can never stand in for a session key.
+  static const String pushSealInfo = 'uxnan-push-v1';
+
+  /// `PUSH_DATA_KEYS` — the FCM data keys a sealed push travels in: the seal
+  /// version (decimal string) and the sealed bytes (base64).
+  static const String pushDataVersionKey = 'v';
+
+  /// See [pushDataVersionKey].
+  static const String pushDataSealedKey = 'c';
+
+  /// `PUSH_LABEL_MAX_CHARS` — longest title / agent / project a push shows.
+  static const int pushLabelMaxChars = 80;
+
+  /// `PUSH_PREVIEW_MAX_CHARS` — longest preview a push shows.
+  static const int pushPreviewMaxChars = 240;
 }

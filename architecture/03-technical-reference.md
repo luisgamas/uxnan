@@ -1,10 +1,15 @@
 # Uxnan — Guia de Referencia Tecnica
 
-> **Version:** 1.0.3
-> **Fecha:** 2026-10-02
+> **Version:** 1.0.4
+> **Fecha:** 2026-12-06
 > **Estado:** Documento activo — se actualiza con cada cambio arquitectonico relevante
 > **Plataformas objetivo:** Android (principal), iOS (principal)
 > **Stack:** Flutter / Dart, Clean Architecture, Riverpod
+
+> **Executive summary (1.0.4):** no Firebase credential lives on the PC any
+> more: background push is sealed by the bridge and delivered by the push
+> gateway, which holds the app's service account as a Worker secret (`02a`
+> §5.10.2).
 
 > **Executive summary (1.0.3):** the relay is the user's own Cloudflare
 > Worker, deployed by the bridge (`02a` §5.10): it reads no environment
@@ -1003,9 +1008,10 @@ El bridge lee estas variables del entorno del proceso. La app movil **nunca** la
 | `UXNAN_HOST_KEYS` | Claves publicas Ed25519 (hex, separadas por comas) de los bridges que pueden alojarse | `ab12…,cd34…` |
 
 > El relay **no tiene push**: no lee credenciales de Firebase/APNs. El push lo
-> envia solo el bridge, directo a FCM, con su service account en
-> `~/.uxnan/firebase-service-account.json` (override:
-> `UXNAN_FCM_SERVICE_ACCOUNT` en el entorno del **bridge**). La ruta es
+> sella el bridge para cada telefono y lo entrega la **pasarela de push**
+> (Worker `uxnan-push-gateway`, `02a` §5.10.2), que guarda el service account
+> de Firebase como secreto `FCM_SERVICE_ACCOUNT`; el bridge no tiene
+> credenciales (`pushGatewayUrl` apunta a otra pasarela). La ruta es
 > **FCM-for-both** (iOS via el gateway de FCM con la APNs `.p8` subida a
 > Firebase). El token de Cloudflare no es una variable: se teclea en
 > `uxnan-bridge relay setup` y solo se guarda (en el llavero) si se pide.

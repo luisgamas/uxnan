@@ -747,6 +747,8 @@
   "settingsTitle": "Ajustes",
   "settingsNotificationsSection": "Notificaciones",
   "settingsNotificationsHint": "Elige qué eventos del agente te notifican. Aplica a las notificaciones push en segundo plano y a las del dispositivo.",
+  "settingsNotificationsBackgroundOffNoGateway": "El PC conectado no tiene una pasarela de push configurada, así que estas notificaciones solo llegan con Uxnan abierto.",
+  "settingsNotificationsBackgroundOffDisabled": "Las notificaciones en segundo plano están desactivadas en el PC conectado, así que solo llegan con Uxnan abierto.",
   "settingsTurnCompletedTitle": "Respuestas",
   "settingsTurnCompletedSubtitle": "Notificarme cuando un agente termina de responder.",
   "settingsTurnErrorTitle": "Errores",

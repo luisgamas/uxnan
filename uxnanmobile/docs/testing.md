@@ -147,7 +147,8 @@ close codes of `relay/src/room.ts`, including the exact string the phone signs.
 These need a real device and/or a live bridge+relay; defer until reachable:
 
 - **On-device flows:** pairing QR scan → handshake, push notifications and the
-  notification-tap deep-link (needs Firebase native config — see `FOR-HUMAN.md`),
+  notification-tap deep-link (needs Firebase native config and a deployed push
+  gateway — see `FOR-HUMAN.md`),
   camera permission, speech-to-text. Also verify an Android cloud/device-transfer
   restore and an iOS device restore require re-pairing (the secure phone identity
   must not migrate), then confirm profile activity rehydrates from the bridge.

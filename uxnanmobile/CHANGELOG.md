@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+
 ### Added
 
 - **Keep awake while agents work, on the PC's details.** The same switch
@@ -17,6 +19,18 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   until revoked) — the default every client, the bridge's command line and
   agents start from — and the Share sheet starts from it. Picking "Always"
   for one link now asks the bridge for exactly that.
+- **Background notifications say what happened, and only this phone can read
+  them.** A notification that arrives with the app closed now shows the
+  conversation's title, the project, and the start of the reply — or the
+  error, the approval the agent waits on, or its question — written in the
+  app's language. The bridge seals each one to a key that never leaves this
+  phone (it sends only the public half, over the encrypted session, as
+  `pushKey` on `notifications/register`), so the push services carry nothing
+  readable; anything this phone cannot open is dropped unseen, and each push
+  shows once. An approval answered elsewhere takes its notification back even
+  while the app is closed. This works for the app as installed from the store
+  once the publisher's push gateway is live. Settings → Notifications says
+  when the connected PC cannot send background notifications, and why.
 
 - **Connection details: why the phone can't reach a PC.** A new screen,
   opened from the PC's *Not connected* banner (*Connection details*) and from
@@ -32,17 +46,24 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   puts it on the clipboard as it is (ages, not clock times) for support.
   *Test connection* times a round trip to the bridge, or tries again when
   disconnected. English and Spanish.
-
-### Fixed
-
-- **An image in a reply no longer decodes again on every streamed word.**
-  The chat image block decoded its picture in full on each rebuild — every
-  delta of a reply that carried one (measured: 41 decodes over 40 deltas; now
-  1). Every message image now goes through one path that hands out the same
-  bytes for the same image, and the chat thumbnail is decoded at the size it
-  is drawn. Images the bridge keeps (not inline) now show in the chat too,
-  instead of a placeholder. The attachment sheet, the workspace image
-  preview, Markdown images and the profile picture share the same cache.
+- **Share a view as a link.** A view's header has a Share button: choose how
+  long the link lives and create it — your PC encrypts the page end-to-end on
+  your own relay — and the system share sheet opens with the link. A view that
+  already has one shows it with Share link, Copy and Revoke. Without a relay
+  the sheet says where to set it up.
+- **Export as HTML file** from the same sheet: the page as one file through the
+  system share sheet, no relay needed.
+- **Shared links** on the connected PC's details: every link its bridge
+  published, with its time left and whether an agent published it, and **Let
+  agents publish links** (off by default).
+- **What a turn changed, and Undo.** Under a finished answer, "3 files
+  changed +12 −4" with **Review** (the turn's diff, one card per file) and
+  **Undo** (after a confirmation; nothing is touched when a file changed since,
+  and the app says which).
+- **A usage-limit card.** A turn that ended on the agent's usage limit says
+  when it resets and offers **Continue with another agent** or **Continue
+  when it resets** — your PC continues the conversation then, even with the
+  phone away.
 
 ### Changed
 
@@ -58,40 +79,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   last parses app-wide, so a block scrolled back into view is not parsed
   again. Its text now follows the system font size like the rest of the
   reply.
-
-
-### Added
-
-- **Share a view as a link.** A view's header has a Share button: choose how
-  long the link lives and create it — your PC encrypts the page end-to-end on
-  your own relay — and the system share sheet opens with the link. A view that
-  already has one shows it with Share link, Copy and Revoke. Without a relay
-  the sheet says where to set it up.
-- **Export as HTML file** from the same sheet: the page as one file through the
-  system share sheet, no relay needed.
-- **Shared links** on the connected PC's details: every link its bridge
-  published, with its time left and whether an agent published it, and **Let
-  agents publish links** (off by default).
-
-### Added
-
-- **What a turn changed, and Undo.** Under a finished answer, "3 files
-  changed +12 −4" with **Review** (the turn's diff, one card per file) and
-  **Undo** (after a confirmation; nothing is touched when a file changed since,
-  and the app says which).
-- **A usage-limit card.** A turn that ended on the agent's usage limit says
-  when it resets and offers **Continue with another agent** or **Continue
-  when it resets** — your PC continues the conversation then, even with the
-  phone away.
-
-### Changed
-
 - **Grok offers every access mode.** The picker shows *Approve for me* and
   *Plan only* for Grok as well (the bridge now sets each on Grok's own session);
   nothing in the app changed — it draws what the agent says it can keep.
 
 ### Fixed
 
+- **An image in a reply no longer decodes again on every streamed word.**
+  The chat image block decoded its picture in full on each rebuild — every
+  delta of a reply that carried one (measured: 41 decodes over 40 deltas; now
+  1). Every message image now goes through one path that hands out the same
+  bytes for the same image, and the chat thumbnail is decoded at the size it
+  is drawn. Images the bridge keeps (not inline) now show in the chat too,
+  instead of a placeholder. The attachment sheet, the workspace image
+  preview, Markdown images and the profile picture share the same cache.
 - **Catching up after the PC's bridge restarts.** The phone remembered how far
   it had read the bridge's messages, but a restarted bridge counts from the
   start again, so after one restart the phone stopped being caught up on what

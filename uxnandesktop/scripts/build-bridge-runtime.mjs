@@ -408,9 +408,8 @@ async function build(triple) {
       [
         "install",
         "--omit=dev",
-        // `firebase-admin` (optional, ~66 MB) stays out by decision: push moves
-        // to FCM's HTTP v1 API for every bridge (bridge/FOR-DEV.md →
-        // *Transport & connectivity*).
+        // The OS keychain module, the bridge's one optional dependency, is
+        // unpacked for the target platform after the install (below).
         "--omit=optional",
         "--ignore-scripts",
         "--no-package-lock",

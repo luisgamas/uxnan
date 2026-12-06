@@ -19,11 +19,12 @@ resource:
 | `app/node_modules/@napi-rs/keyring*` | The OS keychain module and its native build for that platform — where the bridge keeps its identity. The native build is unpacked from its published tarball after the install: npm refuses another CPU's package even with `--cpu`. |
 | `uxnan-runtime.json` | The manifest: bridge version, Node version, target triple, the two entry points (`node`, `cli`) and the size and SHA-256 of **every** file. |
 
-`firebase-admin` (an optional dependency of the bridge, ~66 MB) is left out by
-decision: a bundled bridge sends no background push yet. The follow-up is to
-send push through FCM's HTTP v1 API directly for every bridge, npm or bundled
-(`bridge/FOR-DEV.md` → *Transport & connectivity*); push stays gated on the
-Firebase credentials only a human can provide (`bridge/FOR-HUMAN.md`).
+The bundled bridge sends background push exactly as an npm install does: it
+seals each push for the phone and hands it to the publisher's push gateway over
+HTTPS (`bridge/docs/push-notifications.md`), so it needs no Firebase SDK and no
+credential — the bridge no longer has the `firebase-admin` dependency it once
+left out here. Push stays gated on the gateway's one-time deploy
+(`bridge/FOR-HUMAN.md` → *Push gateway*).
 
 Measured on macOS arm64 (bridge 0.0.53, Node 24.22.2): 1 266 files, 128.4 MiB
 uncompressed — the Node binary is 116.9 MiB of it — about 41 MiB gzip-compressed

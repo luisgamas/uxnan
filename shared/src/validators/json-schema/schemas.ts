@@ -86,3 +86,26 @@ export const pairingPayloadSchema: SchemaObject = {
   },
   additionalProperties: false,
 };
+
+/**
+ * `notifications/register` params: the phone's push token, its platform, the
+ * public half of its X25519 push key and, optionally, its preferences.
+ */
+export const registerNotificationsParamsSchema: SchemaObject = {
+  $id: 'uxnan:register-notifications-params',
+  type: 'object',
+  required: ['pushToken', 'platform', 'pushKey'],
+  properties: {
+    pushToken: { type: 'string', minLength: 1, maxLength: 4096, pattern: '^[A-Za-z0-9_:.-]+$' },
+    platform: { enum: ['ios', 'android'] },
+    pushKey: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+    preferences: {
+      type: 'object',
+      properties: {
+        turnCompleted: { type: 'boolean' },
+        turnError: { type: 'boolean' },
+        needsInput: { type: 'boolean' },
+      },
+    },
+  },
+};

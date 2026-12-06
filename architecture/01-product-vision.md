@@ -1,10 +1,16 @@
 # Uxnan — Visión del Producto
 
-> **Versión:** 1.2.0
-> **Fecha:** 2026-10-02
+> **Versión:** 1.3.0
+> **Fecha:** 2026-12-06
 > **Estado:** Definición inicial — borrador técnico completo  
 > **Plataformas objetivo:** Android (principal), iOS (principal)  
 > **Stack:** Flutter / Dart, Clean Architecture, Riverpod
+
+> **Resumen ejecutivo (1.3.0):** el push en segundo plano llega a las apps
+> instaladas desde la tienda y solo el teléfono puede leerlo: el bridge lo
+> sella para la clave de push del teléfono y lo entrega la pasarela de push del
+> publicador, un Worker ciego al contenido (§5.5; `02a` §5.9.5 y §5.10.2). El
+> bridge ya no lleva credenciales de Firebase.
 
 > **Resumen ejecutivo (1.2.0):** el relay es el **propio de cada usuario**: un
 > Cloudflare Worker que el bridge despliega en la cuenta del usuario
@@ -101,7 +107,7 @@ Uxnan no es un agente. Es el **cliente móvil** que permite al desarrollador con
 │  │ (rutas)  │  │ Object/sala │  │ list + tickets           │         │
 │  └──────────┘  └──────┬──────┘  └──────────────────────────┘         │
 │   (sin push: el relay no recibe tokens push ni textos de              │
-│    notificaciones — el push lo envía solo el bridge, directo a FCM)     │
+│    notificaciones — el push va sellado por la pasarela de push)        │
 └─────────────────────────┼────────────────────────────────────────────┘
                           │ WebSocket (E2EE opaque) — solo si el QR del bridge anuncia `relay`
                           ▼
@@ -112,8 +118,8 @@ Uxnan no es un agente. Es el **cliente móvil** que permite al desarrollador con
 │  │Transport │→ │ Transport  │→ │ Router     │→ │ State          │   │
 │  └──────────┘  └────────────┘  └─────┬──────┘  └────────────────┘   │
 │  ┌─────────────┐  ┌─────────────────┘                                  │
-│  │ Push Svc    │  ← bridge-direct FCM (lazy firebase-admin)            │
-│  │ (FCM HTTPv1)│  → único emisor de push; el token solo va a FCM       │
+│  │ Push Svc    │  ← sella cada push para la clave del teléfono         │
+│  │ (sellado)   │  → pasarela de push del publicador → FCM HTTP v1      │
 │  └─────────────┘                                                       │
 │                                      │                               │
 │          ┌─────────┬─────────┬───────┼───────┬─────────┐            │
@@ -354,24 +360,24 @@ Si el agente solicita aprobación:
 
 ### 5.5 Flujo de notificación push
 
-> **Dirección:** el push se envía **solo desde el bridge**, directo a FCM,
-> sobre cualquier transporte (LAN, Tailscale, o relay) usando FCM HTTP v1
-> (lazy `firebase-admin` con un service account local). El relay no tiene
-> push: nunca recibe el token push del teléfono ni el título/cuerpo de una
-> notificación. Sin service account el push en background queda apagado
-> (`notifications/register` → `registered: false`); las notificaciones
-> locales en foreground siguen funcionando. Ver `02a-system-architecture.md`
-> §5.10.2 y `bridge/FOR-DEV.md` → *Direct FCM push from the bridge*.
+> **Dirección (2026-12-06):** el bridge **sella** cada push para la clave de
+> push del teléfono (X25519 + HKDF-SHA256 + AES-256-GCM, `02a` §5.9.5) y lo
+> entrega la **pasarela de push**: un Cloudflare Worker que el publicador
+> despliega una vez con las credenciales de Firebase de la app, ciego al
+> contenido. Así funciona para apps instaladas desde la tienda, sobre cualquier
+> transporte, sin credenciales en el PC. El relay no tiene push. Sin pasarela
+> el push en background queda apagado (`notifications/register` →
+> `registered: false, reason: 'noGateway'`); las notificaciones locales en
+> foreground siguen funcionando. Ver `02a-system-architecture.md` §5.10.2.
 
 ```
 [PC] Agente completa un turno largo
 [Bridge] AgentManager.onTurnEnd detecta turn/completed
-[Bridge] PushService.resolveSession(sessionId) -> { token, platform }
-[Bridge] createBridgePushSender (lazy firebase-admin) -> Firebase FCM HTTP v1
-  { notification: { title: "Tarea completada", body: "..." },
-    data: { threadId, turnId, ... },
-    android: { priority: "high" }, apns: { headers: { "apns-priority": "10" } } }
-   (sin service account: no hay push en background; nada se envía al relay)
+[Bridge] PushService: por cada teléfono registrado { token, platform, pushKey }
+[Bridge] sealPush(pushKey, { kind, threadId, turnId, title, agent, project, preview })
+[Bridge] -> pasarela de push: POST /v1/push { platform, token, ciphertext } (firmado Ed25519)
+[Pasarela] -> Firebase FCM HTTP v1  { data: { v: "1", c: <sellado> }, android: { priority: HIGH } }
+   (sin pasarela configurada: no hay push en background; nada se envía al relay)
 
 [Móvil] Recibe push (background o foreground)
 [App] HandleIncomingPush:

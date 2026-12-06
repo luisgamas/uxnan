@@ -10,6 +10,18 @@
 > `expiresInMs` takes that default, and `expiresInMs: null` asks for a link
 > that lives until revoked (02a §5.10.4). No method or notification is added.
 >
+> **Also in 1.11.0:** `notifications/register` requires `pushKey`
+> (the hex X25519 public half of the phone's push key) and is validated with
+> `validateRegisterNotificationsParams`; its result gains `reason?:
+> PushOffReason` (`noGateway` | `disabled`) when the bridge cannot deliver
+> background push. A push's content is now `SealedPushPayload` sealed to that
+> key (`shared/src/notifications/push-payload.ts`, construction in `02a`
+> §5.9.5), and the push gateway's protocol — `POST /v1/push` signed with the
+> bridge's Ed25519 identity, its limits and refusals — is §1.7
+> (`@uxnan/shared/push`). No method or notification is added or removed:
+> **116 methods**, 28 notifications. The threat model's push rows change:
+> push services see a token and ciphertext only.
+>
 > **Executive summary (1.10.0):** the E2EE handshake's `ready` gains
 > `bridgeInstanceId`, `gap` and `outboundSeq`, and `clientHello.resumeState`
 > gains `bridgeInstanceId` (`parseResumeState` in `shared/`): catch-up is scoped
@@ -272,6 +284,7 @@
    4. [Notificaciones de streaming (bridge -> phone)](#14-notificaciones-de-streaming-bridge---phone)
    5. [Shapes cross-cutting (seleccion)](#15-shapes-cross-cutting-seleccion)
    6. [Protocolo de control del relay](#16-protocolo-de-control-del-relay)
+   7. [Protocolo de la pasarela de push](#17-protocolo-de-la-pasarela-de-push)
 2. [Paquetes Flutter recomendados](#2-paquetes-flutter-recomendados)
    1. [Estado y DI](#21-estado-y-di)
    2. [Navegacion](#22-navegacion)
@@ -542,7 +555,7 @@ auth/logout             -> stub (idem; logout en el CLI)
 
 **Notificaciones push (3):**
 ```
-notifications/register          -> registrar FCM token + preferencias del telefono
+notifications/register          -> registrar token FCM + pushKey (X25519, hex) + preferencias; { registered, reason? }
 notifications/update            -> actualizar preferencias de notificacion (Replies/Errors)
 notifications/unregister        -> desregistrar el telefono
 ```
@@ -1360,6 +1373,37 @@ shareSigningMessage = 'uxnan-share-v1|<put|delete>|<host del Worker>|<shareId>|<
 // Enlace: https://<worker>/s/<shareId>#<clave base64url, 43 caracteres>
 ```
 
+### 1.7 Protocolo de la pasarela de push
+
+> **Fuente de verdad:** `../../shared/src/notifications/push-gateway.ts` y
+> `push-payload.ts`, exportados como `@uxnan/shared/push` (sin dependencias:
+> el Worker lo empaqueta). El telefono replica el payload y su apertura en
+> `sealed_push_payload.dart` y `push_seal_crypto.dart`. Diseño y comportamiento:
+> `02a` §5.9.5 (sellado) y §5.10.2 (pasarela). No es JSON-RPC.
+
+```
+// Registro (JSON-RPC, por la sesion E2EE):
+notifications/register { pushToken, platform: 'ios'|'android', pushKey: <64 hex>, preferences? }
+  -> { registered: boolean, reason?: 'noGateway' | 'disabled' }
+
+// Payload sellado (texto plano, solo lo lee el telefono):
+SealedPushPayload { v: 1, id: <32 hex>, kind: 'turnCompleted'|'turnError'|'approval'|'question'|'resolved',
+                    threadId, turnId?, requestId?, title?, agent?, project?, preview? }
+// sellado = 0x01 | ephPublic(32) | nonce(12) | AES-256-GCM(json, aad = 0x01 | ephPublic) | tag(16), base64
+// clave = HKDF-SHA256(X25519(eph, pushKey), salt = ephPublic || pushKey, info 'uxnan-push-v1', 32)
+// FCM data: { v: '1', c: <sellado> }   (PUSH_DATA_KEYS)
+
+// Pasarela (Worker 'uxnan-push-gateway', protocolo 1):
+GET  /v1/version -> { name: 'uxnan-push-gateway', protocol: 1, version, configured }
+POST /v1/push    { platform, token, ciphertext (≤ 3072), collapseKey? ([A-Za-z0-9_.:-]{1,64}), ttl? (s, ≤ 28 dias),
+                   silent? (sin nada que mostrar: push de fondo en iOS) }
+// Cabeceras: x-uxnan-key, x-uxnan-timestamp (ms), x-uxnan-nonce (32 hex), x-uxnan-sig
+pushSigningMessage = 'uxnan-push-v1|POST|/v1/push|<host>|<key>|<timestamp>|<nonce>|<sha256 hex del cuerpo>'
+// 200 { delivered: true } | 400 badRequest | 401 badSignature | 401 clockSkew { now } | 409 replayed
+// | 413 tooLarge | 429 rateLimited { retryAfterMs } | 410 unregistered | 503 notConfigured | 502 upstream
+// Limites: ±5 min de reloj, cuerpo ≤ 8 KiB, 60 pushes/min por clave de bridge, 30/min por token
+```
+
 ---
 
 ## 2. Paquetes Flutter recomendados
@@ -1548,8 +1592,8 @@ cambia, por lo que interopera byte a byte con el bridge.
 
 ### 3.7 Privacidad
 
-- Ningun dato del usuario (codigo, conversaciones, proyectos) pasa por servidores de Uxnan.
-- El relay es del propio usuario (un Worker en su cuenta de Cloudflare, desplegado por su bridge). Solo ve las claves publicas del bridge y de los telefonos, cuando se conectan y el tamano de los frames cifrados; nunca el contenido, tokens push ni el texto de una notificacion (el push lo envia el bridge directo a FCM). Guarda solo la clave del host, las claves de los telefonos de confianza y el SHA-256 de un ticket abierto.
+- Ningun dato del usuario (codigo, conversaciones, proyectos) pasa en claro por servidores de Uxnan. El unico servicio del publicador, la pasarela de push (02a §5.10.2), recibe un token push y un payload sellado para el telefono que no puede abrir.
+- El relay es del propio usuario (un Worker en su cuenta de Cloudflare, desplegado por su bridge). Solo ve las claves publicas del bridge y de los telefonos, cuando se conectan y el tamano de los frames cifrados; nunca el contenido, tokens push ni el texto de una notificacion (el push va por la pasarela, no por el relay). Guarda solo la clave del host, las claves de los telefonos de confianza y el SHA-256 de un ticket abierto.
 - Declaracion de privacidad en la app explica el flujo de datos.
 - No hay analytics, telemetria ni tracking de comportamiento por defecto.
 
@@ -1651,7 +1695,7 @@ cambia, por lo que interopera byte a byte con el bridge.
 |---|---|
 | RF-NOTIF-01 | La app recibe push notifications cuando un turno del agente se completa |
 | RF-NOTIF-02 | El push navigates directamente al thread correspondiente |
-| RF-NOTIF-03 | Las notificaciones duplicadas deben ser deduplicadas por el bridge (un solo push por fin de turno; el relay no tiene push) |
+| RF-NOTIF-03 | Las notificaciones duplicadas deben ser deduplicadas: el bridge envia un solo push por fin de turno (el relay no tiene push) y el telefono muestra cada push sellado una sola vez |
 | RF-NOTIF-04 | El usuario puede activar/desactivar notificaciones por thread |
 | RF-NOTIF-05 | Las notificaciones locales se muestran cuando la app esta en foreground |
 
@@ -1710,7 +1754,9 @@ cambia, por lo que interopera byte a byte con el bridge.
 | Telefono revocado sigue conectado por el relay | `bridge/removeTrustedDevice` reenvia `allow` y el relay cierra su canal vivo en el acto (`revoked`, 4010) |
 | Telefono revocado sigue conectado por LAN/Tailscale | `bridge/removeTrustedDevice` cierra la conexion viva del telefono en el bridge (`SessionRegistry.forget`), por cualquier ruta, ademas de revocar su confianza; `bridge/disconnectPhone` cierra y conserva la confianza |
 | Extranos en el puerto LAN (frames enormes, sockets sin handshake) | Antes del handshake: frames ≤ 64 KiB, 15 s para completarlo, ≤ 16 sockets sin autenticar; despues, frames ≤ 100 MiB y un socket con > 64 MiB sin enviar se cierra (02a §5.9.3) |
-| Contenido visible para los servicios de push | Un push lleva titulo y cuerpo fijos e ids opacos, nunca lo que dijo el agente; el contenido solo viaja por E2EE (02a §5.10.2) |
+| Contenido visible para los servicios de push | Un push va sellado para la clave de push del telefono (X25519 + HKDF-SHA256 + AES-256-GCM, 02a §5.9.5): la pasarela, FCM y APNs ven un token y texto cifrado; en iOS el texto visible es generico |
+| Push falsificado o repetido hacia el telefono | Solo quien sabe la clave publica de push del telefono (que viaja solo por E2EE) puede sellar uno que abra; lo que no abre se descarta en silencio, y cada push se muestra una vez (el telefono recuerda sus ultimos 64 ids) |
+| Abuso de la pasarela de push | Peticiones firmadas con la identidad Ed25519 del bridge, ventana de reloj de ±5 min, nonce de un solo uso, ≤ 60 pushes/min por bridge y ≤ 30/min por token, sellado ≤ 3 KB; un token muerto se rechaza 30 dias. En el plan gratuito, superar una cuota hace fallar pushes, nunca cobra |
 | Token de Cloudflare filtrado | Se usa para la llamada y se descarta; solo con `remember` se guarda en el llavero del sistema. Nunca en archivos, logs (`apiToken` redactado), respuestas, notificaciones ni errores |
 | Abuso del relay (inundacion de sockets) | Limites por sala (≤ 32 sockets, ≤ 8 telefonos, frames de control ≤ 64 KiB, 10 s para autenticar); en el plan gratuito superar una cuota hace fallar operaciones, nunca cobra |
 | QR escaneado por tercero | TTL de 5 minutos; el QR solo es valido una vez (first-connect wins) |
@@ -1718,7 +1764,7 @@ cambia, por lo que interopera byte a byte con el bridge.
 | Replay de mensajes | `seq` monotonico por lado (mensajes con seq <= lastApplied son rechazados) **y** `sessionId`/`seq`/direccion ligados como AAD de AES-GCM: alterar `seq` rompe el tag en vez de pasar un chequeo no autenticado. `lastApplied` solo avanza tras un descifrado exitoso |
 | Reflexion de un frame a su propio emisor | La AAD liga un byte de direccion (`0x01` telefono->bridge, `0x02` bridge->telefono); la clave de sesion es compartida por ambos sentidos, asi que sin esto un envelope capturado podia reinyectarse como trafico entrante legitimo |
 | Version de protocolo incompatible | `SECURE_PROTOCOL_VERSION` se valida en `clientHello`/`serverHello` y ambos lados rechazan el desajuste; sin eso el gap se manifestaba como "conectado pero nada funciona" (cada frame falla su tag en silencio) |
-| Token push exfiltrado | El token se queda en el bridge (`~/.uxnan/push-state.json`) y solo se envia a FCM; el relay no tiene push y nunca lo recibe |
+| Token push exfiltrado | El token se queda en el bridge (`~/.uxnan/push-state.json`) y solo sale dentro de una peticion firmada a la pasarela de push; el relay nunca lo recibe. Con el token solo se puede despertar al telefono con algo que descarta: el contenido necesita su clave de push |
 | App comprometida extrae claves | Las claves estan en Keychain/Keystore — no accesibles por codigo fuera de la app |
 | Clock manipulation | Tolerancia explicita de 60/90 segundos; expiracion de QR en Unix ms |
 

@@ -46,6 +46,8 @@ function reqRouter(ctx: BridgeContext): HandlerRouter {
   return router;
 }
 
+const KEY = 'a'.repeat(64);
+
 const REGISTER = (params: unknown) => ({
   jsonrpc: '2.0' as const,
   id: 1,
@@ -57,7 +59,10 @@ test('register targets the REQUEST session (concurrent phones)', async () => {
   const calls: PushCall[] = [];
   const router = reqRouter(ctxWith(pushStub(calls, 'active-other')));
   const session: RequestSession = { sessionId: 'ses_phoneA', deviceId: 'dev_A' };
-  await router.dispatch(REGISTER({ pushToken: 'tokA', platform: 'android' }), session);
+  await router.dispatch(
+    REGISTER({ pushToken: 'tokA', platform: 'android', pushKey: KEY }),
+    session,
+  );
 
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0]!.arg, {
@@ -65,13 +70,14 @@ test('register targets the REQUEST session (concurrent phones)', async () => {
     deviceId: 'dev_A',
     pushToken: 'tokA',
     platform: 'android',
+    pushKey: KEY,
   });
 });
 
 test('register falls back to the active session when no per-request identity', async () => {
   const calls: PushCall[] = [];
   const router = reqRouter(ctxWith(pushStub(calls, 'active-1')));
-  await router.dispatch(REGISTER({ pushToken: 'tok', platform: 'ios' })); // no session
+  await router.dispatch(REGISTER({ pushToken: 'tok', platform: 'ios', pushKey: KEY })); // no session
 
   assert.equal(calls.length, 1);
   const arg = calls[0]!.arg as Record<string, unknown>;
@@ -82,10 +88,27 @@ test('register falls back to the active session when no per-request identity', a
 test('register with no session and no active session is a no-op (not registered)', async () => {
   const calls: PushCall[] = [];
   const router = reqRouter(ctxWith(pushStub(calls, undefined)));
-  const res = await router.dispatch(REGISTER({ pushToken: 'tok', platform: 'ios' }));
+  const res = await router.dispatch(REGISTER({ pushToken: 'tok', platform: 'ios', pushKey: KEY }));
 
   assert.equal(calls.length, 0);
-  assert.deepEqual((res as { result: unknown }).result, { registered: false });
+  assert.deepEqual((res as { result: unknown }).result, {
+    registered: false,
+    reason: 'noGateway',
+  });
+});
+
+test('register refuses params without a valid push key, and never stores them', async () => {
+  const calls: PushCall[] = [];
+  const router = reqRouter(ctxWith(pushStub(calls, 'active-1')));
+  for (const params of [
+    { pushToken: 'tok', platform: 'ios' },
+    { pushToken: 'tok', platform: 'ios', pushKey: 'not-hex' },
+    { pushToken: 'tok', platform: 'web', pushKey: KEY },
+  ]) {
+    const res = (await router.dispatch(REGISTER(params))) as { error?: { code: number } };
+    assert.equal(res.error?.code, -32602, JSON.stringify(params));
+  }
+  assert.equal(calls.length, 0);
 });
 
 test('unregister targets the request session', async () => {
@@ -125,11 +148,21 @@ test('register reads every preference, an absent one as on', async () => {
   const router = reqRouter(ctxWith(pushStub(calls)));
   const session: RequestSession = { sessionId: 'ses_A', deviceId: 'dev_A' };
   await router.dispatch(
-    REGISTER({ pushToken: 't', platform: 'ios', preferences: { turnCompleted: false } }),
+    REGISTER({
+      pushToken: 't',
+      platform: 'ios',
+      pushKey: KEY,
+      preferences: { turnCompleted: false },
+    }),
     session,
   );
   await router.dispatch(
-    REGISTER({ pushToken: 't', platform: 'ios', preferences: { needsInput: false } }),
+    REGISTER({
+      pushToken: 't',
+      platform: 'ios',
+      pushKey: KEY,
+      preferences: { needsInput: false },
+    }),
     session,
   );
   const prefs = calls.map((c) => (c.arg as { preferences?: unknown }).preferences);

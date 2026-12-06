@@ -26,6 +26,11 @@ abstract class SecureStore {
 
   /// Storage key for the phone's stable device id.
   static const String phoneDeviceId = 'uxnan.phone.device_id';
+
+  /// Storage key for the private half of the phone's X25519 push key (hex).
+  /// Background pushes are sealed to its public half (architecture/02a
+  /// §5.9.5); it never leaves this store.
+  static const String pushPrivateKey = 'uxnan.push.private_key';
 }
 
 /// [SecureStore] backed by `flutter_secure_storage`.

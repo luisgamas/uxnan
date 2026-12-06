@@ -655,14 +655,34 @@ export interface NotificationPreferences {
 }
 
 export interface RegisterNotificationsParams {
-  /** FCM (Android) or APNs (iOS) device token. */
+  /** The phone's FCM registration token (FCM delivers to iOS through APNs). */
   pushToken: string;
   platform: PushPlatform;
+  /**
+   * The public half of the phone's X25519 push key, lowercase hex. The bridge
+   * seals every background push to it (architecture/02a §5.9.5); the private
+   * half never leaves the phone's secure storage. It travels only inside the
+   * E2EE session, never through a push service.
+   */
+  pushKey: string;
   preferences?: NotificationPreferences;
 }
+
+/** Why a registered phone will get no background push from this bridge. */
+export type PushOffReason =
+  /** No push gateway configured (`pushGatewayUrl`). */
+  | 'noGateway'
+  /** The bridge's `pushEnabled` switch is off. */
+  | 'disabled';
+
 export interface RegisterNotificationsResult {
-  /** Whether the bridge accepted (and forwarded to the relay) the token. */
+  /**
+   * Whether the bridge kept the registration AND can deliver background push
+   * through a push gateway. `false` comes with a {@link reason}; the
+   * registration is kept either way, so push starts once that is fixed.
+   */
   registered: boolean;
+  reason?: PushOffReason;
 }
 export interface UpdateNotificationsParams {
   preferences: NotificationPreferences;

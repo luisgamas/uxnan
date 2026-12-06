@@ -3902,6 +3902,18 @@ abstract class AppLocalizations {
   /// **'Choose which agent events notify you. These apply to background push and on-device notifications.'**
   String get settingsNotificationsHint;
 
+  /// Hint shown in notification settings when the connected bridge cannot send background push because no push gateway is configured.
+  ///
+  /// In en, this message translates to:
+  /// **'The connected PC has no push gateway set up, so these notifications arrive only while Uxnan is open.'**
+  String get settingsNotificationsBackgroundOffNoGateway;
+
+  /// Hint shown in notification settings when the connected bridge has background push switched off.
+  ///
+  /// In en, this message translates to:
+  /// **'Background notifications are turned off on the connected PC, so these arrive only while Uxnan is open.'**
+  String get settingsNotificationsBackgroundOffDisabled;
+
   /// Title of the turn-completed notification toggle.
   ///
   /// In en, this message translates to:

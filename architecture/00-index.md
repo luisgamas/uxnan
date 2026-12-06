@@ -1,11 +1,15 @@
 # Uxnan — Documentación Técnica (Especificación Móvil)
 
-> **Versión:** 1.3.0
-> **Fecha:** 2026-10-02
+> **Versión:** 1.4.0
+> **Fecha:** 2026-12-06
 > **Estado:** Definición inicial — borrador técnico completo, sincronizado con código ALPHA
 > **Plataformas objetivo:** Android (principal), iOS (principal)
 > **Stack:** Flutter / Dart, Clean Architecture, Riverpod 3.x (manual)
 > **Monorepo:** Este directorio (`architecture/`) contiene la especificación PRD+SRS de la app móvil Flutter.
+
+> **Resumen ejecutivo (1.4.0):** el push en segundo plano va sellado para
+> cada teléfono y lo entrega la pasarela de push del publicador (`02a` §5.9.5,
+> §5.10.2); la fila *Push FCM* de la tabla de estado lo refleja.
 
 > **Resumen ejecutivo (1.3.0):** el relay pasa a ser el **propio de cada
 > usuario** — un Cloudflare Worker que el bridge despliega en la cuenta del
@@ -84,7 +88,7 @@
 | **Título automático de conversación** | ✅ Hecho | Conserva el título del bridge; si sigue siendo placeholder, el primer prompt crea un título breve vía `thread/rename`, sin sobrescribir renombres manuales |
 | **Remove device** (unpair) | ✅ Hecho | Envía `bridge/removeTrustedDevice` con el id del teléfono, luego borra local |
 | **Git** (status, commit, push, pull, branches, switchBranch, createBranch, createWorktree, discard, undoCommit, createPr, revert, deleteBranch, removeWorktree, per-file `git/diff`) | ✅ Hecho | UI: full-screen `GitScreen` (ruta de la carpeta, abierta desde la conversacion o desde la fila de carpeta) con staging por hunk, switch con auto-stash, smart PR, undo-commit, diff per-file unificado |
-| **Push FCM** (registro de token, notificaciones locales, deep-link, preferencias Replies/Errors, foreground suppression, persistencia entre reinicios, multi-device) | ✅ Hecho (gated) | **Push directo desde el bridge** (`uxnan-bridge` lazy-loads `firebase-admin`), única ruta: el relay no tiene push y nunca ve el token; Android LIVE; iOS pending APNs key en Firebase (FOR-HUMAN) |
+| **Push FCM** (registro de token, notificaciones locales, deep-link, preferencias Replies/Errors, foreground suppression, persistencia entre reinicios, multi-device) | ✅ Hecho (gated) | **Push sellado por el bridge para cada teléfono** (X25519 + HKDF + AES-256-GCM, 02a §5.9.5) y entregado por la **pasarela de push** del publicador (`relay/src/push-gateway/`, 02a §5.10.2), única ruta: el relay no tiene push; gated en desplegar la pasarela (FOR-HUMAN); Android listo, iOS muestra texto genérico hasta la extensión de notificaciones (FOR-DEV) y pending APNs key en Firebase (FOR-HUMAN) |
 | **Settings** (theme, language, notification preferences, personalization) | ✅ Hecho | Persistido vía `AppearancePreferencesStore` / `NotificationPreferencesStore` |
 | **Custom themes** (temas personalizables) | ✅ Hecho | El usuario diseña temas Material 3 en una **librería multi-tema** con una pantalla **Theme Manager dedicada** (`ThemeManagerScreen`), separada de Personalización. Un `CustomTheme` puede ser **single-brightness** (light-only o dark-only) o **dual**; el lado faltante se deriva de los key colors del lado autorado vía Material 3 (`fromDualSchemes` / `single` / `derivedFromSeed`). El Theme Manager muestra un **grid de cards de preview en vivo** (dual = light\|dark lado a lado, single = un panel) con chip de brillo + badges *Active*/*Built-in*; tap activa, **long-press** entra en multi-select para borrar/exportar en bloque; *New* / *Import* / *Export all* / *Reset* viven en el `NeTopBar`. Import/Export usan **bottom sheets** (`theme_sheets.dart`) y aceptan formatos nativo, Material Theme Builder y flat (object o array). Personalización quedó adelgazada: picker de theme-mode (un *dual* deja libre System/Light/Dark; un *single* fuerza su brillo vía `effectiveThemeModeProvider`/`themePickerEnabledProvider`), una card compacta de custom-theme (master switch + entrada al manager con preview del activo) y el idioma. El editor ([`CustomThemeEditorScreen`](../../uxnanmobile/lib/presentation/screens/settings/custom_theme_editor_screen.dart)) muestra tabs Light/Dark solo para un dual (un single muestra su lado + *Add a {light/dark} side*), con HSV picker por rol y *Derive from seed*. Persistido en `shared_preferences` (`uxnan.appearance.customThemes` JSON array, `…activeCustomThemeId`, `…useCustomTheme`); `schemaVersion` 1→2 (docs v1 cargan como dual). Ver `02c-implementation-guide.md` §3.1. |
 | **Persistencia de sort/density** | ✅ Hecho | `ThreadListPreferencesStore` persiste sort + density de la lista de threads |

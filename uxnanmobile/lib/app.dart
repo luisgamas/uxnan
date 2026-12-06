@@ -7,6 +7,7 @@ import 'package:uxnan/core/utils/logger.dart';
 import 'package:uxnan/domain/entities/trusted_device.dart';
 import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/domain/value_objects/elicitation_resolution.dart';
+import 'package:uxnan/infrastructure/notifications/background_push_strings.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/providers/approval_providers.dart';
@@ -279,13 +280,7 @@ class _PushHostState extends ConsumerState<_PushHost>
     // user has not opened Profile yet.
     ref.watch(metricsSnapshotsProvider);
     final l10n = AppLocalizations.of(context);
-    registrar.strings = PushNotificationStrings(
-      turnCompletedBody: l10n.pushTurnCompletedBody,
-      turnErrorBody: l10n.pushTurnErrorBody,
-      approvalNeededBody: l10n.pushApprovalNeededBody,
-      questionBody: l10n.pushQuestionBody,
-      fallbackTitle: l10n.pushFallbackTitle,
-    );
+    registrar.strings = pushStringsFor(l10n);
     return widget.child;
   }
 }

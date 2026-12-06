@@ -5,5 +5,5 @@
     "outDir": "dist",
     "types": ["node"]
   },
-  "include": ["src/local", "test"]
+  "include": ["src/local", "src/tools", "src/push-gateway/fcm.ts", "test"]
 }

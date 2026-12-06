@@ -18,6 +18,28 @@
 > and prune in the background, never inside a snapshot; the before-snapshot
 > stays ahead of the dispatch.
 >
+> **Also in 1.15.0:** background push reaches phones installed from
+> the stores, and only the phone can read it (§5.9.5, §5.10.2). At
+> `notifications/register` the phone sends, over the E2EE session, the public
+> half of an X25519 **push key** (`pushKey`) whose private half stays in its
+> secure storage. For each event the bridge seals a small payload — the event,
+> the conversation, its agent and project, a short preview — to that key (a
+> fresh X25519 pair per push, HKDF-SHA256 with `info = "uxnan-push-v1"`,
+> AES-256-GCM: the session's primitives, nothing new) and hands only the
+> ciphertext and the token to the **push gateway**: one Cloudflare Worker the
+> app's publisher deploys once with the app's Firebase credentials, a blind
+> forwarder that signs nothing, reads nothing and turns each request into one
+> FCM HTTP v1 message (data-only on Android; on iOS a generic alert with
+> `mutable-content`). Requests are signed by the bridge's Ed25519 identity
+> (route, host, timestamp, nonce, body hash), refused outside a ±5 min window
+> (the gateway answers with its clock so the bridge corrects its own), accepted
+> once, rate-limited per bridge key and per token, capped at 3 KB of sealed
+> text, and a token FCM calls gone is refused afterwards. The bridge's direct
+> FCM path and its local service account are gone; `pushGatewayUrl` points a
+> self-built app at its own gateway. A settled approval or question sends a
+> `resolved` push that takes the notification back, and the phone writes the
+> copy in its own language.
+
 > **Executive summary (1.14.0):** the phone's transport is hardened (§5.9).
 > `ready` names the bridge run (`bridgeInstanceId`) and says when catch-up has a
 > `gap`; the phone keeps the instance with its cursor (`resumeState`), so a
@@ -2285,7 +2307,7 @@ bridge/
 │   ├── conversation/               # thread-store, native-session history convergence
 │   ├── git/                        # git-runner, git-service
 │   ├── workspace/                  # workspace-service, browse-service, checkpoint-service, path-guard
-│   ├── push/                       # push-service, push-sender (FCM directo)
+│   ├── push/                       # push-service, push-seal (sellado §5.9.5), push-gateway-client (§5.10.2)
 │   ├── hooks/                      # claude-approval-hook
 │   └── handlers/                   # git, workspace, thread-context, project, agent,
 │                                   #   account, notifications, bridge-control, desktop (stub), relay
@@ -2296,7 +2318,7 @@ bridge/
 > `secure-transport.js`, `agent-transport.js`, `voice-handler.js`,
 > `push-notification-completion-dedupe.js`). No existen como tales: la función de
 > voz nunca se implementó (no está en el registry), no hay un dedupe de push
-> aparte (el bridge envía un solo push por turn-end, directo a FCM), y el
+> aparte (el bridge envía un solo push por turn-end, sellado, por la pasarela de push), y el
 > transporte está en `src/transport/`.
 
 #### 5.8.3 Estado persistido del bridge
@@ -3638,8 +3660,9 @@ Al resolverla, el bridge escribe su `outcome` sobre la card guardada (por
 `stream/approval|question/resolved`: un cliente que se perdio la notificacion
 lee el mismo desenlace en su siguiente `turn/list`. Cada peticion nueva se
 avisa una vez (`AgentManagerOptions.onInputRequested` → push "te necesita",
-§5.10.2); el telefono lanza ademas una notificacion local y la quita cuando la
-peticion se resuelve en cualquier cliente, y el desktop un toast o una
+§5.10.2, que `onInputResolved` retira con un push `resolved`); el telefono
+lanza ademas una notificacion local y la quita cuando la peticion se resuelve
+en cualquier cliente, y el desktop un toast o una
 notificacion del sistema si ese chat no esta en pantalla.
 
 El emisor manda `clientTurnId` (el id de su burbuja optimista) en `turn/send`;
@@ -4673,6 +4696,61 @@ otro orden — la correlacion es por `id`.
 
 ---
 
+#### 5.9.5 Push sellado para el telefono
+
+> ✅ **Implementado (2026-12-06):** `bridge/src/push/push-seal.ts` (sellar) y
+> `lib/infrastructure/crypto/push_seal_crypto.dart` (abrir), fijados al mismo
+> vector `shared/test/vectors/push-seal-v1.json`, que ademas abre una tercera
+> implementacion independiente (WebCrypto) en `shared/test/push-protocol.test.ts`.
+
+Un push en segundo plano viaja por servicios que lo leen en claro (FCM, APNs,
+la pasarela de §5.10.2). Por eso su contenido va **sellado para un solo
+telefono** con las mismas primitivas de la sesion E2EE — X25519, HKDF-SHA256,
+AES-256-GCM — y ninguna otra:
+
+```
+Registro (por la sesion E2EE, nunca por un servicio de push):
+  el telefono genera una vez un par X25519 de push (pushPrivate, pushPublic);
+  pushPrivate queda en el almacenamiento seguro (Keychain / Keystore,
+  clave `uxnan.push.private_key`) y pushPublic viaja en
+  notifications/register { pushToken, platform, pushKey: hex(pushPublic) }.
+
+Sellar (bridge, un push):
+  (ephPrivate, ephPublic) = X25519 nuevo para este push
+  shared  = X25519(ephPrivate, pushPublic)             -- todo ceros → se rechaza
+  key     = HKDF-SHA256(ikm = shared,
+                        salt = ephPublic || pushPublic,
+                        info = "uxnan-push-v1", length = 32)
+  nonce   = 12 bytes aleatorios
+  aad     = 0x01 || ephPublic
+  sealed  = 0x01 || ephPublic(32) || nonce(12) || AES-256-GCM(key, nonce, utf8(json), aad) || tag(16)
+  texto   = base64 estandar con relleno (≤ PUSH_MAX_SEALED_CHARS = 3072)
+
+Abrir (telefono, en el isolate de segundo plano o en la app):
+  la misma derivacion con (pushPrivate, ephPublic); un secreto todo ceros, un
+  tag que no verifica, una version distinta de 0x01 o un JSON que no es
+  SealedPushPayload → el push se descarta sin mostrar nada.
+```
+
+El texto plano es `SealedPushPayload` (`shared/src/notifications/push-payload.ts`):
+`{ v: 1, id, kind, threadId, turnId?, requestId?, title?, agent?, project?, preview? }`,
+con `kind` ∈ `turnCompleted | turnError | approval | question | resolved`,
+etiquetas ≤ 80 caracteres y vista previa ≤ 240 (`PUSH_LABEL_MAX_CHARS`,
+`PUSH_PREVIEW_MAX_CHARS`). `id` son 128 bits aleatorios: el telefono recuerda
+los ultimos 64 y muestra cada push una sola vez, aunque llegue dos veces o
+alguien en el camino lo repita. Si el JSON no cabe, el bridge acorta primero
+la vista previa y luego quita las etiquetas; los ids nunca se cortan.
+
+**Por que asi.** Es el sobre de una sola via que ya permiten las primitivas
+del protocolo: un par efimero por mensaje da secreto hacia adelante respecto
+de la clave del bridge (que no tiene ninguna) y hace cada sello distinto; la
+`salt` liga la clave a ambas claves publicas, el `info` propio impide que una
+clave de push sirva como clave de sesion (`uxnan-e2ee-v1`) y la `aad` liga la
+version y la clave efimera al tag. Saber `pushPublic` es lo que permite sellar
+un push valido: por eso viaja solo dentro de la sesion E2EE y nunca en un push.
+Quien no lo sabe (la pasarela, FCM, cualquiera con el token) solo puede mandar
+algo que el telefono descarta.
+
 ### 5.10 Relay y notificaciones push
 
 > **Dirección (2026-10):** el relay es **el relay propio de cada usuario**: un
@@ -4680,8 +4758,9 @@ otro orden — la correlacion es por `id`.
 > despliega en la cuenta de Cloudflare del propio usuario** (plan gratuito). Uxnan
 > no hospeda ningún relay ni tiene servidores en la ruta, y no existe URL por
 > defecto. Sigue siendo **opcional**: LAN y Tailscale son directos y el teléfono
-> los prueba primero (§2, §5.9.3). Las notificaciones push las entrega **solo el
-> bridge, directo a FCM** (§5.10.2); el relay no tiene push. Reemplaza al
+> los prueba primero (§2, §5.9.3). Las notificaciones push las sella el bridge
+> para cada telefono y las entrega la **pasarela de push** del publicador
+> (§5.10.2); el relay no tiene push. Reemplaza al
 > servidor Node anterior (emparejamiento por `x-role`/`x-session-id`, sin
 > autenticación), que se eliminó.
 
@@ -4879,80 +4958,172 @@ servidor que mantener, lo despliega y actualiza el bridge con un token, y deja
 los metadatos en la cuenta del usuario. El mismo Worker puede correr fuera de
 Cloudflare sobre el runtime open-source de Workers (pendiente, `relay/FOR-DEV.md`).
 
-#### 5.10.2 Flujo de push notification (solo bridge → FCM)
+#### 5.10.2 Push en segundo plano: sellado por el bridge, entregado por la pasarela
+
+> **Direccion (2026-12-06):** reemplaza el envio directo del bridge a FCM con un
+> service account local, que solo funcionaba en el PC de quien tenia las
+> credenciales de Firebase de la app y nunca para una app instalada desde la
+> tienda. El push ahora es contenido sellado (§5.9.5) que entrega una pasarela
+> ciega del publicador. Una sola ruta: no queda envio directo.
 
 ```
-1. El telefono registra su token FCM/APNs con el bridge por la sesion E2EE
-   (`notifications/register` { pushToken, platform, preferences? }). El bridge
-   lo guarda en ~/.uxnan/push-state.json (por sessionId) y no lo envia a
-   ningun otro sitio que no sea FCM.
-2. Agente completa un turno en la PC — o empieza a esperar a la persona (una
-   aprobacion o una pregunta: un push por peticion, `data.requestId` la nombra)
-3. Bridge detecta el evento (AgentManager.onTurnEnd / onInputRequested); lo
-   filtran `pushOnAgentDone` / `pushOnAgentError` / `pushOnAgentNeedsInput` y
-   las preferencias del telefono (`turnCompleted` / `turnError` / `needsInput`)
-4. PushService resuelve el token y la plataforma de cada telefono registrado
-5. Bridge → Firebase (FCM HTTP v1) DIRECTO usando el service account local
-   Body: { notification: { title, body }, data: { threadId, turnId, requestId? },
-           android: { priority: 'high' }, apns: { headers: { 'apns-priority': '10' } } }
-6. App movil recibe push → navega al thread correspondiente
-7. Foreground suppression: la UI suprime la notificacion si la conversacion
-   esta en pantalla (`foregroundThreadProvider`)
-
-Nota: es la unica ruta de push, y funciona sobre cualquier transporte. El
-service account FCM vive en `~/.uxnan/firebase-service-account.json`
-(FOR-HUMAN) en la PC; `UXNAN_FCM_SERVICE_ACCOUNT` puede override el path; el
-bridge lazy-loads `firebase-admin`. Sin service account (o si `firebase-admin`
-no inicializa) no hay push en background: `notifications/register` responde
-`registered: false` y el bridge registra
-`push: no Firebase service account at <path> — background push disabled`. Las
-notificaciones locales en foreground del telefono siguen funcionando. El relay
-no participa: nunca recibe el token ni el texto de la notificacion.
+1. El telefono registra con el bridge, por la sesion E2EE,
+   notifications/register { pushToken, platform, pushKey, preferences? }
+   (validado con validateRegisterNotificationsParams). El bridge lo guarda en
+   ~/.uxnan/push-state.json (version 2, por sessionId; una entrada sin pushKey
+   se descarta al cargar y el telefono se registra de nuevo al conectar).
+   Respuesta: { registered, reason? } — reason 'noGateway' | 'disabled' dice
+   por que no habra push en segundo plano; el registro se guarda igual.
+2. Un turno termina (completed / error), un agente empieza a esperar a la
+   persona (approval / question, uno por peticion) o esa peticion se resuelve
+   en cualquier cliente (resolved). Lo filtran pushOnAgentDone /
+   pushOnAgentError / pushOnAgentNeedsInput y las preferencias del telefono
+   (turnCompleted / turnError / needsInput); resolved solo va a los telefonos
+   que recibieron la peticion.
+3. PushService arma SealedPushPayload (titulo de la conversacion, nombre del
+   agente, proyecto, vista previa: el inicio de la respuesta, el error, la
+   accion de la aprobacion o la pregunta) y lo sella para el pushKey de cada
+   telefono (§5.9.5).
+4. Bridge → pasarela: POST <pushGatewayUrl>/v1/push, firmado con su identidad
+   Ed25519:
+     { platform, token, ciphertext, collapseKey?, ttl?, silent? }
+   collapseKey = requestId en approval/question/resolved (el resolved reemplaza
+   al pendiente si aun no se entrego); ttl = 1 dia (turnos) o 7 dias (peticiones);
+   silent = true en resolved (no hay nada que mostrar).
+5. Pasarela → FCM HTTP v1 (OAuth2 con el service account del publicador):
+     Android: { data: { v: "1", c: <sellado> }, android: { priority: HIGH,
+                ttl, collapse_key? } }                      -- solo datos
+     iOS:     { data: { v, c }, apns: { headers: { apns-push-type: alert,
+                apns-priority: 10, apns-expiration, apns-collapse-id? },
+                payload: { aps: { alert: { "Uxnan",
+                "New activity from your agents" }, mutable-content: 1 } } } }
+     iOS silent: apns { headers: { apns-push-type: background,
+                apns-priority: 5, … }, payload: { aps: { content-available: 1 } } }
+6. Telefono: el handler de segundo plano (o el de primer plano, si la app esta
+   abierta y sin sesion viva) abre el push con la clave privada, lo descarta en
+   silencio si no abre, y muestra la notificacion con el texto en el idioma de
+   la app; resolved retira la que mostro. Tocarla abre la conversacion.
+7. Foreground suppression: con la sesion viva, la ruta de eventos ya notifica
+   y el push no se muestra; tampoco el de la conversacion en pantalla.
 ```
 
-**Un push no lleva contenido (2026-12).** FCM y los servicios de push de las
-plataformas leen cada push en claro, asi que `title` y `body` son frases fijas
-por evento (`notificationText`: turno completado, turno fallido, aprobacion,
-pregunta) y `data` solo lleva ids opacos (`threadId`, `turnId`, `requestId`)
-con los que el telefono abre la conversacion y retira un "needs you" ya
-respondido. La respuesta del agente, la accion de una aprobacion y el texto de
-una pregunta llegan solo por la sesion E2EE. **Pendiente de decision:** una
-vista previa cifrada solo para el telefono (mensajes FCM data-only con una
-clave que el telefono entrega por E2EE en `notifications/register`, con las
-primitivas existentes) y push para apps instaladas desde la tienda (hoy solo
-envia un bridge con el service account de la propia app) — ver
-`bridge/FOR-DEV.md`.
+##### La pasarela (`relay/src/push-gateway/`, Worker `uxnan-push-gateway`)
+
+Un Cloudflare Worker que el **publicador** despliega una vez en una cuenta
+gratuita (`relay/scripts/deploy-push-gateway.mjs`, `relay/docs/push-gateway.md`)
+con el service account de Firebase de la app como secreto
+`FCM_SERVICE_ACCOUNT`. iOS tambien va por FCM (§5.10.3), asi que no guarda
+ninguna clave de APNs: la clave APNs se sube al proyecto de Firebase. El
+protocolo vive una sola vez en `shared/src/notifications/push-gateway.ts`
+(`@uxnan/shared/push`, sin dependencias para que el Worker lo empaquete).
+
+```
+Worker "uxnan-push-gateway"  (https://uxnan-push-gateway.<subdominio>.workers.dev)
+├── GET  /v1/version → { name, protocol: 1, version, configured }
+├── POST /v1/push    → un push firmado
+└── Durable Object PushLimiter (SQLite) — uno por clave de bridge (key:<hex>)
+    y uno por token (token:<SHA-256 del token>)
+```
+
+**Autenticacion.** Cabeceras `x-uxnan-key` (clave Ed25519 del bridge, hex),
+`x-uxnan-timestamp` (ms), `x-uxnan-nonce` (32 hex) y `x-uxnan-sig`, firma de
+
+```
+pushSigningMessage = uxnan-push-v1|POST|/v1/push|<host>|<key>|<timestamp>|<nonce>|<SHA-256 hex del cuerpo>
+```
+
+— no se puede mover a otra ruta, otra pasarela u otro cuerpo. Un timestamp a
+mas de `PUSH_GATEWAY_CLOCK_SKEW_MS` (5 min) del reloj de la pasarela se rechaza
+con `clockSkew` y su reloj (`now`); el bridge guarda la diferencia y reintenta
+una vez, asi que nunca depende de que los dos relojes coincidan. El nonce se
+acepta una vez: el objeto de esa clave lo guarda en SQLite hasta que su
+timestamp ya no puede pasar la ventana, y una alarma lo borra.
+
+La firma da a cada bridge una identidad estable para limitarlo, no un
+permiso: cualquiera puede tener un bridge. Lo que protege al telefono es que
+el limite por token cuenta los pushes de todos los bridges juntos y que un
+push que nadie sello para su clave se descarta sin mostrarse.
+
+**Limites y respuestas.**
+
+| Caso | Respuesta |
+|---|---|
+| Entregado | `200 { delivered: true }` |
+| Cuerpo > 8 KiB o `ciphertext` > 3072 caracteres | `413 tooLarge` |
+| Cuerpo que no es una peticion | `400 badRequest` |
+| Firma ausente, invalida, de otro host u otro cuerpo | `401 badSignature` |
+| Reloj fuera de ±5 min | `401 clockSkew` + `now` |
+| Nonce repetido | `409 replayed` |
+| > 60 pushes/min de una clave de bridge, o > 30/min a un token | `429 rateLimited` + `retryAfterMs` y `Retry-After` |
+| FCM dice que el token ya no existe (`UNREGISTERED`, `SENDER_ID_MISMATCH`, `INVALID_ARGUMENT` del token) | `410 unregistered`; la pasarela lo rechaza 30 dias sin llamar a FCM y el bridge borra ese registro |
+| Sin credenciales | `503 notConfigured` |
+| FCM falla por otra razon | `502 upstream` |
+
+Los contadores viven en memoria del objeto: un objeto sigue residente mientras
+le llegan peticiones, que es justo cuando un limite importa. No se guarda nada
+de un token salvo que FCM lo declare muerto (y entonces solo su SHA-256 y hasta
+cuando rechazarlo).
+
+**Lo que ve y guarda.** Ve el token, la plataforma, el texto sellado, la clave
+publica del bridge y la IP de Cloudflare. No puede leer el contenido ni sabe
+de que conversacion se trata. FCM y APNs ven lo mismo menos la clave del
+bridge. En iOS, el texto visible en claro es el generico de la pasarela.
+
+**Costo (plan gratuito).** Cada push es 1 peticion al Worker y 2 al Durable
+Object (clave y token) y escribe 2 filas (el nonce y su borrado). El plan
+gratuito da 100,000 peticiones al dia a Workers y 100,000 a Durable Objects y
+100,000 filas escritas: del orden de 50,000 pushes al dia para todos los
+usuarios del publicador; pasarse hace fallar pushes hasta el dia siguiente,
+nunca cobra.
+
+##### Configuracion y estado
+
+- `DEFAULT_PUSH_GATEWAY_URL` (`bridge/src/push/push-gateway-client.ts`) es la
+  pasarela del publicador. Vacia hasta que el mantenedor la despliegue
+  (FOR-HUMAN): sin pasarela el push en segundo plano esta apagado, el bridge lo
+  dice al arrancar (`push: no push gateway configured — background push is off`)
+  y en cada registro (`reason: 'noGateway'`), y el telefono lo explica en
+  Ajustes → Notificaciones. Nunca falla nada.
+- `pushGatewayUrl` (`~/.uxnan/daemon-config.json`) apunta a otra pasarela: quien
+  compila la app con su propio proyecto de Firebase despliega la suya con su
+  service account y pone aqui su URL (`https://`; `http://` solo local).
+- El bridge de npm y el que lleva Uxnan Desktop envian igual: ya no hay
+  dependencia de `firebase-admin`.
 
 #### 5.10.3 Push en Android y iOS (plataformas)
 
 ```dart
-// lib/infrastructure/platform/push_notification_adapter.dart
-// Usa firebase_messaging para ambas plataformas:
-// - Android: FCM direct
+// lib/infrastructure/notifications/push_notification_service.dart
+// firebase_messaging en ambas plataformas:
+// - Android: FCM; el push es solo datos y lo muestra la app.
 // - iOS: APNs via el gateway de FCM (decision: FCM-para-ambos; la APNs key
 //   se sube a Firebase. El path APNs-directo quedo descartado.)
 
-class PushNotificationAdapter {
-  // Inicializacion
-  Future<void> initialize() async {
-    await Firebase.initializeApp();
-    await FirebaseMessaging.instance.requestPermission();
-    final token = await FirebaseMessaging.instance.getToken();
-    if (token != null) {
-      await _notificationManager.registerToken(token);
-    }
-    FirebaseMessaging.instance.onTokenRefresh.listen(_notificationManager.registerToken);
-  }
-
-  // Handler de mensajes en foreground
-  void setupHandlers() {
-    FirebaseMessaging.onMessage.listen((message) {
-      _notificationManager.handleIncomingPush(message.data);
-    });
-    // Background manejado por FirebaseMessaging.onBackgroundMessage (top-level function)
-  }
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
+  final service = PushNotificationService();
+  await service.initForBackground();           // solo el plugin y el canal
+  await service.handleSealedPush(               // abre (§5.9.5) y muestra o retira
+    message.data,
+    strings: await backgroundPushStrings(),     // idioma elegido en la app o del sistema
+  );
 }
 ```
+
+- **Android:** un mensaje solo de datos con prioridad alta despierta el
+  isolate de segundo plano, que abre el push con la clave de
+  `flutter_secure_storage` y lo muestra con `flutter_local_notifications`
+  (proyecto en `subText`, vista previa expandible).
+- **iOS:** la pasarela ya envia la forma de iOS, pero la app aun no recibe
+  push en iOS: faltan la clave APNs en Firebase y la capacidad Push
+  Notifications en Xcode (`uxnanmobile/FOR-HUMAN.md`). Con eso, iOS muestra el
+  texto generico de la pasarela y tocarlo abre la conversacion (la app abre el
+  push para saber cual). Reemplazar ese texto por el contenido abierto necesita
+  una Notification Service Extension que comparta la clave de push por un grupo
+  de llavero, y retirar una alerta ya mostrada cuando llega `resolved` necesita
+  codigo nativo (`removeDeliveredNotifications`) — ambos en
+  `uxnanmobile/FOR-DEV.md`.
 
 #### 5.10.4 Enlaces compartidos (2026-12)
 

@@ -28,7 +28,7 @@ a link** — end-to-end encrypted, on your own relay Worker — or exported as o
 HTML file ([shared links](docs/sharing.md)).
 
 > **Status:** alpha-functional on the primary path (LAN/Tailscale-direct,
-> bridge-direct push), with **seven active real agents wired**. The detailed breakdown of
+> sealed push through the publisher's push gateway), with **seven active real agents wired**. The detailed breakdown of
 > what is built and what remains lives in [`FOR-DEV.md`](FOR-DEV.md); the release
 > history is in [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -284,10 +284,14 @@ Task-focused guides live in [`docs/`](docs/):
   channel per phone) and answers `relay/*` for every client. Each phone channel
   runs the same secure session as the LAN, behind the same pairing window.
 - **Push.** `PushService` (persisted by secure-session `sessionId` in
-  `push-state.json`) delivers FCM HTTP v1 directly via `createBridgePushSender`
-  (lazy `firebase-admin`) — the only push path: the token goes nowhere but FCM,
-  a push carries fixed text and opaque ids only (never what the agent said),
-  and without a Firebase service account background push is off.
+  `push-state.json`) seals each push to the phone's own push key
+  (`push/push-seal.ts`: X25519 + HKDF-SHA256 + AES-256-GCM) and hands only the
+  ciphertext and the token to the push gateway (`push/push-gateway-client.ts`,
+  a signed `POST /v1/push`), which forwards it to FCM without being able to
+  read it. The bridge holds no Firebase credential; with no gateway
+  configured (`pushGatewayUrl`, defaulting to the published one) background
+  push is off and `notifications/register` says why
+  ([push notifications](docs/push-notifications.md)).
 - **Transport.** A phone's requests run concurrently on the same lanes as the
   desktop's (`transport/request-lanes.ts`); the LAN port holds a socket to a
   64 KiB frame cap and a 15 s handshake deadline until it authenticates;

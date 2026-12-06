@@ -17,6 +17,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   `DEFAULT_SHARE_LIFETIME_DAYS` (30), `isShareLifetimeDays` and
   `shareLifetimeMs`: how long a new shared link lives when its publisher does
   not say (architecture/02a §5.10.4).
+- **Sealed push and the push gateway protocol** (`@uxnan/shared/push`, also
+  re-exported from the root): `SealedPushPayload` and
+  `parseSealedPushPayload` — what a background push carries, sealed for one
+  phone with X25519 + HKDF-SHA256 (`info = "uxnan-push-v1"`) + AES-256-GCM
+  (architecture/02a §5.9.5) — with its limits and `clipText`; and the
+  gateway's `POST /v1/push` contract: `PushGatewayRequest` (incl. `silent`),
+  `parsePushGatewayRequest`, `pushSigningMessage`, `PUSH_GATEWAY_HEADERS`,
+  the ±5 min clock window, per-key and per-token rate limits, the 3072-character
+  cap, `PushGatewayError` codes and `pushGatewayOrigin`. The test vector
+  `test/vectors/push-seal-v1.json` pins the bridge's sealer and the phone's
+  opener; a WebCrypto opener in the tests proves it independently.
+- **`validateRegisterNotificationsParams`** (`registerNotificationsParamsSchema`).
+
+### Changed
+
+- **`RegisterNotificationsParams.pushKey`** (required): the phone's X25519 push
+  public key, hex. **`RegisterNotificationsResult.reason?`**
+  (`PushOffReason`: `noGateway` | `disabled`) says why the bridge will not
+  push in the background. No method or notification was added (116 / 28).
 
 - **`HandshakeReady.bridgeInstanceId`, `HandshakeReady.gap` and
   `HandshakeReady.outboundSeq`**, and **`ResumeState.bridgeInstanceId`**
@@ -66,9 +85,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   `sealSharePayload`, `openSharePayload`, `shareLink`, key encoding) on
   WebCrypto and Compression Streams only, so the bridge and the viewer page in
   the browser run the same code. 9 tests.
-
-### Changed
-
 - **`ShareCreateParams.expiresInMs`** is `number | null`: `null` keeps the link
   until revoked; absent now means the bridge's `shareLifetimeDays` (it meant
   "never" before).

@@ -34,8 +34,10 @@ dev.luisgamas.uxnanmobile`). Remaining, all macOS-only:
       and **+ Background Modes → Remote notifications**; confirm
       `GoogleService-Info.plist` is a member of the Runner target.
 
-No relay/app code changes are needed for iOS — once the APNs key is uploaded the
-existing FCM path delivers to iOS automatically.
+Once the APNs key is uploaded, the push gateway's FCM path delivers to iOS with
+no further setup (the gateway itself is `bridge/FOR-HUMAN.md` → *Push gateway*):
+iOS then shows the gateway's generic text until the notification extension in
+`FOR-DEV.md` (*Show the sealed content on iOS*) lands.
 
 ## iOS Info.plist usage strings (generated on the first macOS build)
 

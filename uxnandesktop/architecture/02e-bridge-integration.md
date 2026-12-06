@@ -665,7 +665,7 @@ shared/
 | Componente | Como consume `shared/` |
 |---|---|
 | **Bridge** (Node.js) | Importa directamente como dependencia npm local. Usa tipos TypeScript y validadores JSON Schema en runtime. |
-| **Relay** (Node.js) | Dependencia npm local. Reenvia los envelopes E2EE opacos sin abrirlos ni validarlos, y no tiene push (el bridge lo envia directo a FCM), asi que hoy no usa ningun validador de `shared/`. |
+| **Relay** (Node.js) | Dependencia npm local. Reenvia los envelopes E2EE opacos sin abrirlos ni validarlos, y no tiene push (el bridge sella cada push y lo entrega la pasarela de push, `architecture/02a` §5.10.2), asi que hoy no usa ningun validador de `shared/`. |
 | **Mobile** (Flutter/Dart) | No importa directamente. Las definiciones Dart en `lib/domain/entities/` son el equivalente manual en Dart de los tipos de `shared/`. Se mantienen sincronizadas manualmente. |
 | **Desktop** (Rust/Tauri) | No importa directamente los tipos TypeScript. El backend Rust define sus propios structs equivalentes (con Serde) para deserializar los mensajes del bridge. El frontend Svelte puede importar los tipos TypeScript para type-safety. |
 

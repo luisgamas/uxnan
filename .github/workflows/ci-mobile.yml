@@ -14,11 +14,15 @@ on:
     branches: [main]
     paths:
       - "uxnanmobile/**"
+      # The sealed-push vector the phone's opener is tested against.
+      - "shared/test/vectors/**"
       - ".github/workflows/ci-mobile.yml"
       - ".github/workflows/verify-mobile.yml"
   pull_request:
     paths:
       - "uxnanmobile/**"
+      # The sealed-push vector the phone's opener is tested against.
+      - "shared/test/vectors/**"
       - ".github/workflows/ci-mobile.yml"
       - ".github/workflows/verify-mobile.yml"
 

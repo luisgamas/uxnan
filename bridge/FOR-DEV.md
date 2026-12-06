@@ -325,12 +325,21 @@ push validation (FOR-HUMAN).
   suffix, and two projects sharing a folder name get separate groups (one pinned
   digest, identical on both sides). Advertised as `features.managedWorktrees`;
   the ones the bridge placed are recorded in `managed-worktrees.json`.
-- **Direct FCM push from the bridge** — the only push path (the token goes
-  nowhere but FCM; the relay carries no push), persisted across restarts,
-  per-phone target, prune-on-untrust. `firebase-admin` is an `optionalDependency`
-  (no creds = silent no-op; foreground local notifications still work). Pushes
-  a turn's end and, once per request, an agent waiting on the person
-  (`onInputRequested`, `needsInput` / `pushOnAgentNeedsInput`).
+- **Sealed push through the push gateway, 2026-12-06** (architecture/02a
+  §5.9.5, §5.10.2; `docs/push-notifications.md`) — the only push path, the same
+  for npm and Desktop-bundled bridges (`firebase-admin` is gone). Each phone
+  registers its token and an X25519 `pushKey`; every push is sealed to that key
+  (`push/push-seal.ts`, pinned to `shared/test/vectors/push-seal-v1.json`) with
+  the conversation, agent, project and a short preview, and posted, signed with
+  the bridge identity, to the gateway (`push/push-gateway-client.ts`; learns
+  the gateway's clock on `clockSkew`). Pushes a turn's end, once per request an
+  agent waiting on the person, and a `resolved` push that takes a "needs you"
+  notification back once the request is settled anywhere
+  (`AgentManager.onInputResolved`). A token the gateway calls gone is dropped;
+  registrations persist across restarts (`push-state.json` v2), prune on
+  untrust. Gated on the gateway's deploy (FOR-HUMAN); `pushGatewayUrl` points a
+  self-built app at its own. Tested against the real gateway Worker on workerd;
+  **not yet verified on a device** (needs the deployed gateway).
 - **Sanitized per-agent `auth/status`** — never tokens; login detected by
   auth-file existence only.
 - **Interactive approval intake** — Echo demo + Claude Code over its stream-json
@@ -385,8 +394,8 @@ push validation (FOR-HUMAN).
   holds its own for its terminal agents while it is on. Verified on macOS;
   the Linux and Windows helpers are exercised only through an injected
   spawner.
-- **Push privacy** — a background push carries fixed text and opaque ids
-  only, never the agent's words or what it asks.
+- **Push privacy** — the push gateway, FCM and APNs carry a token and
+  ciphertext sealed for one phone; nothing they can read.
 - **Durable global profile metrics** — the version-2 `metrics.json` ledger keeps
   conversations, message/day buckets, reported tokens, sessions and Git actions
   independently of mutable thread deletion; startup backfills legacy threads,
@@ -413,54 +422,6 @@ push validation (FOR-HUMAN).
       rules. See the inline `FOR-DEV:` marker beside `MetricsEvents`.
 
 ## Transport & connectivity
-
-- [ ] **Take a background "needs you" push back once the request is answered.**
-      A phone that is connected gets a local notification it removes when
-      `stream/approval|question/resolved` arrives, but a push the OS already
-      showed while the app was in the background stays in the tray after the
-      request is answered elsewhere. Where: `PushService.onInputRequested`
-      (`src/push/push-service.ts`, inline `FOR-DEV:`) — send the push with an
-      Android `tag` / APNs `apns-collapse-id` equal to `requestId`, and on
-      resolution a replacing (or data-only "dismiss") message the phone handles
-      in its background handler. Why deferred: it needs the HTTP v1 sender below
-      (per-platform fields `PushSender` does not carry today) and a real device
-      with Firebase credentials to validate. The same change should localize
-      the push titles ("Approval needed" / "Question for you", like the
-      turn-end ones, are English only: the bridge does not know the phone's
-      language) — e.g. send the copy as FCM `title_loc_key` / `body_loc_key`
-      the app resolves, or the phone's locale on `notifications/register`.
-- [ ] **Push through FCM's HTTP v1 API, for every bridge kind.** The bridge
-      Uxnan Desktop carries ships **without** `firebase-admin` (an optional
-      dependency, ~66 MB; maintainer's decision, 2026-10-29), so today it sends
-      no background push even when the Firebase service account is there, while
-      an npm install does. Replace the `firebase-admin` path in
-      `src/push/push-sender.ts` (`createBridgePushSender`, inline `FOR-DEV:`)
-      with a direct HTTP v1 sender — a JWT signed with the service account's
-      key (`node:crypto`) traded for an OAuth2 token, then one `fetch` to
-      `https://fcm.googleapis.com/v1/projects/<id>/messages:send` — so npm and
-      bundled bridges behave the same and `firebase-admin` leaves the bridge's
-      dependencies. Still gated on the credentials in `FOR-HUMAN.md`.
-
-- [ ] **Encrypted push payloads, and push that works for store builds —
-      maintainer decision needed (2026-12).** A push now carries no
-      conversation content (generic title and body, opaque ids only:
-      `notificationText` in `src/push/push-service.ts`), so FCM and the platform
-      push services learn nothing of what was said — but neither can the
-      notification show a preview. Two follow-ups need a direction first, and
-      both are spec changes (architecture/02a §5.9 and §5.10.2, the relay
-      plan's decision D3), not code to improvise: (1) carry a preview sealed
-      for the phone alone — FCM data-only messages whose payload is encrypted
-      under a key the phone hands the bridge over the E2EE session at
-      `notifications/register`, decrypted in the app's background handler (and
-      an iOS notification service extension); the key exchange and the
-      envelope must be specified with the existing primitives (X25519, HKDF,
-      AES-256-GCM), never a new construction; (2) background push for apps
-      installed from the store, which today get none because only a bridge
-      holding the app's own Firebase service account can send — e.g. a small,
-      blind push gateway that sees only ciphertext and a token. Where: a new
-      section of architecture/02a §5.10.2, then `src/push/`, `shared/`
-      (`notifications/register` params) and the app's push service. Why
-      deferred: it is a direction decision for the maintainer.
 
 - [ ] **Bind LAN `qr_bootstrap` to a pairing-code proof.** The armed pairing
       window (`server-handshake.ts`, gated on `PairingCodeService.isArmed`) stops

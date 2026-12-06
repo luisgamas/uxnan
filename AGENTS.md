@@ -25,7 +25,7 @@ how a subsystem works lives in that component's `docs/` — the same split §2
 back into this file: a reader who needs one component's state opens that
 component's `FOR-DEV.md`, and one that is out of date is a bug in **that** file.
 
-All code is new — no legacy, no users, no production data. Push notifications are code-complete but **gated** behind human-provided Firebase/APNs credentials (see the relevant `FOR-HUMAN.md`).
+All code is new — no legacy, no users, no production data. Push notifications are code-complete but **gated** behind the publisher's push gateway, deployed once with human-provided Firebase/APNs credentials (see the relevant `FOR-HUMAN.md`).
 
 This means:
 - There is no backwards-compatibility to maintain (yet).
@@ -52,7 +52,7 @@ uxnan/
 ├── uxnandesktop/                  # Desktop ADE app (Tauri 2 + Rust + Svelte 5)
 │   └── architecture/              # PRD+SRS for the desktop app
 ├── bridge/                        # Node.js daemon for PC
-├── relay/                         # The user's own relay: a Cloudflare Worker the bridge deploys
+├── relay/                         # The user's own relay (a Cloudflare Worker the bridge deploys) + the publisher's push gateway Worker
 ├── shared/                        # Shared contracts (types, JSON-RPC schemas)
 ├── web/                           # Marketing website (Next.js 15, static export)
 ├── AGENTS.md                      # This file — the single source of truth
@@ -252,6 +252,9 @@ a rule, not a preference.
 - Bridge: Node.js. Relay: a Cloudflare Worker + Durable Object (TypeScript),
   tested on the real Workers runtime (Miniflare); it is not published on its
   own — the bridge ships its bundle and deploys it into the user's account.
+  `relay/` also builds the **push gateway** (`src/push-gateway/`), a second,
+  separate Worker the app's publisher deploys once: it forwards pushes the
+  bridge sealed for each phone and never ships with the bridge.
 - JSON-RPC 2.0 over WebSocket
 - Contracts defined in `shared/` (the relay imports only the dependency-free
   `@uxnan/shared/relay`)
