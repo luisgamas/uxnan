@@ -588,6 +588,7 @@ describe("unattended launches", () => {
       { id: "a-codex", name: "Codex", command: "codex", args: [] },
       { id: "a-plan", name: "Planner", command: "claude", args: ["--permission-mode", "plan"] },
       { id: "a-grok", name: "Grok", command: "grok", args: [] },
+      { id: "a-vibe", name: "Vibe", command: "vibe", args: [] },
       { id: "a-goose", name: "Goose", command: "goose", args: [], env: [{ key: "NO_COLOR", value: "1" }] },
       { id: "a-opencode", name: "OpenCode", command: "opencode", args: [] },
     ];
@@ -617,10 +618,14 @@ describe("unattended launches", () => {
     expect(planner.mode).toBe("configured");
     expect(planner.cmd).toContain("--permission-mode plan");
     expect(planner.cmd).not.toContain("auto");
-    // Only an edits-only tier for this CLI: on the command line, and said so.
+    // Grok's own auto mode is a reviewed tier (its classifier reviews each action).
     const grok = await launch("grok", { unattended: true });
-    expect(grok.mode).toBe("partial");
-    expect(grok.cmd).toContain("--permission-mode acceptEdits");
+    expect(grok.mode).toBe("applied");
+    expect(grok.cmd).toContain("--permission-mode auto");
+    // Only an edits-only tier for this CLI: on the command line, and said so.
+    const vibe = await launch("vibe", { unattended: true });
+    expect(vibe.mode).toBe("partial");
+    expect(vibe.cmd).toContain("--agent accept-edits");
     // No tier known for this CLI: launched as configured, and said so.
     const opencode = await launch("opencode", { unattended: true });
     expect(opencode.mode).toBe("unsupported");

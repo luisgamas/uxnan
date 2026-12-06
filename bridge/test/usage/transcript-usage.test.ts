@@ -226,6 +226,8 @@ const record = (model: string, tokens: Partial<UsageRecord>): UsageRecord => ({
 
 const RATES_PER_MTOK: readonly (readonly [string, [number, number, number, number, number]])[] = [
   // model,                 input, output, cacheRead, 5m write, 1h write
+  ['claude-fable-5-2', [8, 40, 0.2, 10, 16]],
+  ['claude-mythos-5-2', [8, 40, 0.2, 10, 16]],
   ['claude-fable-5-1', [10, 50, 0.25, 12.5, 20]],
   ['claude-mythos-5-1', [10, 50, 0.25, 12.5, 20]],
   ['claude-fable-5', [10, 50, 1, 12.5, 20]],
@@ -344,6 +346,10 @@ const codex = (model: string, tokens: Partial<UsageRecord>, serviceTier?: string
 type OpenAiRow = [number, number, number];
 const OPENAI_RATES: readonly (readonly [string, string, OpenAiRow, OpenAiRow | null])[] = [
   // model, tier, short [input, output, cached], long (>272K) [input, output, cached]
+  ['gpt-6.2-astra', 'standard', [8, 40, 0.4], [16, 60, 0.8]],
+  ['gpt-6.2-astra', 'fast', [16, 80, 0.8], [32, 120, 1.6]],
+  ['gpt-6.2-sol', 'standard', [2, 10, 0.1], [4, 15, 0.2]],
+  ['gpt-6.2-sol', 'fast', [4, 20, 0.2], [8, 30, 0.4]],
   ['gpt-6-astra', 'standard', [10, 50, 1], [20, 75, 2]],
   ['gpt-6-astra', 'flex', [5, 25, 0.5], [10, 37.5, 1]],
   ['gpt-6-astra', 'fast', [20, 100, 2], [40, 150, 4]],
@@ -361,9 +367,9 @@ const OPENAI_RATES: readonly (readonly [string, string, OpenAiRow, OpenAiRow | n
   ['gpt-6-luna', 'standard', [0.1, 0.5, 0.01], [0.2, 0.75, 0.02]],
   ['gpt-6-luna', 'flex', [0.05, 0.25, 0.005], [0.1, 0.375, 0.01]],
   ['gpt-6-luna', 'fast', [0.2, 1, 0.02], [0.4, 1.5, 0.04]],
-  ['gpt-5.6-sol', 'standard', [4, 20, 0.4], [8, 30, 0.8]],
-  ['gpt-5.6-sol', 'flex', [2, 10, 0.2], [4, 15, 0.4]],
-  ['gpt-5.6-sol', 'fast', [8, 40, 0.8], [16, 60, 1.6]],
+  ['gpt-5.6-sol', 'standard', [5, 30, 0.5], [10, 45, 1]],
+  ['gpt-5.6-sol', 'flex', [2.5, 15, 0.25], [5, 22.5, 0.5]],
+  ['gpt-5.6-sol', 'fast', [10, 60, 1], [20, 90, 2]],
   ['gpt-5.6-terra', 'standard', [2, 12, 0.2], [4, 18, 0.4]],
   ['gpt-5.6-terra', 'flex', [1, 6, 0.1], [2, 9, 0.2]],
   ['gpt-5.6-terra', 'fast', [4, 24, 0.4], [8, 36, 0.8]],
@@ -414,6 +420,9 @@ test('Codex: reasoning is output, priced once; a cache write, an unknown id or t
   assert.equal(estimateCost(codex('codex-auto-review', { inputTokens: 1e6 })), undefined);
   assert.equal(estimateCost(codex('gpt-6-luna-preview', { inputTokens: 1e6 })), undefined);
   assert.equal(estimateCost(codex('gpt-6-luna', { inputTokens: 1e6 }, 'ultrafast')), undefined);
+  // GPT-6.2's Ultrafast is a dated promotion, not a price: left out until a row can hold both.
+  assert.equal(estimateCost(codex('gpt-6.2-sol', { inputTokens: 1e6 }, 'ultrafast')), undefined);
+  assert.equal(estimateCost(codex('gpt-6-pro', { inputTokens: 1e6 })), undefined);
   assert.equal(openAiTier('priority'), 'fast');
   assert.equal(openAiTier(undefined), 'standard');
   assert.equal(openAiTier('default'), 'standard');

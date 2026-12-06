@@ -339,20 +339,41 @@ the same trap, a real signal that is not the one the meter wants:
 Session ids follow the same rule — take them from what the driven surface says,
 not from what a flag suggests:
 
-- **Antigravity.** `agy` owns the conversation id. Since 1.2.x a client-minted
-  `--conversation <uuid>` is answered with `warning: conversation "<uuid>" not
-  found` and a **new** conversation — on `main` before the resident session this
-  meant the thread silently lost its history on every turn (verified: the second
-  turn answered "None" when asked what it had just said). The adapter therefore
+- **Antigravity.** `agy` owns the conversation id. A client-minted
+  `--conversation <uuid>` is never valid: through 1.4.x it was answered with
+  `warning: conversation "<uuid>" not found` and a **new** conversation (the
+  thread silently lost its history on every turn — the second turn answered
+  "None" when asked what it had just said); from 1.5.20 a headless run exits
+  at once, status `ERROR`, `error: conversation "<uuid>" not found` (verified
+  on 1.5.25: exit 1, the `result` event and stderr both say it). The adapter
   runs a thread's first process **without** `--conversation`, adopts the id
   `agy` announces on its `init` event, and passes that id back on every later
-  spawn for the thread.
+  spawn for the thread. A stored id `agy` no longer has (`agy conversations
+  clean`, a restored backup) is the *lost session* case below: the id is
+  dropped and the turn runs in a fresh conversation that starts from the
+  thread's own history.
 - **pi.** `--mode rpc` emits **no** `session` event (`-p --mode json` does, which
   is where the id used to be read — and why, after the move to RPC, no id was
   captured at all and every turn started a new session). The adapter sends
   `get_state` right after spawning and reads `sessionId` (and the model's
   `contextWindow`) from the response; a later spawn passes `--session-id <id>`,
   which resumes the session, "creating it if missing".
+
+### Verified against the installed CLIs (2026-12-05)
+
+Re-driven through the real adapters on a scratch bridge (scratch folders under
+`~/.uxnan-dev`, the cheapest model each account offers) — the surface each row
+names is the one in the table above, and the second column is what was run:
+
+| Agent | Version | What was run on the driven surface |
+|---|---|---|
+| Claude Code | 2.1.336 | `--resume` of an unknown id still answers `No conversation found with session ID: …` (`error_during_execution`, before any model call); a `haiku` turn in the fresh session answered from the restored history; a turn that dies on an API error fires the `StopFailure` hook and no `Stop` |
+| Codex | 0.172.0 | `thread/resume` takes `excludeTurns` (measured on a 20-turn thread: the answer shrinks from 236 921 to 12 540 bytes, ~79 → ~68 ms; no `experimentalApi` needed); `thread/start` takes no `effort` (a request sent with one is answered at the model's own default) — only `turn/start` honours it; `gpt-6-luna` carried restored history into a replacement thread |
+| OpenCode | 2.4.3 | an unknown session id is answered by a fresh session that started from the restored history (`opencode/deepseek-v4.1-flash-free`) |
+| pi | 1.7.0 | `--session-id` of an unknown id opens a **new, empty** session (warning on stderr, `get_state` `messageCount: 0`), never an error; `set_model` / `set_thinking_level` switch the resident process in place (verified: one spawn across a model and effort change, the next reply carries the new model); the bridge's MCP extension (`pi-desktop-extension.ts`) still loads and a tool with a `$ref` / `enum` / `additionalProperties` schema is called (`openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`) |
+| Antigravity | 1.5.25 | unknown `--conversation` → exit 1 and `conversation "<id>" not found` (above); a fresh conversation answered from the restored history |
+| Grok | 1.0.104 | `session/set_mode` accepts only `default`, `plan` and `ask` (anything else: `-32602 unknown mode id`) and answers with `current_mode_update`; plan mode refused the edit (no file written, the plan went to `plan.md` and `_x.ai/exit_plan_mode`); per-session permission meta measured under a process whose own mode was `auto` (see *Access modes*); `promptCapabilities.image` is `true` and an `image` block parses (the model call itself was refused: the free tier's 24 h token allowance was spent by these probes) |
+| Zero | 0.10.0 | the lost-session path opened a replacement session and sent the restored history; the turn itself could not run here (no provider key configured) |
 
 ### The environment an agent is spawned with
 
@@ -614,10 +635,10 @@ so a format change there is a **two-app** fix.
 | **OpenCode** (default) | `opencode serve` (local HTTP + SSE), 1.x or 2.x | persisted server session id | per-session permission rules + its `plan` agent — see *Access modes*; the rules are re-applied before a turn whose mode changed (`PATCH /session/:id` on 1.x, `PATCH /api/session/:id` on 2.x) | `opencode models` (1.x) / `GET /api/model` (2.x) |
 | **Claude Code** | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages` (prompt and uuid-tagged follow-ups on stdin) | `--resume <session_id>` | per-turn flags — see *Access modes* | `initialize` `models`: aliases (latest), what each runs, older ids **+ `agents.claude-code.models`** |
 | **Codex** | `codex app-server` (JSON-RPC over stdio), **one process per turn** | persisted app-server thread id: `thread/start` once, `thread/resume` on every later turn | `approvalPolicy` + `approvalsReviewer` + sandbox on `thread/start`, every `thread/resume` and every `turn/start` — see *Access modes*; approval requests route to the phone | `model/list` (account-aware; every page, following `nextCursor`) → `~/.codex/config.toml` fallback |
-| **pi** | `pi --mode rpc` — one resident process per thread; prompt + follow-ups as RPC commands on stdin | `--session-id <id>`, the id read from `get_state` on the first process, passed on every later spawn for the thread | no access modes: `permissionMode` → built-in read/bash/edit/write / `--tools read,grep,find,ls` / `--approve` | RPC `get_available_models` on a short-lived `pi --mode rpc --no-session` (since pi 0.74): exact `contextWindow`, `name`, and the reasoning levels pi itself allows per model (`thinkingLevelMap`: `xhigh`/`max` only when mapped, a level mapped to `null` is unsupported, a model that does not reason has none) |
-| **Antigravity** | `agy [--conversation <id>] --add-dir <cwd> (--dangerously-skip-permissions \| --mode plan) --input-format stream-json --output-format stream-json --print-timeout 2h` — one resident process per thread; the turn is a `user` message on stdin | `--conversation <id>`, the id `agy` announced on the first process's `init`, passed on every later spawn for the thread (never client-minted: 1.2.x refuses an unknown id and starts a new conversation) | no access modes (headless `agy` cannot ask): `permissionMode` → `--dangerously-skip-permissions` (default) / `--mode plan` | `agy models` (real list; the Gemini family + hosted others), read as `<id>⟨TAB⟩<label>` — the id routes, the label is shown |
+| **pi** | `pi --mode rpc` — one resident process per thread; prompt + follow-ups as RPC commands on stdin; a changed model or reasoning effort is switched in place (`set_model`, then `set_thinking_level`, each confirmed by pi's own answer before the prompt) | `--session-id <id>`, the id read from `get_state` on the first process, passed on every later spawn for the thread (pi opens an id it does not find as an empty session: `messageCount: 0` on the first `get_state` is how a lost session shows) | no access modes: `permissionMode` → built-in read/bash/edit/write / `--tools read,grep,find,ls` / `--approve` | RPC `get_available_models` on a short-lived `pi --mode rpc --no-session` (since pi 0.74): exact `contextWindow`, `name`, and the reasoning levels pi itself allows per model (`thinkingLevelMap`: `xhigh`/`max` only when mapped, a level mapped to `null` is unsupported, a model that does not reason has none) |
+| **Antigravity** | `agy [--conversation <id>] --add-dir <cwd> (--dangerously-skip-permissions \| --mode plan) --input-format stream-json --output-format stream-json --print-timeout 2h` — one resident process per thread; the turn is a `user` message on stdin | `--conversation <id>`, the id `agy` announced on the first process's `init`, passed on every later spawn for the thread (never client-minted: an unknown id is refused — 1.5.20+ exits non-zero, `conversation "<id>" not found`) | no access modes (headless `agy` cannot ask): `permissionMode` → `--dangerously-skip-permissions` (default) / `--mode plan` | `agy models` (real list; the Gemini family + hosted others), read as `<id>⟨TAB⟩<label>` — the id routes, the label is shown |
 | **Zero** | `zero acp` (ACP JSON-RPC over stdio) | persisted ACP session id (`session/load`) | ACP session mode `ask`/`auto`/`plan` — see *Access modes* | `zero models list` (real list; `contextWindow` from `ctx=`) |
-| **Grok** | `grok agent stdio` (ACP JSON-RPC over stdio) | persisted ACP session id (`session/load`) | only *request approval* and *full access* (see *Access modes*): each ACP `session/request_permission` asks the phone / is allowed; a request for no turn of the bridge's is refused. **Grok decides by itself whether to ask**, from its `[ui] permission_mode` and the `defaultMode` of the Claude settings it also reads; under `auto` its classifier runs tools without asking (measured: `rm -rf` ran on a thread set to request approval), and ACP offers no per-session way to turn that off, so such a thread gets a warning once per session naming the mode and the file (`grokPermissionSource`). Verified: with Grok asking, the round-trip reaches the phone and `reject-once` blocks the command | `initialize` `_meta.modelState` (context window + reasoning-effort knob per model); the chosen effort is set with `session/set_config_option` on the session's `thought_level` option (`reasoning_effort`) — `session/set_mode` accepts anything and changes nothing |
+| **Grok** | `grok agent stdio` (ACP JSON-RPC over stdio) | persisted ACP session id (`session/load`) | all four access modes, set **on the session** (see *Access modes*): `_meta.autoMode` / `_meta.yoloMode` on `session/new` / `session/load` and `session/set_mode` `plan` / `default`; each ACP `session/request_permission` that still arrives goes to the phone, or is allowed under full access | `initialize` `_meta.modelState` (context window + reasoning-effort knob per model); the chosen effort is set with `session/set_config_option` on the session's `thought_level` option (`reasoning_effort`) |
 
 
 ### Access modes
@@ -629,7 +650,8 @@ mode the agent does not offer as its default (the apps say so), refuses a
 `thread/setAccessMode` the agent cannot keep, and starts a new conversation in
 the agent's default. Verified live on 2026-10-02 (claude 2.1.287, codex-cli
 0.157.1, opencode 2.0.19 and 1.18.34, zero 0.9.0) with the same probe: write a
-file in the project, touch one outside it.
+file in the project, touch one outside it; Grok re-measured on 1.0.104 on
+2026-12-05 (below).
 
 | Agent | Request approval | Approve for me | Full access | Plan only | Default |
 |---|---|---|---|---|---|
@@ -637,8 +659,36 @@ file in the project, touch one outside it.
 | **Codex** | `untrusted` + reviewer `user` + `workspace-write` | `on-request` + reviewer `auto_review` + `workspace-write` (its own reviewer decides sandbox escapes; measured: a write outside the workspace was approved without asking) | `never` + `danger-full-access` | `never` + `read-only` | full access |
 | **OpenCode** | every gated action `ask` | `edit`/`shell` allow, `webfetch`/`external_directory` ask — OpenCode checks paths on its file tools, not on shell commands, so a command can still reach outside | everything `allow` | its `plan` agent (v1 `agent` on the prompt, v2 `POST /api/session/:id/agent`) + every action `ask` as a backstop. Not `deny` rules: OpenCode's free models refuse a session that denies tools ("free tier can only be used from within OpenCode") | full access |
 | **Zero** | ACP mode `ask` | ACP mode `auto` (runs safe tools, asks before risky ones — those questions go to the person) | **not offered**: `zero acp` cannot run outside its sandbox (no ACP mode, no flag; only the user's global config) | ACP mode `plan` | approve for me |
-| **Grok** | ACP requests go to the phone (when Grok's own configuration asks at all) | **not offered** (no reviewer of its own) | ACP requests allowed | **not offered** (no ACP modes) | full access |
+| **Grok** | session state **ask**: `_meta { autoMode: false, yoloMode: false }` — each gated tool arrives as `session/request_permission` and goes to the person, whatever the user's own Grok configuration says (see below) | state **auto**: `_meta { autoMode: true }` — Grok's reviewer (its Auto-review classifier) decides; what it will not allow reaches the person as a permission request | state **full**: `_meta { yoloMode: true }` (always-approve: no request at all; Grok's own `deny` rules and hooks still apply) | `session/set_mode` `plan` (refuses every edit but its plan file; shell commands still go to the person as in *Request approval*; leaving it is `set_mode` `default`) | full access |
 | **pi**, **Antigravity** | — | — | — | — | no modes: run as configured (`permissionMode`) |
+
+**Grok decides by itself whether to ask** unless told otherwise per session: its
+`[ui] permission_mode`, the `defaultMode` of the Claude settings it also reads
+and its CLI flags are the user's own, not the conversation's choice. That was
+the measured hole — a thread set to request approval ran `rm -rf` unasked
+because the user's Grok mode was `auto`, and the bridge could only warn. The
+bridge no longer reads those files: every session is put in the state its
+thread asks for, explicitly (`GrokPermission`, `grok-adapter.ts`). Measured on
+1.0.104, under a process started with `--permission-mode auto` (the worst case)
+and under the default one, with real shell turns:
+
+- `session/new` with `_meta { autoMode: false, yoloMode: false }` **asked** for
+  a shell write; with `session/set_mode` `default` alone the same process did
+  **not** ask (`default` leaves plan mode, it is not a permission state).
+- Entering a state is one `session/load` with the matching `_meta` (`autoMode:
+  true` → no ask; `yoloMode: true` → no ask). Leaving **auto** is not:
+  `autoMode: false` on a load, and `session/set_mode` `ask` / `default`, all
+  left it running unasked. Toggling always-approve on and then off
+  (`{ yoloMode: true }`, then `{ yoloMode: false, autoMode: false }`) lands in
+  ask — measured from auto, from always-approve and from a fresh process's
+  unknown state — so the adapter reaches *request approval* that way, and
+  *approve for me* from there (`permissionLoads`).
+- Plan mode held in every state: `set_mode plan` then "create `p.txt`" wrote no
+  file (the plan went to Grok's plan file and `_x.ai/exit_plan_mode` asked the
+  person to start implementing); `set_mode default` afterwards asked again.
+- Not measured: the transition *always-approve → auto* as one hop (the adapter
+  goes through ask, whose two hops were each measured), and any turn after
+  1.0.104's free-tier allowance ran out.
 
 Approval replies are sent in each request's own shape: Codex's v2 item
 approvals take `accept` / `acceptForSession` / `decline` (the legacy v1 names
@@ -771,6 +821,40 @@ codename was continued with Codex and with OpenCode by `thread/transfer`; both
 answered it from the carried context, both transfers reached `delivered`, a
 retry under the same `clientTransferId` made nothing, and `thread/search` found
 the codename in all three conversations.
+
+### When an agent loses its session
+
+Every conversation keeps the id of the CLI's own session so the next turn
+continues it. A CLI can refuse that id later — the session was deleted from
+another client, expired, or belongs to another folder — and each adapter used to
+answer by starting a fresh session on its own, so the agent went on **as if the
+conversation had just begun** while the person's screen still showed all of it.
+Now the turn carries the history: when an adapter drops the stored id it asks
+`SendTurnOptions.recoverHistory`, and the bridge — the owner of the history —
+builds the same budgeted selection a continuation carries
+(`buildRecoveryContext`, `conversation/transfer-context.ts`: the opening request,
+the newest exchanges whole, older ones shortened, the files edited, up to
+`TRANSFER_CONTEXT_MAX_BYTES`) from the conversation's **settled** turns, framed
+as that conversation rather than another one, and the adapter puts it before the
+person's message in the fresh session's first prompt. Never an agent-written
+summary: no model runs, and nothing is invented. A conversation with nothing
+settled yet has nothing to carry, and a command turn (`/compact`, `/name args`)
+is left alone, since a prefix would break the CLI's own invocation.
+
+| Agent | How a lost session shows | Measured 2026-12-05 |
+|---|---|---|
+| Claude Code | `result` `error_during_execution`, `No conversation found with session ID: <id>` before any model call | the turn re-runs in a new session and answers from the history |
+| Codex | `thread/resume` fails (no rollout) | a new thread starts from it |
+| OpenCode | the server does not know the id (`hasSession`, or a failed prompt that drops it) | a new session starts from it |
+| Antigravity | 1.5.20+: exit 1, `result` `ERROR`, `conversation "<id>" not found` | the next process starts without `--conversation` and from it |
+| Grok, Zero | `session/load` fails | the replacement ACP session starts from it (Grok not run on a model: its free allowance was spent; the protocol and the prompt text are pinned by tests) |
+| pi | **never refuses**: `--session-id` of an id it lacks opens an empty session, `get_state` says `messageCount: 0` | the first prompt waits for that answer and, on 0, carries the history |
+
+Each row was run through the real adapter with a planted fact in the history
+("the codename is saffron-42") and a bogus session id: the answer named it
+(Claude Code `haiku`, Codex `gpt-6-luna`, OpenCode `deepseek-v4.1-flash-free`,
+pi, Antigravity); Zero reached the model call and was refused for its missing
+key.
 
 ### Listing an agent's sessions
 
@@ -975,7 +1059,12 @@ Measured against codex-cli 0.147.0 by running two app-servers against one thread
 
 Ending the process is the only handover. It costs ~250ms to respawn plus
 ~200–750ms to `thread/resume` (upper end measured on a 7 166-line rollout),
-paid once per turn against a model call that runs for seconds to minutes.
+paid once per turn against a model call that runs for seconds to minutes. The
+resume sends `excludeTurns: true` (codex-cli 0.172.0): nothing in the bridge
+reads the turns it would return, and without it the answer carries the whole
+thread — measured on a 20-turn thread, 236 921 → 12 540 bytes and ~79 → ~68 ms.
+`thread/start` takes no `effort`, so the reasoning effort goes only on
+`turn/start`.
 
 **This is a Codex-specific constraint, not a general one — do not "fix" the
 other adapters for it.** Measured on this machine (August 2026) by starting a
@@ -1336,7 +1425,7 @@ What the agent gets is built once, for every agent (`src/agents/attachments.ts`)
 | OpenCode 1.x | inline — `prompt_async` `parts`: `text` / `file` (data URL) interleaved | **not measured**: only 2.2.0 is installed here ([`../FOR-DEV.md`](../FOR-DEV.md)) |
 | **pi** 1.4.0 | inline — RPC `prompt` / `steer` `images[]` in label order after the text (pi does not interleave; each label sits in the text in the same order) | `openrouter/thinkingmachines/inkling-small:free`: **4/4**, ~2 s. `openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` (the weakest vision model tried): each picture attributed to the right person **4/4**, though it called the square a "rectangle" in 3 runs. OpenRouter's free Gemma 4 (`google/gemma-4-31b-it:free`, `…-26b-a4b-it:free`) never ran: Google's shared free pool answered `429` to every attempt that session (pi took the prompt with its `images` each time) |
 | **Zero** 0.10.0 | inline — ACP `session/prompt`: `text` / `image` blocks interleaved (`promptCapabilities.image`) | `nvidia/nemotron-3.5-super-vl:free` (OpenRouter): **4/4**. Its default `openrouter/free` has no vision: Zero itself prepends *"Model openrouter/free does not support image input; ignoring 2 prompt image(s)"* and the agent says it cannot see them (0/3) |
-| **Grok** 1.0.70 | text — labels + note; ACP `promptCapabilities.image` is false, so it opens each file with its own tools | `grok-4.7`: **6/6**, one read step |
+| **Grok** 1.0.104 | inline — ACP `session/prompt`: `text` / `image` blocks interleaved (`promptCapabilities.image: true` since 1.0.104; it was `false`, and the files-only path measured **6/6** on 1.0.70 with `grok-4.7`, one read step) | an `image` block with `mimeType` + `data` **parses** (a block missing `data` is refused `-32602`); the model call that would show what Grok sees was refused (`429`, the free tier's 24 h allowance was spent) — **delivery to the model not measured**, see [`../FOR-DEV.md`](../FOR-DEV.md) |
 | **Antigravity** 1.4.10 | text — labels + note; `agy` stream-json refuses any block but `text` (*"stream input content block type "image" is not supported (only "text")"*, measured), so it opens each file | `gemini-3.8-flash`: **4/4**. `gpt-oss-120b-medium` (no vision): 0/2, it says it cannot view the images and asks for a description |
 
 Measured 2026-10-30 through the real `AgentManager` and adapter on a scratch
@@ -1525,7 +1614,7 @@ terminal sessions alike (`src/usage/transcript-usage.ts`,
 | GitHub Copilot | — | not an agent the bridge drives; nothing on disk to read |
 
 **Codex's price.** `CODEX_PRICES` holds OpenAI's published rates (read
-2026-10-31) per **exact model id** and **service tier** — standard, flex,
+2026-12-05) per **exact model id** and **service tier** — standard, flex,
 fast (formerly priority), ultrafast — each with its long-context prices for a
 request over 272K input tokens. The tier is `thread_settings.service_tier` of
 the rollout's `thread_settings_applied` (absent = standard). Codex's

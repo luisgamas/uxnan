@@ -46,7 +46,7 @@ import {
 import { rm } from 'node:fs/promises';
 import type { ThreadStore } from '../conversation/thread-store.js';
 import type { Logger } from '../logger.js';
-import { withTransferContext } from '../conversation/transfer-context.js';
+import { buildRecoveryContext, withContextBefore } from '../conversation/transfer-context.js';
 import {
   attachmentNote,
   interleaveImages,
@@ -221,18 +221,6 @@ interface ResolvedTurnPrompt {
   text: string;
   input?: TurnInputPart[];
   command?: AgentCommandInvocation;
-}
-
-/**
- * [prompt] with a carried-over context before the person's words — in its
- * text, and at the head of its ordered parts when it has them, so the parts
- * still concatenate to the text.
- */
-function withCarriedContext(context: string, prompt: ResolvedTurnPrompt): ResolvedTurnPrompt {
-  const text = withTransferContext(context, prompt.text);
-  if (prompt.input === undefined) return { ...prompt, text };
-  const head = text.slice(0, text.length - prompt.text.length);
-  return { ...prompt, text, input: [{ type: 'text', text: head }, ...prompt.input] };
 }
 
 /** Outcome of {@link AgentManager.sendTurn} — mirrors `TurnSendResult`. */
@@ -1133,7 +1121,7 @@ export class AgentManager {
     // person's words, which are never shortened for it — and the store marks
     // it `sent` with this turn, then `delivered` once the agent answers.
     const carried = await this.#options.store.claimTransferContext(threadId, turnId);
-    const prompt = carried !== undefined ? withCarriedContext(carried, resolved) : resolved;
+    const prompt = carried !== undefined ? withContextBefore(carried, resolved) : resolved;
     await this.#restoreAgentSession(threadId, agentId, adapter);
 
     await adapter.sendTurn({
@@ -1148,7 +1136,31 @@ export class AgentManager {
       ...accessModeFor(adapter, options.accessMode),
       ...(prompt.command !== undefined ? { command: prompt.command } : {}),
       mcpServers: this.#mcpServersFor(options.desktopClient),
+      recoverHistory: () => this.#recoverHistory(threadId, agentId),
     });
+  }
+
+  /**
+   * The conversation's own history as the text a replacement agent session
+   * starts from: an adapter calls this (through `SendTurnOptions.recoverHistory`)
+   * once its CLI has refused the native session stored for the thread. Built
+   * by the owner of the history, from the settled turns, the way a
+   * continuation's context is — so what a CLI that lost its session answers
+   * from is what the person sees on screen. `undefined` for a conversation
+   * with nothing settled yet.
+   */
+  async #recoverHistory(threadId: string, agentId: AgentId): Promise<string | undefined> {
+    const turns = await this.#options.store.digestTurns(threadId);
+    if (turns.length === 0) return undefined;
+    const thread = await this.#options.store.getThread(threadId);
+    const agentName = this.listAgents().find((agent) => agent.agentId === agentId)?.displayName;
+    return buildRecoveryContext({
+      threadId,
+      title: thread.title,
+      ...(agentName !== undefined ? { agentName } : {}),
+      ...(thread.cwd !== undefined ? { cwd: thread.cwd } : {}),
+      turns,
+    }).text;
   }
 
   /**

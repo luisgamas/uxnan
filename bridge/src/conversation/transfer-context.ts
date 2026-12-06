@@ -16,6 +16,12 @@
  *
  * The message the person sends with it is never part of the budget and never
  * shortened: it follows the context whole ({@link withTransferContext}).
+ *
+ * The same selection also rebuilds a conversation whose own agent session is
+ * gone ({@link buildRecoveryContext}): when a CLI refuses to resume the session
+ * Uxnan stored (it was deleted, expired or belongs to another folder), the turn
+ * runs in a fresh session whose first message carries the thread's own history,
+ * so the agent never answers as if the conversation had just begun.
  */
 import {
   TRANSFER_CONTEXT_MAX_BYTES,
@@ -23,6 +29,7 @@ import {
   utf8Length,
   type TransferContextSummary,
   type TransferStrategy,
+  type TurnInputPart,
 } from '@uxnan/shared';
 import type { TurnDigest } from './thread-digest.js';
 
@@ -38,6 +45,10 @@ const OPENING_MAX_CHARS = 2_000;
 /** The marks that open and close the carried-over context in the first message. */
 export const TRANSFER_CONTEXT_OPEN = '[Context carried over from another conversation]';
 export const TRANSFER_CONTEXT_CLOSE = '[End of carried-over context]';
+
+/** The mark that opens the history a thread carries into a replacement session. */
+export const RECOVERY_CONTEXT_OPEN = '[Conversation history restored by Uxnan]';
+export const RECOVERY_CONTEXT_CLOSE = '[End of restored history]';
 
 /** What the context is built from. */
 export interface TransferSource {
@@ -65,9 +76,40 @@ export function buildTransferContext(
   return strategy === 'reference' ? reference(source) : selection(source, maxBytes);
 }
 
+/**
+ * What a conversation's own history carries into a replacement agent session:
+ * the same budgeted selection a `fork` carries, framed as the conversation
+ * itself rather than another one it continues. Built from the thread's settled
+ * turns only, so the message about to run is never part of it.
+ */
+export function buildRecoveryContext(
+  source: TransferSource,
+  maxBytes: number = TRANSFER_CONTEXT_MAX_BYTES,
+): TransferContext {
+  return selection(source, maxBytes, recoveryHeader(source), RECOVERY_CONTEXT_CLOSE);
+}
+
 /** The first message's text: the context, then the person's words, whole. */
 export function withTransferContext(context: string, message: string): string {
   return message.length > 0 ? `${context}\n\n${message}` : context;
+}
+
+/** A prompt as an adapter receives it: its text, and its ordered parts when it has them. */
+export interface PromptParts {
+  text: string;
+  input?: TurnInputPart[] | undefined;
+}
+
+/**
+ * [prompt] with [context] before the person's words — in its text, and at the
+ * head of its ordered parts when it has them, so the parts still concatenate
+ * to the text.
+ */
+export function withContextBefore<T extends PromptParts>(context: string, prompt: T): T {
+  const text = withTransferContext(context, prompt.text);
+  if (prompt.input === undefined) return { ...prompt, text };
+  const head = text.slice(0, text.length - prompt.text.length);
+  return { ...prompt, text, input: [{ type: 'text', text: head }, ...prompt.input] };
 }
 
 function header(source: TransferSource, lead: string): string {
@@ -79,6 +121,18 @@ function header(source: TransferSource, lead: string): string {
   return [
     TRANSFER_CONTEXT_OPEN,
     `This conversation continues the Uxnan conversation "${oneLine(source.title)}" (${facts.join(', ')}). ${lead}`,
+  ].join('\n');
+}
+
+function recoveryHeader(source: TransferSource): string {
+  const facts = [
+    source.agentName ? `agent: ${source.agentName}` : undefined,
+    source.cwd ? `folder: ${source.cwd}` : undefined,
+    `${source.turns.length} ${source.turns.length === 1 ? 'turn' : 'turns'}`,
+  ].filter((f): f is string => f !== undefined);
+  return [
+    RECOVERY_CONTEXT_OPEN,
+    `This is the Uxnan conversation "${oneLine(source.title)}" (${facts.join(', ')}). The agent's own session for it could not be resumed, so a new one was started. What follows is a selection of what was said so far, made by Uxnan — the newest exchanges in full, older ones shortened, the oldest left out — not the whole conversation. Carry on from it.`,
   ].join('\n');
 }
 
@@ -102,12 +156,17 @@ function reference(source: TransferSource): TransferContext {
   return { text, summary: summaryOf(text, last && last !== first ? 2 : first ? 1 : 0, source) };
 }
 
-function selection(source: TransferSource, maxBytes: number): TransferContext {
-  const turns = source.turns;
-  const head = header(
+function selection(
+  source: TransferSource,
+  maxBytes: number,
+  framing: string = header(
     source,
     'What follows is a selection of it made by Uxnan — the newest exchanges in full, older ones shortened, the oldest left out — not the whole conversation.',
-  );
+  ),
+  close: string = TRANSFER_CONTEXT_CLOSE,
+): TransferContext {
+  const turns = source.turns;
+  const head = framing;
   const opening = turns[0];
   const openingBlock =
     opening && opening.u.trim().length > 0
@@ -118,8 +177,8 @@ function selection(source: TransferSource, maxBytes: number): TransferContext {
   // Reserve what always goes: the frame, the opening, the files, the footer.
   const footerFor = (omitted: number) =>
     omitted > 0
-      ? `\n${omitted} earlier ${omitted === 1 ? 'turn was' : 'turns were'} left out; the whole conversation stays in Uxnan as "${oneLine(source.title)}".\n${TRANSFER_CONTEXT_CLOSE}`
-      : `\n${TRANSFER_CONTEXT_CLOSE}`;
+      ? `\n${omitted} earlier ${omitted === 1 ? 'turn was' : 'turns were'} left out; the whole conversation stays in Uxnan as "${oneLine(source.title)}".\n${close}`
+      : `\n${close}`;
   const reserved =
     utf8Length(head) +
     utf8Length(openingBlock) +

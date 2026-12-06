@@ -262,8 +262,8 @@ person to put in a profile's args. The table lives in
 
 | Level | Meaning | CLIs |
 |---|---|---|
-| `reviewed` | every tool auto-approved under a reviewer | `claude --permission-mode auto`, `codex --approve-for-me`, `qwen --approval-mode auto`, `ante --permission-mode auto`, `kimi --yolo` (that CLI's *ask when needed* tier; its skip-all is `--auto`), `devin --permission-mode smart`, `goose` via `GOOSE_MODE=smart_approve` in its environment (it has no flag) |
-| `editsOnly` | file edits auto-approved; shell commands and MCP tools still prompt | `agy --mode accept-edits`, `grok --permission-mode acceptEdits`, `command-code --accept-edits` (and its `cmd`/`cmdc`/`commandcode` bins), `vibe --agent accept-edits`, `omp --approval-mode write`, `autohand --yes` |
+| `reviewed` | every tool auto-approved under a reviewer | `claude --permission-mode auto`, `codex --approve-for-me`, `qwen --approval-mode auto`, `ante --permission-mode auto`, `kimi --yolo` (that CLI's *ask when needed* tier; its skip-all is `--auto`), `devin --permission-mode smart`, `agy --mode auto` (its sandbox plus a model review of what would leave it), `grok --permission-mode auto` (its Auto-review classifier), `goose` via `GOOSE_MODE=smart_approve` in its environment (it has no flag) |
+| `editsOnly` | file edits auto-approved; shell commands and MCP tools still prompt | `command-code --accept-edits` (and its `cmd`/`cmdc`/`commandcode` bins), `vibe --agent accept-edits`, `omp --approval-mode write`, `autohand --yes` |
 | — | absent: only a skip-all flag or an allow-list, or the tier exists only on the CLI's one-shot `exec` subcommand and not on the TUI Uxnan launches (`zero`, `droid`), or no approval prompt exists at all | everything else |
 
 What is added flows through the same path as the profile's own configuration:

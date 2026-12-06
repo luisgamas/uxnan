@@ -1213,6 +1213,11 @@ export class ThreadStore {
     }
     const out: DigestEntry[] = [];
     for (const turn of record.turns) {
+      // Settled turns only: a turn still running (or queued) has a digest too —
+      // its flush writes one — but half an exchange is not what a search or a
+      // continuation means to read, and the message about to run is never part
+      // of the history a replacement agent session starts from.
+      if (!TERMINAL_TURN_STATUSES.has(turn.status)) continue;
       const entry = digest.turns[turn.id];
       if (entry) out.push({ ...entry, turnId: turn.id });
     }

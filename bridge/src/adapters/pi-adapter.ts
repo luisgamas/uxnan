@@ -27,13 +27,22 @@
  * all and every turn started a new session). The id is asked for instead: the
  * adapter sends `get_state` right after spawning and reads `sessionId` (and the
  * model's `contextWindow`) from its response. Later spawns for the same thread
- * (a recycle after a cwd / model / effort / posture change, or after the idle
+ * (a recycle after a cwd / posture / MCP-server change, or after the idle
  * teardown) pass `--session-id <id>`, which resumes the session — "creating it
- * if missing" (`pi --help`), so a stale id degrades to a fresh session, never a
- * failed turn.
+ * if missing" (`pi --help`): a stale id is not refused, it opens a new, EMPTY
+ * session (a warning on stderr, `messageCount: 0` in `get_state`). The first
+ * turn on a resumed process reads that count before its prompt goes out and,
+ * on 0, starts the conversation over from what the thread said so far
+ * (`SendTurnOptions.recoverHistory`).
+ *
+ * A different model or reasoning effort never costs a process: `set_model` and
+ * `set_thinking_level` switch the resident one in place, each confirmed by
+ * pi's own answer before the prompt (a refusal fails the turn rather than
+ * running on the wrong model). Only going back to pi's own default needs a
+ * new process — nothing names it.
  *
  * The process is torn down after {@link DEFAULT_PI_IDLE_TIMEOUT_MS} without a
- * turn, when a spawn parameter changes, on cancel, and when the thread is
+ * turn, when a spawn parameter (cwd, posture, MCP servers) changes, on cancel, and when the thread is
  * archived or deleted. Cancelling kills the process rather than sending `abort`
  * — the next turn resumes the session on a new one, and a kill is the only
  * cancel that cannot leave a half-aborted turn streaming into the next.
@@ -382,6 +391,22 @@ interface ActiveSession {
    * idle); only its answer says whether the message landed.
    */
   steerAcks: ((accepted: boolean) => void)[];
+  /**
+   * `set_model` / `set_thinking_level` commands waiting for pi's answer, oldest
+   * first (answered in order, like a steer). Each is called with pi's reason
+   * for refusing, or `undefined` once it took effect.
+   */
+  configAcks: ((refusal: string | undefined) => void)[];
+  /**
+   * The first `get_state` answer of this process, while a resumed session's turn
+   * still has to read it: how many messages the session holds. pi opens a
+   * session id it does not find as a NEW, empty one ("creating a new session
+   * with that id", on stderr) instead of refusing it, so `messageCount: 0` for
+   * a conversation that had turns is what a lost session looks like.
+   */
+  resumeCheck?: Promise<number | undefined>;
+  /** Settles {@link resumeCheck} (the `state` event, or the process ending). */
+  settleResumeCheck?: (messageCount: number | undefined) => void;
 }
 
 /** A normalized pi event extracted from one RPC/`--mode json` line. */
@@ -406,13 +431,17 @@ export interface PiEvent {
     | 'command_failed'
     /** An RPC `steer` pi accepted. */
     | 'steer_accepted'
+    /** A `set_model` / `set_thinking_level` pi applied. */
+    | 'config_applied'
     /** An extension asked the user something (`extension_ui_request`, a dialog). */
     | 'dialog'
     | 'other';
   /** `session` / `state`: the session id (for `--session-id` continuity). */
   sessionId?: string;
-  /** Only set for `state`: the model's context window in tokens, if reported. */
+  /** Only set for `state` and `config_applied`: the model's context window in tokens, if reported. */
   contextWindow?: number;
+  /** Only set for `state`: how many messages the session holds. */
+  messageCount?: number;
   /** Only set for `command_failed`: which RPC command was rejected. */
   commandName?: string;
   /** Only set for `dialog`: the request id its answer must carry. */
@@ -455,6 +484,35 @@ export function parsePiUsageTokens(usage: unknown): number | undefined {
     typeof usage[key] === 'number' ? (usage[key] as number) : 0;
   const total = num('totalTokens') > 0 ? num('totalTokens') : num('input') + num('output');
   return total > 0 ? total : undefined;
+}
+
+/** How long the first turn of a resumed pi process waits for its `get_state` answer. */
+const RESUME_CHECK_TIMEOUT_MS = 5_000;
+
+/** [promise], or `undefined` once [ms] pass. */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * pi's `set_model` takes the provider and the model id apart; the ids the
+ * bridge routes on are `provider/id` (as `get_available_models` lists them —
+ * the id itself may hold slashes, so only the first one splits).
+ */
+export function splitPiModel(model: string): { provider: string; modelId: string } | undefined {
+  const slash = model.indexOf('/');
+  if (slash <= 0 || slash === model.length - 1) return undefined;
+  return { provider: model.slice(0, slash), modelId: model.slice(slash + 1) };
 }
 
 /** Parse one `pi --mode rpc` (or `-p --mode json`) line, or null if it isn't JSON. */
@@ -559,6 +617,18 @@ export function parsePiLine(line: string): PiEvent | null {
     case 'response': {
       if (parsed['success'] !== false) {
         if (parsed['command'] === 'steer') return { kind: 'steer_accepted' };
+        if (parsed['command'] === 'set_model' || parsed['command'] === 'set_thinking_level') {
+          // `set_model` answers with the full model it switched to.
+          const applied = isRecord(parsed['data']) ? parsed['data'] : undefined;
+          const window = applied?.['contextWindow'];
+          return {
+            kind: 'config_applied',
+            commandName: parsed['command'],
+            ...(typeof window === 'number' && window > 0
+              ? { contextWindow: Math.round(window) }
+              : {}),
+          };
+        }
         if (parsed['command'] === 'prompt' && isRecord(parsed['data'])) {
           if (parsed['data']['disposition'] === 'handled') return { kind: 'handled' };
         }
@@ -567,9 +637,11 @@ export function parsePiLine(line: string): PiEvent | null {
         const sessionId = typeof data?.['sessionId'] === 'string' ? data['sessionId'] : undefined;
         const model = data && isRecord(data['model']) ? data['model'] : undefined;
         const window = model?.['contextWindow'];
+        const count = data?.['messageCount'];
         return {
           kind: 'state',
           ...(sessionId !== undefined ? { sessionId } : {}),
+          ...(typeof count === 'number' ? { messageCount: count } : {}),
           ...(typeof window === 'number' && window > 0
             ? { contextWindow: Math.round(window) }
             : {}),
@@ -818,10 +890,12 @@ export class PiAdapter extends BaseAgentAdapter {
 
   /**
    * The thread's resident process, spawning one when there is none or when the
-   * live one was started with a different cwd / model / effort / posture /
-   * MCP server list — those are process arguments, so honouring a change
-   * means a new process. The new one resumes the same session via
-   * `--session-id`.
+   * live one was started with a different cwd / posture / MCP server list —
+   * those are process arguments, so honouring a change means a new process.
+   * The new one resumes the same session via `--session-id`. A different model
+   * or reasoning effort is not one of them: pi switches both in place
+   * (`set_model`, `set_thinking_level`), see {@link PiAdapter.#applyRunOptions}.
+   * [model] and [effort] only start a process that is not there yet.
    */
   #getOrCreateSession(
     threadId: string,
@@ -837,8 +911,10 @@ export class PiAdapter extends BaseAgentAdapter {
       existing &&
       !existing.exited &&
       existing.cwd === cwd &&
-      existing.model === model &&
-      existing.effort === effort &&
+      // Choosing a model or effort is done in place; going back to pi's own
+      // default is not (nothing names it), so that starts a new process.
+      (model !== undefined || existing.model === undefined) &&
+      (effort !== undefined || existing.effort === undefined) &&
       existing.permissionMode === permissionMode &&
       existing.mcpKey === mcpLaunch.key
     ) {
@@ -889,7 +965,13 @@ export class PiAdapter extends BaseAgentAdapter {
       exited: false,
       send,
       steerAcks: [],
+      configAcks: [],
     };
+    if (sessionId !== undefined) {
+      session.resumeCheck = new Promise((resolve) => {
+        session.settleResumeCheck = resolve;
+      });
+    }
 
     onLines(child.stdout, (line) => {
       const event = parsePiLine(line);
@@ -922,6 +1004,21 @@ export class PiAdapter extends BaseAgentAdapter {
           this.setNativeSession(threadId, event.sessionId);
         }
         if (event.contextWindow !== undefined) session.contextWindow = event.contextWindow;
+        session.settleResumeCheck?.(event.messageCount);
+        session.settleResumeCheck = undefined;
+        return;
+      }
+      // A model or effort change settles in the order it was asked.
+      if (event.kind === 'config_applied') {
+        if (event.contextWindow !== undefined) session.contextWindow = event.contextWindow;
+        session.configAcks.shift()?.(undefined);
+        return;
+      }
+      if (
+        event.kind === 'command_failed' &&
+        (event.commandName === 'set_model' || event.commandName === 'set_thinking_level')
+      ) {
+        session.configAcks.shift()?.(event.errorText ?? `pi refused ${event.commandName}`);
         return;
       }
       const active = session.activeTurn;
@@ -1029,6 +1126,9 @@ export class PiAdapter extends BaseAgentAdapter {
     // A process that is gone answers no steer: none of them landed.
     const dropSteerAcks = (): void => {
       for (const ack of session.steerAcks.splice(0)) ack(false);
+      for (const ack of session.configAcks.splice(0)) ack('pi exited before answering');
+      session.settleResumeCheck?.(undefined);
+      session.settleResumeCheck = undefined;
     };
     child.on('error', (err: Error) => {
       session.exited = true;
@@ -1066,7 +1166,7 @@ export class PiAdapter extends BaseAgentAdapter {
   }
 
   sendTurn(options: SendTurnOptions): Promise<void> {
-    const { threadId, turnId, text } = options;
+    const { threadId, turnId } = options;
     const cwd = options.cwd ?? this.#defaultCwd;
     const model = options.service ?? this.#defaultModel;
     const effort = reasoningValue(options);
@@ -1151,19 +1251,100 @@ export class PiAdapter extends BaseAgentAdapter {
 
     session.activeTurn = activeTurn;
     this.emit({ type: 'turn_started', threadId, turnId });
+    // Not awaited: the turn is under way, and what is left (a model switch pi
+    // has to confirm, a resumed session's first answer) never holds up the
+    // caller. Its own failure is the turn's.
+    void this.#deliver(session, activeTurn, options, model, effort).catch((err: unknown) => {
+      if (activeTurn.completed) return;
+      activeTurn.errored = true;
+      activeTurn.errorMsg = `pi turn failed to start: ${errorMessage(err)}`;
+      activeTurn.finish();
+    });
+    return Promise.resolve();
+  }
 
-    if (!session.send({ type: 'prompt', message: text, ...piImagesField(options) })) {
+  /**
+   * What happens between a turn starting and its prompt going out: the model
+   * and effort it asked for are put in place, a resumed session pi turns out
+   * not to have gets the conversation's own history, and then the prompt.
+   * A turn cancelled meanwhile sends nothing.
+   */
+  async #deliver(
+    session: ActiveSession,
+    activeTurn: ActiveTurn,
+    options: SendTurnOptions,
+    model: string | undefined,
+    effort: string | undefined,
+  ): Promise<void> {
+    const { threadId, turnId } = options;
+    const refusal = await this.#applyRunOptions(session, model, effort);
+    if (activeTurn.completed) return;
+    if (refusal !== undefined) {
+      activeTurn.errored = true;
+      activeTurn.errorMsg = refusal;
+      activeTurn.finish();
+      return;
+    }
+
+    let request = options;
+    const check = session.resumeCheck;
+    session.resumeCheck = undefined;
+    if (check !== undefined) {
+      // pi opens an id it does not find as a new, empty session instead of
+      // refusing it (see `ActiveSession.resumeCheck`): the conversation starts
+      // over there from what it said so far.
+      const held = await withTimeout(check, RESUME_CHECK_TIMEOUT_MS);
+      if (activeTurn.completed) return;
+      if (held === 0) request = await this.withRecoveredHistory(options);
+      if (activeTurn.completed) return;
+    }
+
+    if (!session.send({ type: 'prompt', message: request.text, ...piImagesField(request) })) {
       this.#teardownSession(threadId);
+      activeTurn.completed = true;
       this.emit({
         type: 'turn_error',
         threadId,
         turnId,
         data: { text: 'failed to send the prompt to pi (stdin unavailable)' },
       });
-      return Promise.resolve();
     }
+  }
 
-    return Promise.resolve();
+  /**
+   * Put the turn's model and reasoning effort in place on the resident process
+   * (`set_model`, then `set_thinking_level`: a model change re-clamps the
+   * level), each confirmed by pi's own answer. Resolves pi's reason for
+   * refusing one — running on another model than the one chosen would break the
+   * choice's promise — or `undefined` when nothing needed changing or both took.
+   */
+  async #applyRunOptions(
+    session: ActiveSession,
+    model: string | undefined,
+    effort: string | undefined,
+  ): Promise<string | undefined> {
+    const ask = (command: Record<string, unknown>): Promise<string | undefined> =>
+      new Promise((resolve) => {
+        session.configAcks.push(resolve);
+        if (!session.send(command)) {
+          session.configAcks.pop();
+          resolve('pi stdin unavailable');
+        }
+      });
+    if (model !== undefined && model !== session.model) {
+      const split = splitPiModel(model);
+      if (split === undefined) return `pi cannot switch to "${model}": expected provider/model`;
+      const refusal = await ask({ type: 'set_model', ...split });
+      if (refusal !== undefined) return `pi could not switch to ${model}: ${refusal}`;
+      session.model = model;
+    }
+    if (effort !== undefined && effort !== session.effort) {
+      const refusal = await ask({ type: 'set_thinking_level', level: effort });
+      if (refusal !== undefined)
+        return `pi could not set the reasoning effort to ${effort}: ${refusal}`;
+      session.effort = effort;
+    }
+    return undefined;
   }
 
   /**

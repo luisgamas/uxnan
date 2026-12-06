@@ -20,14 +20,14 @@ describe("unattended launches", () => {
   });
 
   it("knows the edits-only tier of the CLIs that stop there", () => {
-    expect(unattendedMode("agy")).toEqual({ level: "editsOnly", args: ["--mode", "accept-edits"] });
-    expect(unattendedMode("grok")).toEqual({ level: "editsOnly", args: ["--permission-mode", "acceptEdits"] });
+    expect(unattendedMode("agy")).toEqual({ level: "reviewed", args: ["--mode", "auto"] });
+    expect(unattendedMode("grok")).toEqual({ level: "reviewed", args: ["--permission-mode", "auto"] });
     expect(unattendedMode("command-code")).toEqual({ level: "editsOnly", args: ["--accept-edits"] });
     expect(unattendedMode("cmd")).toEqual({ level: "editsOnly", args: ["--accept-edits"] });
     expect(unattendedMode("vibe")).toEqual({ level: "editsOnly", args: ["--agent", "accept-edits"] });
     expect(unattendedMode("omp")).toEqual({ level: "editsOnly", args: ["--approval-mode", "write"] });
     expect(unattendedMode("autohand")).toEqual({ level: "editsOnly", args: ["--yes"] });
-    expect(unattendedLevel("grok")).toBe("editsOnly");
+    expect(unattendedLevel("grok")).toBe("reviewed");
     expect(unattendedLevel("claude")).toBe("reviewed");
   });
 
@@ -125,7 +125,11 @@ describe("unattended launches", () => {
       outcome: "applied",
     });
     expect(planUnattended({ command: "grok", args: ["--model", "grok-4"] })).toEqual({
-      extraArgs: ["--permission-mode", "acceptEdits"],
+      extraArgs: ["--permission-mode", "auto"],
+      outcome: "applied",
+    });
+    expect(planUnattended({ command: "omp", args: [] })).toEqual({
+      extraArgs: ["--approval-mode", "write"],
       outcome: "partial",
     });
     expect(planUnattended({ command: "claude", args: ["--permission-mode", "plan"] })).toEqual({

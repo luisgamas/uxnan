@@ -45,7 +45,10 @@
  *
  * So ending the process is the handover. It costs ~250ms to respawn plus
  * ~200–750ms to `thread/resume` (measured, the upper end on a 7k-line rollout),
- * paid once per turn against a model call that takes seconds to minutes.
+ * paid once per turn against a model call that takes seconds to minutes. The
+ * resume asks for `excludeTurns: true`: nothing here reads the thread's turns,
+ * and without it the answer carries every one of them (236 921 → 12 540 bytes
+ * on a 20-turn thread, codex-cli 0.172.0).
  *
  * Threads still live inside the app-server for the duration of a turn, so
  * streaming, approvals and steering are unchanged. The bridge persists each
@@ -646,7 +649,8 @@ export class CodexAdapter extends BaseAgentAdapter {
     this.#closeAppServer();
   }
 
-  async sendTurn(options: SendTurnOptions): Promise<void> {
+  async sendTurn(request: SendTurnOptions): Promise<void> {
+    let options = request;
     const { threadId, turnId } = options;
     const cwd = options.cwd ?? this.#defaultCwd;
     const model = options.service ?? this.#defaultModel;
@@ -679,6 +683,9 @@ export class CodexAdapter extends BaseAgentAdapter {
       try {
         await rpc.request('thread/resume', {
           threadId: codexThreadId,
+          // Nothing here reads the history: the response would carry every turn
+          // of the thread, parsed and sent through the pipe on each turn.
+          excludeTurns: true,
           cwd,
           approvalPolicy,
           approvalsReviewer,
@@ -711,6 +718,8 @@ export class CodexAdapter extends BaseAgentAdapter {
         this.refuseNativeSession(threadId);
         this.#loadedThreads.delete(codexThreadId);
         codexThreadId = undefined;
+        // …and the fresh thread starts from what the conversation said so far.
+        options = await this.withRecoveredHistory(options);
       }
     }
     if (!codexThreadId) {
@@ -727,7 +736,6 @@ export class CodexAdapter extends BaseAgentAdapter {
             // like any other human-started one (the app-server otherwise leaves
             // `thread_source` unset, which no first-party client does).
             threadSource: 'user',
-            ...(typeof effort === 'string' ? { effort } : {}),
             ...codexMcpConfig(options.mcpServers, cwd),
             ...codexDeveloperInstructions(options.mcpServers),
           },

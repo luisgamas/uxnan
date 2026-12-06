@@ -38,7 +38,7 @@ describe("AgentProfileEditor — automatic mode when launched by an agent", () =
   });
 
   it("says edits are auto-approved and shell/MCP still prompt for an edits-only CLI", async () => {
-    const { screen } = await expanded(profile("grok"));
+    const { screen } = await expanded(profile("vibe"));
     expect(screen.getByRole("switch", { name: LABEL }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText(/file edits; shell commands and MCP tools still prompt/)).toBeTruthy();
   });

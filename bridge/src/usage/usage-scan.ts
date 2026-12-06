@@ -121,7 +121,7 @@ interface FileEntry {
 interface CacheFile {
   /** Bumped whenever what a record is worth changes (a price table, a parser),
    *  so every file is read again instead of keeping sums made the old way. */
-  version: 2;
+  version: 3;
   nextId: number;
   files: Record<string, FileEntry>;
   /** Claude response key → id of the file that owns it. */
@@ -129,7 +129,7 @@ interface CacheFile {
 }
 
 function emptyCache(): CacheFile {
-  return { version: 2, nextId: 1, files: {}, claudeOwner: {} };
+  return { version: 3, nextId: 1, files: {}, claudeOwner: {} };
 }
 
 /** A fresh spend record. */
@@ -294,7 +294,7 @@ export class UsageScanner {
   async #load(): Promise<CacheFile> {
     if (this.#cache) return this.#cache;
     const raw = await this.#o.state.readJson<CacheFile>(USAGE_SCAN_FILE).catch(() => null);
-    this.#cache = raw?.version === 2 && raw.files ? raw : emptyCache();
+    this.#cache = raw?.version === 3 && raw.files ? raw : emptyCache();
     return this.#cache;
   }
 

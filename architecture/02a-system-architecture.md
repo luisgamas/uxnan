@@ -606,7 +606,7 @@ interface AgentCapabilities {
 //   ✅ pi-agent  (`pi --mode rpc`, UN proceso residente por thread; `--session-id` con el id leido de `get_state`; `steer` en turno; **autonomous=true**: YOLO headless, no pre-tool protocol — see FOR-DEV)
 //   ✅ antigravity-cli (`agy --input-format stream-json --output-format stream-json --add-dir <cwd>`, UN proceso residente por thread; `--conversation <id>` con el id que `agy` anuncia en `init` (no client-owned: 1.2.x rechaza un id desconocido); usage en `stream/turn/completed`; **autonomous=true**: `--dangerously-skip-permissions`; models via `agy models`, los niveles de una familia como un solo modelo con perilla de esfuerzo)
 //   ✅ zero      (`zero acp` ACP JSON-RPC over stdio; session/prompt turns; **session/request_permission real approvals**; plan; models via `zero models list`)
-//   ✅ grok      (`grok agent stdio` ACP JSON-RPC over stdio; session/prompt turns; **session/request_permission real approvals**; plan; models via own discovery)
+//   ✅ grok      (`grok agent stdio` ACP JSON-RPC over stdio; session/prompt turns; **session/request_permission real approvals**; los cuatro modos de acceso puestos en la propia sesion — `_meta.autoMode`/`yoloMode` y `session/set_mode plan|default`; imagenes inline; models via own discovery)
 ```
 
 ---
@@ -4042,6 +4042,24 @@ del agente — que ya contiene el contexto — con la ruta existente
 (`agentResume.ts`); Zero no tiene retoma interactiva y no lo ofrece. Medido con
 el adaptador real de los 7 agentes: todos aceptan un primer turno de 60 KB y lo
 recuerdan en el segundo (`bridge/docs/agents.md` → *Continuing a conversation*).
+
+**Sesion nativa perdida: el mismo contexto, para la misma conversacion
+(2026-12).** Un CLI puede rechazar despues la sesion que el bridge guardo (se
+borro desde otro cliente, caduco, es de otra carpeta; Antigravity 1.5.20+ sale
+con `conversation "<id>" not found`; pi no la rechaza: abre una vacia, y su
+`get_state` dice `messageCount: 0`). Antes cada adaptador abria una sesion nueva
+por su cuenta y el agente seguia como si la conversacion acabara de empezar,
+mientras la pantalla mostraba todo. Ahora el adaptador, al soltar la sesion,
+pide `SendTurnOptions.recoverHistory` (`shared/src/agents/agent-adapter.ts`,
+contrato en proceso, no un mensaje del protocolo) y el bridge construye, con
+`buildRecoveryContext` (`bridge/src/conversation/transfer-context.ts`), la
+misma `selection` de arriba a partir de los turnos **asentados** de la propia
+conversacion (`ThreadStore.digestTurns` ya no devuelve un turno en curso ni en
+cola), enmarcada como esa conversacion y no como otra; el adaptador la pone
+antes del mensaje de la persona en el primer prompt de la sesion nueva. Sin
+modelo ni resumen inventado; sin turnos asentados no hay nada que llevar, y un
+turno de comando (`/compact`, `/nombre args`) no se toca. Cubre los siete
+agentes (`bridge/docs/agents.md` → *When an agent loses its session*).
 
 **Busqueda (`thread/search { query, projectId?, includeArchived?, limit?,
 cursor? }`).** Titulos y lo que se dijo (mensajes de la persona y texto de las

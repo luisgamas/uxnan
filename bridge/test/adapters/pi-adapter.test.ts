@@ -15,7 +15,12 @@ import {
   type SpawnedProcess,
 } from '../../src/index.js';
 import type { AgentStreamEvent } from '@uxnan/shared';
-import { PI_MCP_EXTENSION, parsePiCommands, piMcpLaunch } from '../../src/adapters/pi-adapter.js';
+import {
+  PI_MCP_EXTENSION,
+  parsePiCommands,
+  piMcpLaunch,
+  splitPiModel,
+} from '../../src/adapters/pi-adapter.js';
 
 // --- a fake `pi` process whose stdout we feed with agent-session JSON lines ---
 interface FakeSpawn {
@@ -141,6 +146,9 @@ const STATE =
 /** The same answer when the model reports its window (`data.model.contextWindow`). */
 const STATE_WITH_WINDOW =
   '{"type":"response","command":"get_state","success":true,"data":{"sessionId":"sess-1","model":{"id":"big-pickle","contextWindow":200000,"maxTokens":32000}}}';
+/** The same answer for a resumed session that holds its two earlier messages. */
+const STATE_RESUMED =
+  '{"type":"response","command":"get_state","success":true,"data":{"sessionId":"sess-1","messageCount":2}}';
 const AGENT_END = '{"type":"agent_end","messages":[],"willRetry":false}';
 /** pi's own idle signal — what ends a turn (an `agent_end` alone does not). */
 const AGENT_SETTLED = '{"type":"agent_settled"}';
@@ -905,7 +913,7 @@ test('parsePiLine maps a failed RPC response, get_state, and ignores other succe
   assert.deepEqual(parsePiLine('{"type":"response","command":"prompt","success":true}'), {
     kind: 'other',
   });
-  assert.deepEqual(parsePiLine(STATE), { kind: 'state', sessionId: 'sess-1' });
+  assert.deepEqual(parsePiLine(STATE), { kind: 'state', sessionId: 'sess-1', messageCount: 0 });
   assert.deepEqual(parsePiLine(STATE_WITH_WINDOW), {
     kind: 'state',
     sessionId: 'sess-1',
@@ -1015,7 +1023,7 @@ test('PiAdapter reuses the persistent session process across turns on the same t
   assert.equal(adapter.hasActiveSession('t1'), false);
 });
 
-test('PiAdapter recycles persistent session when cwd or model changes', async () => {
+test('PiAdapter recycles persistent session when cwd changes', async () => {
   const { spawnFn, last } = fakeSpawner();
   const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn });
 
@@ -1036,8 +1044,153 @@ test('PiAdapter recycles persistent session when cwd or model changes', async ()
   assert.equal(args.includes('--session-id'), true);
   assert.equal(args[args.indexOf('--session-id') + 1], 'sess-1');
 
-  proc2.feedOpen([assistantEnd('b'), AGENT_END, AGENT_SETTLED]);
+  proc2.feedOpen([STATE_RESUMED, assistantEnd('b'), AGENT_END, AGENT_SETTLED]);
   await second.done;
+  await adapter.stop();
+});
+
+test('PiAdapter switches model and effort in place, one confirmed command at a time', async () => {
+  const { spawnFn, last, count } = fakeSpawner();
+  const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn });
+
+  const first = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u1',
+    text: 'one',
+    service: 'openrouter/a/model-a',
+    options: { reasoning: 'low' },
+  });
+  const proc = last();
+  // The first process starts with them as arguments: nothing to switch yet.
+  assert.equal(proc.args[proc.args.indexOf('--model') + 1], 'openrouter/a/model-a');
+  assert.equal(proc.args[proc.args.indexOf('--thinking') + 1], 'low');
+  proc.feedOpen([STATE, assistantEnd('a'), AGENT_END, AGENT_SETTLED]);
+  await first.done;
+
+  const second = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u2',
+    text: 'two',
+    service: 'openrouter/b/model-b',
+    options: { reasoning: 'high' },
+  });
+  await flush();
+  // The same process, asked in order — and the prompt waits for the answers.
+  assert.equal(count(), 1);
+  assert.deepEqual(proc.sent.slice(2), [
+    { type: 'set_model', provider: 'openrouter', modelId: 'b/model-b' },
+  ]);
+  proc.feedOpen([
+    '{"type":"response","command":"set_model","success":true,"data":{"contextWindow":64000}}',
+  ]);
+  await flush();
+  assert.deepEqual(proc.sent.slice(3), [{ type: 'set_thinking_level', level: 'high' }]);
+  proc.feedOpen(['{"type":"response","command":"set_thinking_level","success":true}']);
+  await flush();
+  assert.deepEqual(proc.sent.slice(4), [{ type: 'prompt', message: 'two' }]);
+  proc.feedOpen([assistantEnd('b', { tokens: 10 }), AGENT_END, AGENT_SETTLED]);
+  const events = await second.done;
+  // The window of the model it switched to is the one the turn reports.
+  const completed = events.find((e) => e.type === 'turn_completed');
+  assert.equal(
+    (completed?.data as { usage?: { contextWindow?: number } }).usage?.contextWindow,
+    64000,
+  );
+
+  // The same model and effort again: nothing to say.
+  const third = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u3',
+    text: 'three',
+    service: 'openrouter/b/model-b',
+    options: { reasoning: 'high' },
+  });
+  await flush();
+  assert.deepEqual(proc.sent.slice(5), [{ type: 'prompt', message: 'three' }]);
+  proc.feedOpen([assistantEnd('c'), AGENT_END, AGENT_SETTLED]);
+  await third.done;
+  await adapter.stop();
+});
+
+test('PiAdapter fails the turn, sending no prompt, when pi refuses the model chosen', async () => {
+  const { spawnFn, last } = fakeSpawner();
+  const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn });
+  const first = collect(adapter);
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'one', service: 'p/a' });
+  const proc = last();
+  proc.feedOpen([STATE, assistantEnd('a'), AGENT_END, AGENT_SETTLED]);
+  await first.done;
+
+  const second = collect(adapter);
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u2', text: 'two', service: 'p/b' });
+  await flush();
+  proc.feedOpen([
+    '{"type":"response","command":"set_model","success":false,"error":"Model not found: p/b"}',
+  ]);
+  const events = await second.done;
+  const error = events.find((e) => e.type === 'turn_error');
+  assert.match((error?.data as { text: string }).text, /could not switch to p\/b: Model not found/);
+  assert.equal(
+    proc.sent.some((c) => c.type === 'prompt' && (c as { message?: string }).message === 'two'),
+    false,
+  );
+  await adapter.stop();
+});
+
+test('splitPiModel splits provider from model id at the first slash only', () => {
+  assert.deepEqual(splitPiModel('openrouter/moonshotai/kimi-k2.6'), {
+    provider: 'openrouter',
+    modelId: 'moonshotai/kimi-k2.6',
+  });
+  assert.equal(splitPiModel('nomodel'), undefined);
+  assert.equal(splitPiModel('/x'), undefined);
+  assert.equal(splitPiModel('p/'), undefined);
+});
+
+test('PiAdapter starts over from the thread history when pi opened its stored session empty', async () => {
+  const { spawnFn, last } = fakeSpawner();
+  const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn });
+  adapter.adoptNativeSession('t1', 'sess-gone');
+  const done = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u1',
+    text: 'still there?',
+    recoverHistory: () => Promise.resolve('[history]'),
+  });
+  const proc = last();
+  assert.equal(proc.args[proc.args.indexOf('--session-id') + 1], 'sess-gone');
+  await flush();
+  // The prompt waits for what pi says about the session it opened.
+  assert.deepEqual(proc.sent, [{ type: 'get_state' }]);
+  proc.feedOpen([STATE]);
+  await flush();
+  assert.deepEqual(proc.sent[1], { type: 'prompt', message: '[history]\n\nstill there?' });
+  proc.feedOpen([assistantEnd('yes'), AGENT_END, AGENT_SETTLED]);
+  await done.done;
+  await adapter.stop();
+});
+
+test('PiAdapter sends the message as it is when the resumed session holds its history', async () => {
+  const { spawnFn, last } = fakeSpawner();
+  const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn });
+  adapter.adoptNativeSession('t1', 'sess-1');
+  const done = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u1',
+    text: 'still there?',
+    recoverHistory: () => Promise.resolve('[history]'),
+  });
+  const proc = last();
+  proc.feedOpen([STATE_RESUMED]);
+  await flush();
+  assert.deepEqual(proc.sent[1], { type: 'prompt', message: 'still there?' });
+  proc.feedOpen([assistantEnd('yes'), AGENT_END, AGENT_SETTLED]);
+  await done.done;
   await adapter.stop();
 });
 

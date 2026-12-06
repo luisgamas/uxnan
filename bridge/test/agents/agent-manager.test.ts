@@ -1411,6 +1411,49 @@ baseTest('a turn runs with the sending desktop’s tools, else the longest-attac
   await rmrf(baseDir);
 });
 
+baseTest(
+  'a turn hands its adapter the conversation’s own history to start a lost session from',
+  async () => {
+    const baseDir = join(tmpdir(), `uxnan-am-recover-${randomUUID()}`);
+    const store = new ThreadStore(new DaemonState(baseDir));
+    const manager = new AgentManager({
+      store,
+      notify: () => undefined,
+      now: () => 1000,
+      logger: createLogger('test', 'error'),
+      defaultAgent: 'echo',
+    });
+    const recovered: Array<string | undefined> = [];
+    class RecordingAdapter extends ControlledAdapter {
+      override async sendTurn(options: SendTurnOptions): Promise<void> {
+        recovered.push(await options.recoverHistory?.());
+        this.emit({
+          type: 'delta',
+          threadId: options.threadId,
+          turnId: options.turnId,
+          data: { text: `answer to ${options.text}` },
+        });
+        this.complete(options.threadId, options.turnId, `answer to ${options.text}`);
+      }
+    }
+    manager.register(new RecordingAdapter());
+    const thread = await store.startThread({ projectId: 'p', title: 'Retries' }, 1);
+    const first = await manager.sendTurn(thread.id, 'remember the codename saffron');
+    await waitFor(async () => (await store.getTurn(first.turnId)).status === 'completed');
+    await manager.sendTurn(thread.id, 'what was the codename?');
+    await waitFor(() => recovered.length === 2);
+    // A first turn has nothing settled to carry.
+    assert.equal(recovered[0], undefined);
+    const history = recovered[1]!;
+    assert.ok(history.startsWith('[Conversation history restored by Uxnan]'));
+    assert.match(history, /remember the codename saffron/);
+    assert.match(history, /answer to remember the codename saffron/);
+    // The message about to run is not part of it.
+    assert.doesNotMatch(history, /what was the codename\?/);
+    await rmrf(baseDir);
+  },
+);
+
 baseTest('stopAll stops every adapter, including one that never ran a turn', async () => {
   // Listing models or commands, or naming a thread, starts a CLI too; left
   // alive, it keeps a stopping bridge from exiting.

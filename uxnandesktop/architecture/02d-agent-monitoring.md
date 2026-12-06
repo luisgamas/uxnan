@@ -1132,9 +1132,10 @@ agentes** corriendo **o** cuando existe alguna corrida):
   `reviewed` (toda herramienta se aprueba bajo un revisor: `claude
   --permission-mode auto`, `codex --approve-for-me`, `qwen --approval-mode
   auto`, `ante --permission-mode auto`, `kimi --yolo`, `devin --permission-mode
-  smart`, `goose` via `GOOSE_MODE=smart_approve` en su entorno) o `editsOnly`
-  (solo las ediciones de archivos; shell y MCP siguen preguntando: `agy --mode
-  accept-edits`, `grok --permission-mode acceptEdits`, `command-code
+  smart`, `agy --mode auto` (su sandbox mas la revision de un modelo de lo que
+  saldria de el), `grok --permission-mode auto` (su clasificador Auto-review),
+  `goose` via `GOOSE_MODE=smart_approve` en su entorno) o `editsOnly` (solo las
+  ediciones de archivos; shell y MCP siguen preguntando: `command-code
   --accept-edits`, `vibe --agent accept-edits`, `omp --approval-mode write`,
   `autohand --yes`). Un CLI sin nivel — solo bandera de saltarse todo, o un
   nivel que existe solo en su subcomando `exec` y no en la TUI que Uxnan lanza

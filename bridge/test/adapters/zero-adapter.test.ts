@@ -464,6 +464,25 @@ test('ZeroAdapter opens a fresh session when the adopted one cannot be loaded', 
   assert.equal(adapter.nativeSessionId('t1'), 'zero_sess_1');
 });
 
+test('ZeroAdapter starts the replacement session from what the thread said so far', async () => {
+  const { adapter, server } = setup();
+  server.loadFails = true;
+  server.handle((m) => {
+    if (m.method === 'session/prompt') server.reply(m.id, { stopReason: 'end_turn' });
+  });
+  adapter.adoptNativeSession('t1', 'gone_sess');
+  const events = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u1',
+    text: 'still there?',
+    recoverHistory: () => Promise.resolve('[history]'),
+  });
+  await events;
+  const prompt = server.sent.find((m) => m.method === 'session/prompt');
+  assert.equal(prompt?.params.prompt[0].text, '[history]\n\nstill there?');
+});
+
 test('ZeroAdapter cancelTurn sends session/cancel and emits turn_aborted', async () => {
   const { adapter, server } = setup();
   const events: AgentStreamEvent[] = [];

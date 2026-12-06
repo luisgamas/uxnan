@@ -440,7 +440,9 @@ The per-agent notes below are what each CLI made us learn the hard way:
   and global hooks need no folder-trust grant. Its event *set* is Claude Code's,
   so it reports the full range — including a genuine `blocked` from
   `StopFailure` (a turn that died on an API error), which only OpenCode could
-  report before.
+  report before. Claude Code registers the same event (verified on 2.1.336: a
+  turn that died on an API error fires `StopFailure` and no `Stop`), so its
+  card goes **blocked** instead of staying on working.
 
   **Its spelling is not Claude's, though, and the two directions differ.** Grok
   accepts the PascalCase keys uxnan writes into the config as aliases, but it
@@ -473,10 +475,11 @@ The per-agent notes below are what each CLI made us learn the hard way:
   If you add an Antigravity event, register it with its name in the command.
 - **Antigravity** gets one named entry, `uxnan-status`, in
   `~/.gemini/config/hooks.json`; other named hooks in that file are untouched.
-  It exposes only its execution loop (`PreInvocation`, `PostInvocation`,
-  `PostToolUse`, `Stop`) — there is no prompt, permission or
-  notification event — so it reports **working** and **done** precisely and can
-  never claim to be waiting on you. **`PreToolUse` is deliberately not
+  Uxnan registers its execution loop (`PreInvocation`, `PostInvocation`,
+  `PostToolUse`, `Stop`); `agy` 1.5.25 has no permission or notification event
+  (its plugin hooks add a portable `UserPromptSubmit`, not yet measured on this
+  file) — so it reports **working** and **done** precisely and can never claim
+  to be waiting on you. **`PreToolUse` is deliberately not
   registered:** in Antigravity's contract it is a permission gate whose answer
   must carry a `decision`, with no "no opinion" value, and `agy` reads the
   reporter's `{}` there as a refusal — every tool call was denied with

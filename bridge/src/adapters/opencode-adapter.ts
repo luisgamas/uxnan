@@ -377,8 +377,9 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
     }
   }
 
-  async sendTurn(options: SendTurnOptions): Promise<void> {
-    const { threadId, turnId, text } = options;
+  async sendTurn(request: SendTurnOptions): Promise<void> {
+    let options = request;
+    const { threadId, turnId } = options;
     const cwd = options.cwd ?? this.#defaultCwd;
     const model = options.service ?? this.#defaultModel;
     const modelRef = model !== undefined ? splitOpenCodeModel(model) : undefined;
@@ -437,6 +438,10 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
       }
     }
     if (!sessionId) {
+      // A session the server no longer knew (found above, or by the failed
+      // prompt before this turn) is replaced by one that starts from what the
+      // conversation said so far.
+      if (this.sessionWasRefused(threadId)) options = await this.withRecoveredHistory(options);
       try {
         sessionId = await server.createSession({
           title: threadId,
@@ -506,7 +511,7 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
           name,
           // The labelled arguments and, after them, the attachment note the
           // manager closed the prompt with (`/name args` + note).
-          args: commandArgs(text, options.command),
+          args: commandArgs(options.text, options.command),
           skill: known?.skill ?? false,
           agent: agentFor(options.accessMode),
           ...(modelRef ? { model: modelRef } : {}),
@@ -515,7 +520,7 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
         this.#log(`turn ${turnId} command /${name} accepted`);
       } else {
         await server.prompt(sessionId, {
-          text,
+          text: options.text,
           ...(options.input !== undefined ? { input: options.input } : {}),
           ...(system ? { system } : {}),
           agent: agentFor(options.accessMode),

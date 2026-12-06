@@ -12,6 +12,7 @@ import {
   type SpawnedProcess,
 } from '../../src/index.js';
 import {
+  claudeRetryNotice,
   parseInitializeCommands,
   parseInitializeModels,
 } from '../../src/adapters/claude-adapter.js';
@@ -238,6 +239,51 @@ test('ClaudeCodeAdapter emits compact_boundary as a compaction block', async () 
   });
 });
 
+test('ClaudeCodeAdapter shows an API retry as one warning line, replaced by each attempt', async () => {
+  const { spawnFn, last } = fakeSpawner();
+  const adapter = new ClaudeCodeAdapter({ binaryPath: 'claude', spawnFn });
+  const { done } = collect(adapter);
+
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'hi' });
+  last().feed([
+    '{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":4000,"error_status":429,"session_id":"s"}',
+    '{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":8000,"error_status":429,"session_id":"s"}',
+    '{"type":"keep_alive"}',
+    '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"}',
+  ]);
+  const events = await done;
+  const blocks = events
+    .filter((event) => event.type === 'block')
+    .map((event) => (event.data as { content: Record<string, unknown> }).content);
+  assert.equal(blocks.length, 2);
+  for (const block of blocks) {
+    assert.equal(block['type'], 'system');
+    assert.equal(block['kind'], 'warning');
+    assert.equal(block['blockId'], 'api-retry');
+  }
+  assert.match(String(blocks[1]!['text']), /retrying in 8 s \(attempt 2 of 10\)/);
+  assert.equal(events.at(-1)?.type, 'turn_completed');
+});
+
+test('parseClaudeLine reads api_retry and ignores keep_alive and an api_retry it cannot count', () => {
+  assert.deepEqual(
+    parseClaudeLine(
+      '{"type":"system","subtype":"api_retry","attempt":3,"max_retries":5,"retry_delay_ms":1500,"error_status":529,"session_id":"s"}',
+    ),
+    {
+      kind: 'api_retry',
+      sessionId: 's',
+      retry: { attempt: 3, maxRetries: 5, delayMs: 1500, status: 529 },
+    },
+  );
+  assert.equal(parseClaudeLine('{"type":"keep_alive"}')?.kind, 'other');
+  assert.equal(parseClaudeLine('{"type":"system","subtype":"api_retry"}')?.kind, 'other');
+  assert.equal(
+    claudeRetryNotice({ attempt: 1, maxRetries: 3, delayMs: 200 }),
+    'The API call failed. Claude Code is retrying in 1 s (attempt 1 of 3).',
+  );
+});
+
 test('ClaudeCodeAdapter streams text_delta as deltas and completes with the result text', async () => {
   const { spawnFn, last } = fakeSpawner();
   const adapter = new ClaudeCodeAdapter({ binaryPath: 'claude', defaultModel: 'opus', spawnFn });
@@ -459,6 +505,30 @@ test('ClaudeCodeAdapter runs the turn in a fresh session when the stored one is 
   // it again changes nothing.
   adapter.adoptNativeSession('t1', 'sess_gone');
   assert.equal(adapter.nativeSessionId('t1'), 'sess_new');
+});
+
+test('ClaudeCodeAdapter carries the thread history into the fresh session it opens for a gone one', async () => {
+  const { spawnFn, last } = fakeSpawner();
+  const adapter = new ClaudeCodeAdapter({ binaryPath: 'claude', spawnFn });
+  adapter.adoptNativeSession('t1', 'sess_gone');
+
+  const { done } = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u1',
+    text: 'still there?',
+    recoverHistory: () => Promise.resolve('[history]'),
+  });
+  const refused = last();
+  refused.feed([
+    '{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"sess_gone","errors":["No conversation found with session ID: sess_gone"]}',
+  ]);
+  while (last() === refused) await new Promise((resolve) => setImmediate(resolve));
+  const retried = last();
+  await flush();
+  assert.deepEqual(retried.sent, ['[history]\n\nstill there?']);
+  retried.feed(['{"type":"result","subtype":"success","result":"yes","session_id":"sess_new"}']);
+  await done;
 });
 
 test('ClaudeCodeAdapter surfaces an error result as turn_error', async () => {

@@ -21,9 +21,14 @@
  *    id: a first turn runs without the flag, `agy` creates the conversation and
  *    announces the id on its `init` event, and every later spawn for the same
  *    thread (a recycle, a restart after the idle teardown) passes that id back to
- *    resume it. A client-minted UUID no longer works — since 1.2.x an unknown id
- *    is answered with `warning: conversation "<id>" not found` and a NEW
- *    conversation, so the thread silently lost its history every turn. Stored
+ *    resume it. A client-minted UUID never works: through 1.4.x an unknown id
+ *    was answered with `warning: conversation "<id>" not found` and a NEW
+ *    conversation (the thread silently lost its history every turn); from 1.5.20
+ *    the process exits at once with status `ERROR` and `conversation "<id>" not
+ *    found` (verified on 1.5.25). A stored id `agy` no longer has therefore ends
+ *    the turn as that error — which the adapter reads as "the conversation is
+ *    gone": it drops the id, starts a fresh conversation and carries the
+ *    thread's own history into it (`SendTurnOptions.recoverHistory`). Stored
  *    per thread in {@link AntigravityAdapter.nativeSessionId}.
  *  - `--add-dir <cwd>`: workspace targeting. `agy` has NO `-C/--cwd`; without
  *    `--add-dir` it ignores the process cwd and edits a private scratch folder,
@@ -609,6 +614,8 @@ interface ActiveSession {
   threadId: string;
   /** `agy`'s conversation id once announced on `init`; undefined until then. */
   conversationId: string | undefined;
+  /** The conversation id this process was asked to resume (`--conversation`), if any. */
+  resumedId: string | undefined;
   cwd: string;
   model: string | undefined;
   mode: AntigravityPermissionMode;
@@ -624,6 +631,15 @@ interface ActiveSession {
   fileText: Map<string, { turnId: string; text: string | null }>;
   exited: boolean;
   activeTurn?: ActiveTurn;
+}
+
+/**
+ * Whether [text] is `agy`'s refusal of a `--conversation` id it does not know:
+ * `conversation "<id>" not found`, on the `result` event's `error` and on
+ * stderr (`error: conversation "<id>" not found`), verified on `agy` 1.5.25.
+ */
+export function isMissingConversation(text: string | undefined, id: string): boolean {
+  return text !== undefined && text.includes(`conversation "${id}" not found`);
 }
 
 /**
@@ -1041,6 +1057,7 @@ export class AntigravityAdapter extends BaseAgentAdapter {
     const session: ActiveSession = {
       threadId,
       conversationId,
+      resumedId: conversationId,
       cwd,
       model,
       mode,
@@ -1233,6 +1250,20 @@ export class AntigravityAdapter extends BaseAgentAdapter {
         if (!session.exited) this.#scheduleIdleTeardown(session);
 
         const diagnostics = activeTurn.diagnostics.join('\n').trim();
+        if (
+          session.resumedId !== undefined &&
+          isMissingConversation(res?.error ?? diagnostics, session.resumedId)
+        ) {
+          // `agy` 1.5.20+ exits at once on a conversation id it does not know
+          // (removed by `agy conversations clean`, or restored from a backup)
+          // instead of starting a new one. Nothing ran: drop the id and run the
+          // same turn again in a fresh conversation that starts from what the
+          // thread said so far.
+          this.refuseNativeSession(threadId, session.resumedId);
+          this.#teardownSession(threadId);
+          void this.withRecoveredHistory(options).then((carried) => this.sendTurn(carried));
+          return;
+        }
         if (res?.status === 'ERROR') {
           this.emit({
             type: 'turn_error',

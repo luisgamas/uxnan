@@ -111,6 +111,17 @@ export interface SendTurnOptions {
    * Absent or empty: the run gets none.
    */
   mcpServers?: AgentMcpServer[];
+  /**
+   * What the conversation said so far, as the text that goes before this
+   * turn's message — for an adapter whose CLI refused to resume the stored
+   * native session and is about to run the turn in a fresh one. The bridge
+   * builds it from the conversation's own settled turns (the same selection a
+   * continuation carries), so the replacement session does not answer as if
+   * the conversation had just begun. Resolves `undefined` when there is
+   * nothing to carry (a first turn). Only called after the adapter has dropped
+   * the session ({@link IAgentAdapter.nativeSessionId} no longer answers it).
+   */
+  recoverHistory?: () => Promise<string | undefined>;
 }
 
 /** One MCP server a bridge-run agent gets (see {@link SendTurnOptions.mcpServers}):

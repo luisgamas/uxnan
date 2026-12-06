@@ -25,6 +25,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   the bridge keeps it with the turn, and a retry with the same id answers with
   the turn already made instead of running the prompt twice.
 
+### Added
+
+- **`SendTurnOptions.recoverHistory`**: what the conversation said so far, as the
+  text that goes before the turn's message, for an adapter whose CLI refused the
+  stored native session and starts the turn in a fresh one. The bridge builds it
+  from the conversation's settled turns (not a wire message: the in-process
+  adapter contract).
+
 ## [0.0.37-alpha.20261031] - 20261031
 ### Added
 
