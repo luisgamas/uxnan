@@ -4,6 +4,8 @@ All notable changes to the relay are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.0.4-alpha.20261206] - 20261206
 ### Added
 - **Push gateway.** A second Worker built by this package, deployed once by the
   app's publisher with the app's Firebase credentials: it forwards background

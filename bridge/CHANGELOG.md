@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
-
+## [0.0.57-alpha.20261206] - 20261206
 ### Added
 
 - One place chooses how much new agent work may do: the shared setting
