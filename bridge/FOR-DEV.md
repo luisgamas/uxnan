@@ -14,7 +14,7 @@ only a human can provide.)
 ## Status
 
 The bridge is **alpha-functional** on its primary path (LAN/Tailscale-direct,
-standalone). It builds clean and the suite is green (bridge 1505, shared 152, relay
+standalone). It builds clean and the suite is green (bridge 1507, shared 152, relay
 49). The **npm releases shipped** — `uxnan-bridge` is published to npm; releases
 publish to the **`latest`** dist-tag (`@uxnan/shared` pinned to the same version by
 the release workflow). Nothing below blocks LAN/Tailscale-direct use; the remaining
@@ -33,6 +33,17 @@ push validation (FOR-HUMAN).
   access* and *Plan only*. Full access re-driven live on Claude Code, Codex,
   OpenCode, pi and Antigravity; Grok (rate limited) and Zero (provider auth
   failing under `zero acp`) were not re-run that day.
+- **Live verification through a scratch bridge, 2026-12-06** (`docs/agents.md` →
+  *Live matrix through a scratch bridge*): on all seven agents, a turn that
+  writes two files lists them in `turn/changes`, undoes them, and refuses an
+  undo when one changed after (7/7); a lost native session answers a planted
+  fact from the restored history (7/7); `share_publish` through the bridge's MCP
+  server ran against the real Worker bundle on the local Workers runtime on the
+  six agents that reach it (Zero cannot), and so did `view_show`; Grok sees an
+  inline image, reports a 256 000-token window, and goes from always-approve to
+  auto in one load. It found and fixed two usage limits the classifier missed
+  and an OpenCode id the server cannot parse. Zero's HTTP-MCP path is recorded
+  precisely in *Uxnan Desktop's tools, views and shared links for Zero*.
 
 - **Reversible turns and usage limits, 2026-12-05** (architecture/02a §5.8.7,
   §5.8.14; `docs/agents.md` → *What a turn changed*, *Usage limits*): the bridge
@@ -512,16 +523,23 @@ push validation (FOR-HUMAN).
       login/logout). `auth/status` is done (sanitized, file-existence heuristic). An
       authoritative `requiresLogin` would run the CLI's own `whoami`/auth command
       instead of the heuristic (slower, per-CLI).
-- [ ] **Uxnan Desktop's tools for Zero** — Claude Code, Codex, OpenCode, pi and
-      Antigravity are wired and verified, Grok behind its ACP capability
-      (`docs/agents.md` → *MCP servers for every run*). Zero cannot be reached:
-      `zero acp` (0.9.0) ignores ACP `mcpServers`, and its stdio MCP servers run
-      in its macOS sandbox with the network denied (`EPERM` on loopback HTTP and
-      Unix sockets). Unblocked by Zero honoring ACP `mcpServers` (the bridge
-      already sends them when it advertises HTTP MCP) or offering a sandbox
-      allowance for one MCP server. The same block keeps **agent views** off
-      Zero (it cannot reach the bridge's `uxnan` server either). Marker:
-      `src/adapters/zero-adapter.ts`.
+- [ ] **Uxnan Desktop's tools, views and shared links for Zero** — Claude Code,
+      Codex, OpenCode, pi, Antigravity and Grok are wired and verified live
+      (`docs/agents.md` → *MCP servers for every run*). Zero 0.10.0 is not
+      reachable, measured precisely on 2026-12-06: `zero acp` ignores ACP
+      `mcpServers` and advertises no `mcpCapabilities`; a stdio MCP server in a
+      session gets `EPERM` on loopback; but Zero does reach an **HTTP** MCP
+      server declared in its own user config (`mcp.servers.<name>`), calling
+      its tools from `zero acp`. That config takes the URL and the headers
+      **literally** — no `${VAR}` expansion in either — so wiring it means the
+      bridge's per-start port and bearer token on disk in Zero's config, which
+      the token rule forbids, and a dead entry prints `[zero warning] MCP server
+      … unavailable, skipped` into every reply. Decision for the maintainer:
+      accept a per-run `XDG_CONFIG_HOME` config (0600, in the bridge's own
+      state, removed when the run ends) for Zero only, or wait for Zero to
+      expand the environment in its MCP entries or to honor ACP `mcpServers`.
+      The same block keeps **agent views** and **`share_publish`** off Zero.
+      Marker: `src/adapters/zero-adapter.ts`.
 - [ ] **Blocks, seen in the real apps** — measured live through a scratch
       bridge and drawn in a desktop-host emulation (`docs/agents.md` → *Agent
       views*), but not yet looked at in the installed desktop app or on a
@@ -539,13 +557,6 @@ push validation (FOR-HUMAN).
       `src/views/` (CSP per view), the desktop's `uxnan-view` scheme and the
       phone's WebView. Deferred by the maintainer's choice of no network by
       default (2026-10-08).
-- [ ] **Agent views on Antigravity: run it live** — the proxy fronts the whole
-      `UXNAN_MCP_SERVERS` list (unit-tested, `test/adapters/mcp-proxy.test.ts`),
-      but `agy` reaches it through the ONE global entry, which belongs to the
-      installed daemon and points at that daemon's own proxy — a scratch bridge
-      cannot test it without rewriting the user's `agy` config. Run the
-      one-turn `view_show` probe (`docs/agents.md` → *Agent views*) once a bridge
-      with this proxy is the installed service.
 - [ ] **Desktop embedded-mode IPC** — `src/handlers/desktop-handler.ts` serves
       only `desktop/attach` / `desktop/detach` (the desktop's tools for bridge-run
       agents, local channel only); nothing for an embedded sidecar exists. This is
@@ -718,13 +729,6 @@ What the 2026-12-05 pass against the installed CLIs (claude 2.1.336, codex
 0.172.0, opencode 2.4.3, pi 1.7.0, agy 1.5.25, grok 1.0.104, zero 0.10.0)
 measured and did **not** finish. Each is open work, not a defect of what shipped.
 
-- [ ] **Grok, once its free allowance (600 000 tokens per 24 h) resets:** run the
-      inline-image check (two different images in one sentence, the weakest
-      model: n/N as in `docs/agents.md` → *Attachments*); a real lost-session
-      turn (`~/.uxnan-dev/ws-b/tools/lost-session.mjs`-style: bogus session id,
-      planted fact in the history); and the one transition not measured,
-      always-approve → auto. Until then the image block is known to *parse*, not
-      to be *seen*.
 - [ ] **Claude Code `model_fallback` / `model_refusal_fallback`** are dropped as
       `other` (their payload was not captured; `system/api_retry` is shown).
       Capture one, then show it like the retry line. Also decide, before 2.1.337
@@ -772,13 +776,17 @@ measured and did **not** finish. Each is open work, not a defect of what shipped
 
 ## Turn checkpoints and usage limits — follow-ups (2026-12-05)
 
-- [ ] **Usage limits seen live on four more agents.** Claude Code (a real
-  transcript), Grok (`Rate limited`) and pi (an OpenRouter 402) are confirmed
-  from real failures; Codex (`codexErrorInfo`), OpenCode 2 (`provider.*` error
-  types), Antigravity and Zero are read from each CLI's own code and pinned by
-  `test/agents/usage-limit.test.ts`.
-  Confirm each against a real limit on its driven surface and correct the
-  table in `docs/agents.md` → *Usage limits*. OpenCode 1 is not installed here.
+- [ ] **Usage limits seen live on four more agents.** Seen from real failures,
+  through a scratch bridge's `turn/send` (2026-12-05 and 2026-12-06): Claude
+  Code (a transcript), Grok (`Rate limited`, and its spent free allowance
+  `subscription:free-usage-exhausted`) and pi (an OpenRouter 402, OpenRouter's
+  upstream 429, Ollama Cloud's no-credit 402) — the last two of those were
+  missed by the classifier and are fixed. Not seen: Codex (`codexErrorInfo`),
+  OpenCode 2 (`provider.*` error types), Antigravity and Zero, read from each
+  CLI's own code and pinned by `test/agents/usage-limit.test.ts`; Zero's only
+  failure so far was a rejected key, correctly not a limit. Confirm each
+  against a real limit on its driven surface and correct the table in
+  `docs/agents.md` → *Usage limits*. OpenCode 1 is not installed here.
   Site: `FOR-DEV:` in `src/agents/usage-limit.ts`. Unblocked by: hitting a real
   limit on each plan (it cannot be produced without spending quota).
 - [ ] **A reset for the agents that do not say one.** Antigravity, Grok and
@@ -838,11 +846,13 @@ measured and did **not** finish. Each is open work, not a defect of what shipped
       Workers runtime so far: the dev token was not in the keychain
       (2026-12-05), and the maintainer's account needs the maintainer. Tracked
       with the relay's own item in `relay/FOR-DEV.md`.
-- [ ] FOR-DEV: **`share_publish` on every wired agent, live.** The tool is on
-      the same MCP server as `view_show` (unit-tested listing, refusal and
-      arguments), so it reaches the same six agents; a real turn per agent
-      asking it to publish a view has not been run. Zero cannot reach the
-      server at all (above, *views*).
+- [ ] FOR-DEV: **`share_publish` on Zero.** A real turn per agent has now run
+      (2026-12-06, a scratch bridge with `agentSharing` on and the real Worker
+      bundle on the local Workers runtime): Claude Code, Codex, OpenCode, pi,
+      Grok and Antigravity each called the tool, and the link opened and
+      decrypted to the published file. Zero answered it has no such tool — it
+      cannot reach the bridge's MCP server at all (*Uxnan Desktop's tools,
+      views and shared links for Zero*, above).
 
 ## Relay
 

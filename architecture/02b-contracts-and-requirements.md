@@ -28,8 +28,7 @@
 > key (`shared/src/notifications/push-payload.ts`, construction in `02a`
 > §5.9.5), and the push gateway's protocol — `POST /v1/push` signed with the
 > bridge's Ed25519 identity, its limits and refusals — is §1.7
-> (`@uxnan/shared/push`). No method or notification is added or removed:
-> **116 methods**, 28 notifications. The threat model's push rows change:
+> (`@uxnan/shared/push`). No method or notification is added or removed. The threat model's push rows change:
 > push services see a token and ciphertext only.
 >
 > **Also in 1.11.0:** whether a conversation is **open** is the

@@ -43,6 +43,10 @@ test('the words each wired CLI uses for a limit are read as one', () => {
     'You are out of credits or over your spending limit',
     // Grok, seen live (1.0.104)
     'grok prompt failed: Rate limited',
+    // Grok's free allowance spent, seen live (1.0.104)
+    "grok prompt failed: API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window — tokens (actual/limit): 603910/600000. Upgrade to a Grok subscription for higher limits: https://grok.com/supergrok",
+    // pi through Ollama Cloud with no credit, seen live (1.7.0)
+    '402: {"message":"Add usage credits or subscribe and save up to 66%: https://ollama.com/plans (ref: 2a1d17e4)","type":"api_error","param":null,"code":null}',
     // pi through OpenRouter, seen live (1.7.0)
     '402: {"message":"This request requires more credits, or fewer max_tokens.","code":402,"metadata":{"limit_source":"openrouter_credits"}}',
     // Zero

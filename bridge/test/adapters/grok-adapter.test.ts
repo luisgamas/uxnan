@@ -818,7 +818,7 @@ test('every access mode maps to the permission state Grok is put in', () => {
   assert.deepEqual(permissionMeta('full'), { yoloMode: true });
 });
 
-test('leaving auto goes through always-approve; entering is one load', () => {
+test('leaving auto goes through always-approve; entering auto or full is one load', () => {
   const reset = [{ yoloMode: true }, { yoloMode: false, autoMode: false }];
   assert.deepEqual(permissionLoads('ask', 'ask'), []);
   assert.deepEqual(permissionLoads('auto', 'ask'), reset);
@@ -827,8 +827,9 @@ test('leaving auto goes through always-approve; entering is one load', () => {
   assert.deepEqual(permissionLoads(undefined, 'ask'), reset);
   assert.deepEqual(permissionLoads('ask', 'full'), [{ yoloMode: true }]);
   assert.deepEqual(permissionLoads('ask', 'auto'), [{ autoMode: true }]);
-  assert.deepEqual(permissionLoads('full', 'auto'), [...reset, { autoMode: true }]);
-  assert.deepEqual(permissionLoads(undefined, 'auto'), [...reset, { autoMode: true }]);
+  // Measured live (grok 1.0.104): always-approve → auto is one hop.
+  assert.deepEqual(permissionLoads('full', 'auto'), [{ autoMode: true }]);
+  assert.deepEqual(permissionLoads(undefined, 'auto'), [{ autoMode: true }]);
   assert.deepEqual(permissionLoads('auto', 'auto'), []);
 });
 
@@ -875,9 +876,7 @@ test('a conversation changing access mode changes its session, in the order Grok
     ['session/load', { yoloMode: false, autoMode: false }],
     // ask → full
     ['session/load', { yoloMode: true }],
-    // full → auto: back to ask first, then auto
-    ['session/load', { yoloMode: true }],
-    ['session/load', { yoloMode: false, autoMode: false }],
+    // full → auto: one load (measured live on grok 1.0.104)
     ['session/load', { autoMode: true }],
   ]);
 });

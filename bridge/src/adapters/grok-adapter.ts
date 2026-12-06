@@ -1182,9 +1182,12 @@ export function permissionMeta(permission: GrokPermission): GrokSessionMeta {
  * touched it, so its state is whatever Grok's configuration started it in) to
  * [permission]. Entering is one load; leaving auto is not (see
  * {@link GrokPermission}), so ask is always reached through always-approve and
- * back, and auto through ask. Measured on grok 1.0.104, each hop: ask → auto,
- * ask → full, and auto, full or an unknown start → ask — under a process whose
- * own mode was `auto` too.
+ * back, while auto and full are one load from anywhere. Measured on grok
+ * 1.0.104, each hop: ask → auto, ask → full, auto, full or an unknown start →
+ * ask — under a process whose own mode was `auto` too — and, on 2026-12-06,
+ * full → auto as ONE load: after `{ yoloMode: true }`, a single `{ autoMode:
+ * true }` and the next shell write outside the folder was asked for, as in a
+ * session that was only ever in auto.
  */
 export function permissionLoads(
   applied: GrokPermission | undefined,
@@ -1194,7 +1197,7 @@ export function permissionLoads(
   const reset: GrokSessionMeta[] = [{ yoloMode: true }, { yoloMode: false, autoMode: false }];
   if (permission === 'full') return [{ yoloMode: true }];
   if (permission === 'ask') return reset;
-  return [...(applied === 'ask' ? [] : reset), { autoMode: true }];
+  return [{ autoMode: true }];
 }
 
 /** Map the thread's access mode to how this run answers permission prompts. */

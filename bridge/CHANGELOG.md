@@ -70,6 +70,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   `relayVersion` reports whether a Worker serves shared links.
 - Removing the relay with `--delete-worker` forgets the shared links that lived
   on it.
+- **Grok goes from always-approve to approve-for-me in one step.** Measured on
+  1.0.104: after `{ yoloMode: true }`, a single `{ autoMode: true }` load puts
+  the session in auto (the next shell write outside the folder is asked for, as
+  in a session only ever in auto); the adapter used to go back through ask
+  first, three loads instead of one.
+- **The live checks that were owed ran, on all seven agents.** Through a scratch
+  bridge and its real JSON-RPC surface: per-turn changes with undo and conflict
+  refusal (7/7), lost-session recovery (7/7), `share_publish` against the real
+  Worker bundle on the local Workers runtime (6/6 that reach the bridge's
+  tools), `view_show` (6/6), Grok inline images (4/4) and context window. Zero's
+  HTTP-MCP behaviour is recorded precisely in `docs/agents.md`
+  (`FOR-DEV.md` → *Uxnan Desktop's tools, views and shared links for Zero*).
+- **Checkpoints are 8–13× faster on large repositories.** A snapshot seeds its
+  temporary index with a copy of the real one, so git re-reads only files that
+  changed: 9.2 s → 0.7 s on a 41 862-file repository, 0.40 s → 0.09 s on a
+  2 449-file one. The service is one instance for the bridge, so concurrent
+  snapshots never lose a `checkpoints.json` record, and `checkpointMaxPerProject`
+  defaults to 200 (a turn that changed files keeps two).
+- **Codex resumes a thread without its history.** `thread/resume` now asks for
+  `excludeTurns`: on a 20-turn thread the answer is 12 540 bytes instead of
+  236 921 (codex-cli 0.172.0). The dead `effort` on `thread/start` (ignored by
+  Codex) is gone; `turn/start` still carries it.
+- **pi switches model and reasoning effort in place** (`set_model`,
+  `set_thinking_level`, each confirmed by pi's answer before the prompt; a
+  refusal fails the turn) instead of restarting the process for each change.
+- GPT-5.6 Sol is priced at its regular rate ($5 / $30, no longer the
+  promotional $4 / $20); the spend cache is read again once so no sum made at
+  the old price is kept.
+- **Deploying the relay adds the `ShareVault` Durable Object** (binding
+  `SHARES`) with the migration `v2`: a first deploy creates both classes, a
+  redeploy only those added since the tag the account reports
+  (`RELAY_MIGRATIONS`, `migrationsFrom`). The same token permission is enough.
+  `relayVersion` reports whether a Worker serves shared links.
+- Removing the relay with `--delete-worker` forgets the shared links that lived
+  on it.
 
 ### Removed
 
@@ -202,6 +237,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Fixed
 
+- **Two real usage limits the bridge did not recognise now end the turn as
+  one.** Found by driving real turns through a scratch bridge on 2026-12-06:
+  Grok's spent free allowance (`subscription:free-usage-exhausted … You've
+  used all the included free usage`) and Ollama Cloud's no-credit `402` through
+  pi (`Add usage credits or subscribe`) failed the turn as a plain error, so
+  neither app offered the "continue with another agent" card. Both now carry
+  `Turn.usageLimit`.
+- **An OpenCode session id the server cannot parse no longer fails the turn.**
+  OpenCode 2.4.3 answers `400`, not `404`, for a stored id that is not one of
+  its own (`ses_…`); it was read as "known" and the turn then died on the
+  access-mode request. It is now read as a lost session, and the turn starts a
+  new one from the conversation's history like any other.
 - **A slow request no longer makes the phone reconnect.** A phone's requests
   ran one at a time, so one slow call — a large diff, a CLI asked for its
   models, a search — held up the heartbeat behind it until the phone gave up

@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { PassThrough } from 'node:stream';
+import type { AddressInfo } from 'node:net';
 import { freeLoopbackPort, parseSseData, parseServeUrl } from '../../src/index.js';
+import { ServeProcess } from '../../src/adapters/opencode-transport.js';
+import type { SpawnFn } from '../../src/adapters/spawn.js';
 
 test('parseServeUrl extracts the http URL from a serve startup line', () => {
   assert.equal(
@@ -72,5 +77,62 @@ test('freeLoopbackPort hands out a loopback port nothing holds', async () => {
     const s = createServer();
     s.on('error', reject);
     s.listen(port, '127.0.0.1', () => s.close(() => resolve()));
+  });
+});
+
+/** A server that answers like `opencode serve` does for a session lookup. */
+async function withServe(run: (serve: ServeProcess) => Promise<void>): Promise<void> {
+  const http = createServer((req, res) => {
+    const path = req.url ?? '';
+    if (path === '/event') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(': open\n\n');
+      return;
+    }
+    const status = path.endsWith('/ses_known')
+      ? 200
+      : path.endsWith('/ses_gone')
+        ? 404
+        : path.endsWith('/not-an-opencode-id')
+          ? 400
+          : 500;
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end('{}');
+  });
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  const { port } = http.address() as AddressInfo;
+  const spawnFn: SpawnFn = () => {
+    const stdout = new PassThrough();
+    setImmediate(() => stdout.write(`opencode server listening on http://127.0.0.1:${port}\n`));
+    return { stdout, on: () => undefined, kill: () => undefined };
+  };
+  const serve = new ServeProcess({
+    binaryPath: 'opencode',
+    cwd: '.',
+    eventPath: '/event',
+    password: false,
+    spawnFn,
+  });
+  try {
+    await serve.start();
+    await run(serve);
+  } finally {
+    serve.close();
+    http.closeAllConnections();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  }
+}
+
+test('exists: a 2xx is found; a 404, or a 400 for an id the server could never issue, is not', async () => {
+  await withServe(async (serve) => {
+    assert.equal(await serve.exists('/session/ses_known'), true);
+    assert.equal(await serve.exists('/session/ses_gone'), false);
+    assert.equal(await serve.exists('/session/not-an-opencode-id'), false);
+  });
+});
+
+test('exists: any other failure throws, so an unwell server is never read as "gone"', async () => {
+  await withServe(async (serve) => {
+    await assert.rejects(serve.exists('/session/anything-else'), /-> 500/);
   });
 });

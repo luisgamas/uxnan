@@ -19,9 +19,11 @@
  *
  * Zero is deliberately NOT given one: it runs stdio MCP servers inside its
  * macOS sandbox with the network denied — loopback HTTP and Unix sockets alike
- * fail with `EPERM` (verified on zero 0.9.0) — so the entry would sit in the
- * user's config and never work. Agent views remain unavailable on Zero until
- * its ACP accepts HTTP MCP and the sandbox permits loopback.
+ * fail with `EPERM` (verified on zero 0.9.0 and 0.10.0) — and its HTTP entries
+ * take a literal URL and headers (no environment expansion, measured on
+ * 0.10.0), so the per-start port and token would have to be written into the
+ * user's config, where a stale one prints a warning into every reply. Agent
+ * views and shared links remain unavailable on Zero (bridge/FOR-DEV.md).
  */
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
