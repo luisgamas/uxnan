@@ -55,11 +55,16 @@ import type {
   StaleWorktrees,
   WorktreeCleanupCandidate,
   WorktreeCleanupOutcome,
-  GithubStatus,
+  SourceProviderStatus,
+  SourceProviderId,
+  SourceContext,
+  ItemKind,
+  ReviewThread,
+  ChangeCheckout,
   ImportablePet,
   InstalledPet,
-  IssueDetail,
-  IssueListItem,
+  WorkItemDetail,
+  WorkItemListItem,
   HookInstall,
   HookScripts,
   McpInfo,
@@ -67,16 +72,15 @@ import type {
   ImageDiff,
   Label,
   MergeInfo,
-  PrBranches,
-  PrCreateOptions,
-  PrDetail,
-  PrListItem,
-  PrMergeOptions,
+  BranchCandidates,
+  ChangeRequestCreateOptions,
+  ChangeRequestDetail,
+  ChangeRequestListItem,
+  MergeOptions,
   RateLimit,
   RemoteOwner,
   RemoveOutcome,
-  RepoContext,
-  RunListItem,
+  PipelineRun,
   QuickCommand,
   RepoData,
   ResourceConsumerKind,
@@ -1514,214 +1518,205 @@ export function updaterInstall(): Promise<void> {
   return invoke('updater_install');
 }
 
-// --- GitHub integration (all `gh`-backed; see src-tauri/src/github.rs) ------
+// --- Source providers (GitHub `gh`, GitLab `glab`; see src-tauri/src/source/) --
+// Every call names a neutral operation; the backend resolves which provider the
+// worktree's `origin` belongs to. No token ever crosses this boundary.
 
-/** Current GitHub sign-in status (never the token). */
-export function githubStatus(): Promise<GithubStatus> {
-  return invoke<GithubStatus>('github_status');
+/** A provider's sign-in status (never the token). */
+export function sourceStatus(provider: SourceProviderId): Promise<SourceProviderStatus> {
+  return invoke<SourceProviderStatus>('source_status', { provider });
 }
 
-/** The active worktree's GitHub context (repo + branch + current-branch PR).
- *  Resolves to `null` when it isn't a GitHub repo. */
-export function githubRepoContext(worktreePath: string): Promise<RepoContext | null> {
-  return invoke<RepoContext | null>('github_repo_context', { worktreePath });
+/** The worktree's source context (provider, repository, branch, the branch's
+ *  change request, capabilities). `null` when `origin` is missing or not a
+ *  network remote; `provider: null` for a host no signed-in CLI claims. */
+export function sourceContext(worktreePath: string): Promise<SourceContext | null> {
+  return invoke<SourceContext | null>('source_context', { worktreePath });
 }
 
-/** Resolve a project-scoped number to the GitHub work-item kind it identifies. */
-export function githubWorkItemKind(
-  worktreePath: string,
-  number: string,
-): Promise<'pr' | 'issue'> {
-  return invoke<'pr' | 'issue'>('github_work_item_kind', { worktreePath, number });
+/** Whether a project-scoped number names a change request or a work item. */
+export function sourceItemKind(worktreePath: string, number: string): Promise<ItemKind> {
+  return invoke<ItemKind>('source_item_kind', { worktreePath, number });
 }
 
-/** List PRs for the worktree's repo. `state` is `open|closed|merged|all`. */
-export function githubPrList(
+/** List change requests. `state` is `open|closed|merged|all`. */
+export function sourceChangeList(
   worktreePath: string,
   state: string,
   search: string | null,
   limit: number,
-): Promise<PrListItem[]> {
-  return invoke<PrListItem[]>('github_pr_list', { worktreePath, state, search, limit });
+): Promise<ChangeRequestListItem[]> {
+  return invoke<ChangeRequestListItem[]>('source_change_list', { worktreePath, state, search, limit });
 }
 
-/** Full detail for one PR (metadata + files + checks). */
-export function githubPrView(worktreePath: string, number: string): Promise<PrDetail> {
-  return invoke<PrDetail>('github_pr_view', { worktreePath, number });
+/** Full detail for one change request. */
+export function sourceChangeView(worktreePath: string, number: string): Promise<ChangeRequestDetail> {
+  return invoke<ChangeRequestDetail>('source_change_view', { worktreePath, number });
 }
 
-/** The unified diff of a PR. */
-export function githubPrDiff(worktreePath: string, number: string): Promise<string> {
-  return invoke<string>('github_pr_diff', { worktreePath, number });
+/** The unified diff of a change request. */
+export function sourceChangeDiff(worktreePath: string, number: string): Promise<string> {
+  return invoke<string>('source_change_diff', { worktreePath, number });
 }
 
-/** The chronological timeline of a PR or issue (comments, reviews, commits, events). */
-export function githubPrTimeline(worktreePath: string, number: string): Promise<TimelineEvent[]> {
-  return invoke<TimelineEvent[]>('github_pr_timeline', { worktreePath, number });
+/** The timeline of a change request or work item. */
+export function sourceTimeline(
+  worktreePath: string,
+  kind: ItemKind,
+  number: string,
+): Promise<TimelineEvent[]> {
+  return invoke<TimelineEvent[]>('source_timeline', { worktreePath, kind, number });
 }
 
-/** Create a PR; resolves to its URL. `options.base`/`options.head` pick the
- *  target/source branches (omitted = gh's default branch / checked-out branch). */
-export function githubPrCreate(worktreePath: string, options: PrCreateOptions): Promise<string> {
-  return invoke<string>('github_pr_create', { worktreePath, options });
+/** Unresolved review threads of a change request (capped). Read-only. */
+export function sourceReviewThreads(worktreePath: string, number: string): Promise<ReviewThread[]> {
+  return invoke<ReviewThread[]>('source_review_threads', { worktreePath, number });
 }
 
-/** Branch candidates for the create-PR form: local (head), `origin` (base), the
- *  default base and the checked-out branch. */
-export function githubBranches(worktreePath: string): Promise<PrBranches> {
-  return invoke<PrBranches>('github_branches', { worktreePath });
+/** Create a change request; resolves to its URL. `options.base`/`head` pick the
+ *  branches (omitted = the default branch / the checked-out branch). */
+export function sourceChangeCreate(
+  worktreePath: string,
+  options: ChangeRequestCreateOptions,
+): Promise<string> {
+  return invoke<string>('source_change_create', { worktreePath, options });
 }
 
-/** Post a conversation comment on a PR (not a review verdict). */
-export function githubPrComment(worktreePath: string, number: string, body: string): Promise<void> {
-  return invoke('github_pr_comment', { worktreePath, number, body });
+/** Branch candidates for the create form: local branches (head), `origin`
+ *  branches (base), the default base and the checked-out branch. */
+export function sourceBranches(worktreePath: string): Promise<BranchCandidates> {
+  return invoke<BranchCandidates>('source_branches', { worktreePath });
 }
 
-/** Submit a review (`approve|request-changes|comment`) on a PR. */
-export function githubPrReview(
+/** Comment on a change request's conversation. */
+export function sourceChangeComment(worktreePath: string, number: string, body: string): Promise<void> {
+  return invoke('source_change_comment', { worktreePath, number, body });
+}
+
+/** Submit a review verdict (`approve|request-changes|comment`). */
+export function sourceChangeReview(
   worktreePath: string,
   number: string,
-  verb: 'approve' | 'request-changes' | 'comment',
+  verb: string,
   body: string | null,
 ): Promise<void> {
-  return invoke('github_pr_review', { worktreePath, number, verb, body });
+  return invoke('source_change_review', { worktreePath, number, verb, body });
 }
 
-/** Merge a PR, or arm auto-merge for it. */
-export function githubPrMerge(
+/** Merge a change request, or arm auto-merge for it (head-guarded). */
+export function sourceChangeMerge(
   worktreePath: string,
   number: string,
-  options: PrMergeOptions,
+  options: MergeOptions,
 ): Promise<void> {
-  return invoke('github_pr_merge', { worktreePath, number, options });
+  return invoke('source_change_merge', { worktreePath, number, options });
 }
 
-/** Edit a PR's title and/or body. Omitted fields are left untouched. */
-export function githubPrEdit(
+/** Edit a change request's title and/or body; a `null` field is left untouched. */
+export function sourceChangeEdit(
   worktreePath: string,
   number: string,
-  title?: string | null,
-  body?: string | null,
+  title: string | null,
+  body: string | null,
 ): Promise<void> {
-  return invoke('github_pr_edit', {
-    worktreePath,
-    number,
-    title: title ?? null,
-    body: body ?? null,
-  });
+  return invoke('source_change_edit', { worktreePath, number, title, body });
 }
 
-/** Edit an issue's title and/or body. Omitted fields are left untouched. */
-export function githubIssueEdit(
+/** Edit a work item's title and/or body; a `null` field is left untouched. */
+export function sourceWorkItemEdit(
   worktreePath: string,
   number: string,
-  title?: string | null,
-  body?: string | null,
+  title: string | null,
+  body: string | null,
 ): Promise<void> {
-  return invoke('github_issue_edit', {
-    worktreePath,
-    number,
-    title: title ?? null,
-    body: body ?? null,
-  });
+  return invoke('source_work_item_edit', { worktreePath, number, title, body });
 }
 
-/** Bring a PR's branch up to date with its base — the fix for a `BEHIND` state. */
-export function githubPrUpdateBranch(
+/** Bring a change request's branch up to date with its base. */
+export function sourceChangeUpdateBranch(
   worktreePath: string,
   number: string,
-  rebase = false,
+  rebase: boolean,
 ): Promise<void> {
-  return invoke('github_pr_update_branch', { worktreePath, number, rebase });
+  return invoke('source_change_update_branch', { worktreePath, number, rebase });
 }
 
-/** Take a PR out of draft, or (with `undo`) put it back. */
-export function githubPrReady(worktreePath: string, number: string, undo = false): Promise<void> {
-  return invoke('github_pr_ready', { worktreePath, number, undo });
+/** Mark a change request ready for review, or (`undo`) draft again. */
+export function sourceChangeReady(worktreePath: string, number: string, undo = false): Promise<void> {
+  return invoke('source_change_ready', { worktreePath, number, undo });
 }
 
-/** Turn off a PR's armed auto-merge. */
-export function githubPrDisableAutoMerge(worktreePath: string, number: string): Promise<void> {
-  return invoke('github_pr_disable_auto_merge', { worktreePath, number });
+/** Turn off a change request's armed auto-merge. */
+export function sourceChangeDisableAutoMerge(worktreePath: string, number: string): Promise<void> {
+  return invoke('source_change_disable_auto_merge', { worktreePath, number });
 }
 
-/** What the base branch's rules and the repo's settings allow for merging this
- *  PR, plus its live mergeability. Drives the merge controls. */
-export function githubMergeInfo(
+/** The merge policy for `base` plus the change request's live state. */
+export function sourceMergeInfo(
   worktreePath: string,
   number: string,
   base: string,
 ): Promise<MergeInfo> {
-  return invoke<MergeInfo>('github_merge_info', { worktreePath, number, base });
+  return invoke<MergeInfo>('source_merge_info', { worktreePath, number, base });
 }
 
-/** Close a PR without merging. */
-export function githubPrClose(worktreePath: string, number: string): Promise<void> {
-  return invoke('github_pr_close', { worktreePath, number });
+/** Close a change request without merging (`open: false`) or reopen it. */
+export function sourceChangeSetOpen(worktreePath: string, number: string, open: boolean): Promise<void> {
+  return invoke('source_change_set_open', { worktreePath, number, open });
 }
 
-/** Reopen a closed PR. */
-export function githubPrReopen(worktreePath: string, number: string): Promise<void> {
-  return invoke('github_pr_reopen', { worktreePath, number });
-}
-
-/** Check out a PR into a new worktree; resolves to the new entry. `branch` names
- *  it (omitted = `pr-<n>`). */
-export function githubPrCheckout(
+/** Check out a change request into a new worktree that tracks its head (a
+ *  fork's branch through a named remote). `branch` names it. */
+export function sourceChangeCheckout(
   repoId: string,
   number: string,
   branch?: string | null,
-): Promise<WorktreeEntry> {
-  return invoke<WorktreeEntry>('github_pr_checkout', {
+): Promise<ChangeCheckout> {
+  return invoke<ChangeCheckout>('source_change_checkout', {
     repoId,
     number,
     branch: branch ?? null,
   });
 }
 
-/** List issues for the worktree's repo. */
-export function githubIssueList(
+/** List work items. `state` is `open|closed|all`. */
+export function sourceWorkItemList(
   worktreePath: string,
   state: string,
   search: string | null,
   limit: number,
-): Promise<IssueListItem[]> {
-  return invoke<IssueListItem[]>('github_issue_list', { worktreePath, state, search, limit });
+): Promise<WorkItemListItem[]> {
+  return invoke<WorkItemListItem[]>('source_work_item_list', { worktreePath, state, search, limit });
 }
 
-/** Full detail for one issue. */
-export function githubIssueView(worktreePath: string, number: string): Promise<IssueDetail> {
-  return invoke<IssueDetail>('github_issue_view', { worktreePath, number });
+/** Full detail for one work item. */
+export function sourceWorkItemView(worktreePath: string, number: string): Promise<WorkItemDetail> {
+  return invoke<WorkItemDetail>('source_work_item_view', { worktreePath, number });
 }
 
-/** Post a comment on an issue. */
-export function githubIssueComment(
+/** Comment on a work item. */
+export function sourceWorkItemComment(
   worktreePath: string,
   number: string,
   body: string,
 ): Promise<void> {
-  return invoke('github_issue_comment', { worktreePath, number, body });
+  return invoke('source_work_item_comment', { worktreePath, number, body });
 }
 
-/** Close an issue. */
-export function githubIssueClose(worktreePath: string, number: string): Promise<void> {
-  return invoke('github_issue_close', { worktreePath, number });
+/** Close (`open: false`) or reopen a work item. */
+export function sourceWorkItemSetOpen(worktreePath: string, number: string, open: boolean): Promise<void> {
+  return invoke('source_work_item_set_open', { worktreePath, number, open });
 }
 
-/** Reopen a closed issue. */
-export function githubIssueReopen(worktreePath: string, number: string): Promise<void> {
-  return invoke('github_issue_reopen', { worktreePath, number });
-}
-
-/** Create an issue; resolves to its URL. */
-export function githubIssueCreate(
+/** File a work item; resolves to its URL. */
+export function sourceWorkItemCreate(
   worktreePath: string,
   title: string,
   body: string,
   labels: string[] = [],
   assignees: string[] = [],
 ): Promise<string> {
-  return invoke<string>('github_issue_create', {
+  return invoke<string>('source_work_item_create', {
     worktreePath,
     title,
     body,
@@ -1730,91 +1725,92 @@ export function githubIssueCreate(
   });
 }
 
-/** The repo's labels, for the issue-create picker. */
-export function githubLabels(worktreePath: string): Promise<Label[]> {
-  return invoke<Label[]>('github_labels', { worktreePath });
+/** The repository's labels. */
+export function sourceLabels(worktreePath: string): Promise<Label[]> {
+  return invoke<Label[]>('source_labels', { worktreePath });
 }
 
-/** Logins assignable in the worktree's repo. */
-export function githubAssignees(worktreePath: string): Promise<string[]> {
-  return invoke<string[]>('github_assignees', { worktreePath });
+/** People assignable in the worktree's repository. */
+export function sourceAssignees(worktreePath: string): Promise<string[]> {
+  return invoke<string[]>('source_assignees', { worktreePath });
 }
 
-/** Request reviews on a PR from the given logins. */
-export function githubPrAddReviewers(
+/** Request reviews on a change request. */
+export function sourceChangeAddReviewers(
   worktreePath: string,
   number: string,
   logins: string[],
 ): Promise<void> {
-  return invoke('github_pr_add_reviewers', { worktreePath, number, logins });
+  return invoke('source_change_add_reviewers', { worktreePath, number, logins });
 }
 
-/** Start work on an issue: create + link a branch and add it as a new worktree. */
-export function githubIssueDevelop(
+/** Start work on a work item in a new worktree (a provider-linked branch where
+ *  the provider links them, else a local branch). `branch` names it. */
+export function sourceWorkItemDevelop(
   repoId: string,
   number: string,
   branch?: string | null,
 ): Promise<WorktreeEntry> {
-  return invoke<WorktreeEntry>('github_issue_develop', {
+  return invoke<WorktreeEntry>('source_work_item_develop', {
     repoId,
     number,
     branch: branch ?? null,
   });
 }
 
-/** List recent workflow runs (optionally for a branch). */
-export function githubRunList(
+/** Recent pipeline runs (optionally for a branch). */
+export function sourcePipelineList(
   worktreePath: string,
   branch: string | null,
   limit: number,
-): Promise<RunListItem[]> {
-  return invoke<RunListItem[]>('github_run_list', { worktreePath, branch, limit });
+): Promise<PipelineRun[]> {
+  return invoke<PipelineRun[]>('source_pipeline_list', { worktreePath, branch, limit });
 }
 
-/** The log of a workflow run (`failed` = failed steps only). */
-export function githubRunLog(
+/** A run's log (`failed` = failed jobs only). */
+export function sourcePipelineLog(
   worktreePath: string,
   runId: string,
   failed: boolean,
 ): Promise<string> {
-  return invoke<string>('github_run_log', { worktreePath, runId, failed });
+  return invoke<string>('source_pipeline_log', { worktreePath, runId, failed });
 }
 
-/** Re-run a workflow run (`failed` = only failed jobs). */
-export function githubRunRerun(
+/** Re-run a run (`failed` = only failed jobs). */
+export function sourcePipelineRerun(
   worktreePath: string,
   runId: string,
   failed: boolean,
 ): Promise<void> {
-  return invoke('github_run_rerun', { worktreePath, runId, failed });
+  return invoke('source_pipeline_rerun', { worktreePath, runId, failed });
 }
 
-/** Cancel an in-progress workflow run. */
-export function githubRunCancel(worktreePath: string, runId: string): Promise<void> {
-  return invoke('github_run_cancel', { worktreePath, runId });
+/** Cancel a running run. */
+export function sourcePipelineCancel(worktreePath: string, runId: string): Promise<void> {
+  return invoke('source_pipeline_cancel', { worktreePath, runId });
 }
 
-/** The authenticated core REST rate limit (status-bar gauge). */
-export function githubRateLimit(): Promise<RateLimit> {
-  return invoke<RateLimit>('github_rate_limit');
+/** The provider's API quota (providers with `capabilities.rateLimit`). */
+export function sourceRateLimit(provider: SourceProviderId): Promise<RateLimit> {
+  return invoke<RateLimit>('source_rate_limit', { provider });
 }
 
-/** Count of unread GitHub notifications. */
-export function githubNotificationsCount(): Promise<number> {
-  return invoke<number>('github_notifications_count');
+/** Unread notifications (providers with `capabilities.notifications`). */
+export function sourceNotificationsCount(provider: SourceProviderId): Promise<number> {
+  return invoke<number>('source_notifications_count', { provider });
 }
 
-/** Clone a GitHub repo into `dest`; resolves to the destination path. */
-export function githubClone(repo: string, dest: string): Promise<string> {
-  return invoke<string>('github_clone', { repo, dest });
+/** Clone a repository with the provider's CLI; resolves to the destination. */
+export function sourceClone(provider: SourceProviderId, repo: string, dest: string): Promise<string> {
+  return invoke<string>('source_clone', { provider, repo, dest });
 }
 
-/** Draft a PR description via a local CLI agent, from the diff against `base` —
- *  the branch the PR targets, so the body describes the PR's own changes. The
- *  agent/model/language/instructions come from `AppSettings.github`, read on the
- *  backend (like `generateCommitMessage`), so the settings are the only source. */
-export function githubAiDraftPr(worktreePath: string, base?: string | null): Promise<string> {
-  return invoke<string>('github_ai_draft_pr', { worktreePath, base: base ?? null });
+/** Draft a change-request description via a local CLI agent, from the diff
+ *  against `base` — the branch it targets. The agent/model/language/instructions
+ *  come from `AppSettings.sourceControl`, read on the backend (like
+ *  `generateCommitMessage`), so the settings are the only source. */
+export function sourceAiDraftDescription(worktreePath: string, base?: string | null): Promise<string> {
+  return invoke<string>('source_ai_draft_description', { worktreePath, base: base ?? null });
 }
 
 /** Record one line into the app's own log (`<app-data>/logs/`). Used by the

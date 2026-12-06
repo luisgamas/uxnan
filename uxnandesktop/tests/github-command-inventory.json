@@ -1,7 +1,7 @@
 {
   "$comment": [
     "Command → outcome inventory of the GitHub integration: every `gh`",
-    "invocation `src-tauri/src/github.rs` can run, whether it mutates, what",
+    "invocation `src-tauri/src/source/github.rs` can run, whether it mutates, what",
     "confirmation stands in front of it, what parses its answer, who consumes",
     "it, and how it is validated. `tests/github-command-inventory.test.mjs`",
     "checks this file against the source: a public gh-backed function missing",
@@ -13,12 +13,12 @@
     "github_live.rs, run per docs/github-sandbox-runbook.md); `pending:` names",
     "what still blocks a first live execution."
   ],
-  "source": "src-tauri/src/github.rs",
+  "source": "src-tauri/src/source/github.rs",
   "updated": "2026-08-01 (first supervised live run executed — docs/github-validation.md → Supervised runs)",
   "functions": [
     {
       "fn": "status",
-      "tauriCommand": "github_status",
+      "tauriCommand": "source_status",
       "gh": "gh auth status --json hosts (fallback: gh auth status)",
       "kind": "read",
       "confirm": "none",
@@ -26,69 +26,68 @@
       "parser": "parse_auth_status_json / parse_auth_status (fallback)",
       "ui": "Settings → GitHub Account/Session panel; gates every GitHub surface (githubStore.available)",
       "validation": {
-        "contract": ["tests/fixtures/github/auth-status-json.json", "tests/fixtures/github/auth-status-text.json"],
-        "fake": ["src-tauri/tests/github_cli.rs"],
+        "contract": [
+          "tests/fixtures/github/auth-status-json.json",
+          "tests/fixtures/github/auth-status-text.json"
+        ],
+        "fake": [
+          "src-tauri/tests/github_cli.rs"
+        ],
         "live": "github_live_status_and_context_resolve_the_sandbox"
       }
     },
     {
-      "fn": "repo_context",
-      "tauriCommand": "github_repo_context",
-      "gh": "gh pr view --json number,title,state,isDraft,url,mergeable,reviewDecision,statusCheckRollup,headRefName (plus git remote/branch reads)",
+      "fn": "change_for_current",
+      "tauriCommand": "source_context",
+      "gh": "gh pr view --json number,title,state,isDraft,url,mergeable,reviewDecision,statusCheckRollup,headRefName",
       "kind": "read",
       "confirm": "none",
       "scopes": "repo (read)",
-      "parser": "pr_summary_from_json + check_summary_from_rollup",
-      "ui": "sidebar worktree PR badges; right-panel GitHub tab header",
+      "parser": "pr_summary_from_json + check_summary_from_rollup (the neutral layer adds provider, repository and capabilities)",
+      "ui": "sidebar worktree PR badges; dock source surface header",
       "validation": {
-        "contract": ["tests/fixtures/github/pr-summary-132.json"],
+        "contract": [
+          "tests/fixtures/github/pr-summary-132.json"
+        ],
         "live": "github_live_status_and_context_resolve_the_sandbox"
       }
     },
     {
-      "fn": "work_item_kind",
-      "tauriCommand": "github_work_item_kind",
+      "fn": "item_kind",
+      "tauriCommand": "source_item_kind",
       "gh": "gh api --hostname <host> repos/<owner>/<repo>/issues/<number>",
       "kind": "read",
       "confirm": "none",
       "scopes": "repo (read)",
-      "parser": "work_item_kind_from_json",
+      "parser": "item_kind_from_json",
       "ui": "project launcher first field: neutral #number routing to PR or Issue",
       "validation": {
-        "contract": ["src-tauri/src/github.rs"],
-        "fake": ["src-tauri/tests/github_cli.rs"]
-      }
-    },
-    {
-      "fn": "pr_branches",
-      "tauriCommand": "github_branches",
-      "gh": "gh repo view --json defaultBranchRef (plus git branch lists)",
-      "kind": "read",
-      "confirm": "none",
-      "scopes": "repo (read); degrades to git-only when signed out",
-      "parser": "inline defaultBranchRef.name extraction",
-      "ui": "CreatePrForm base/head pickers",
-      "validation": {
-        "contract": ["tests/fixtures/github/default-branch.json"],
-        "live": "github_live_status_and_context_resolve_the_sandbox"
+        "contract": [
+          "src-tauri/src/source/github.rs"
+        ],
+        "fake": [
+          "src-tauri/tests/github_cli.rs"
+        ]
       }
     },
     {
       "fn": "default_branch",
-      "tauriCommand": "(internal: github_branches, github_pr_checkout)",
+      "tauriCommand": "(internal: source_branches)",
       "gh": "gh repo view --json defaultBranchRef",
       "kind": "read",
       "confirm": "none",
-      "scopes": "repo (read); falls back to git's remote-HEAD probe",
+      "scopes": "repo (read); the neutral layer falls back to git's remote-HEAD probe",
       "parser": "inline defaultBranchRef.name extraction",
-      "ui": "CreatePrForm default base; PR-checkout dialog",
+      "ui": "CreateChangeForm default base; PR-checkout dialog",
       "validation": {
-        "contract": ["tests/fixtures/github/default-branch.json"]
+        "contract": [
+          "tests/fixtures/github/default-branch.json"
+        ]
       }
     },
     {
       "fn": "pr_list",
-      "tauriCommand": "github_pr_list",
+      "tauriCommand": "source_change_list",
       "gh": "gh pr list --json <fields> --state <s> --limit <n> [--search <q>]",
       "kind": "read",
       "confirm": "none",
@@ -96,14 +95,18 @@
       "parser": "pr_list_item_from_json",
       "ui": "GitHub view → Pull Requests; right-panel digest (5 recent)",
       "validation": {
-        "contract": ["tests/fixtures/github/pr-list.json"],
-        "fake": ["src-tauri/tests/github_cli.rs"],
+        "contract": [
+          "tests/fixtures/github/pr-list.json"
+        ],
+        "fake": [
+          "src-tauri/tests/github_cli.rs"
+        ],
         "live": "read live against luisgamas/uxnan during fixture capture"
       }
     },
     {
       "fn": "pr_view",
-      "tauriCommand": "github_pr_view",
+      "tauriCommand": "source_change_view",
       "gh": "gh pr view <n> --json <detail fields>",
       "kind": "read",
       "confirm": "none",
@@ -111,14 +114,18 @@
       "parser": "pr_detail_from_json (+ reviews/comments/commits/files helpers)",
       "ui": "PR review tab (Conversation + Files changed)",
       "validation": {
-        "contract": ["tests/fixtures/github/pr-view-132.json"],
-        "fake": ["src-tauri/tests/github_cli.rs"],
+        "contract": [
+          "tests/fixtures/github/pr-view-132.json"
+        ],
+        "fake": [
+          "src-tauri/tests/github_cli.rs"
+        ],
         "live": "github_live_pr_lifecycle_create_review_merge"
       }
     },
     {
       "fn": "pr_diff",
-      "tauriCommand": "github_pr_diff",
+      "tauriCommand": "source_change_diff",
       "gh": "gh pr diff <n>",
       "kind": "read",
       "confirm": "none",
@@ -126,12 +133,15 @@
       "parser": "passthrough → frontend splitCommitDiff ($lib/diffParse)",
       "ui": "PR review tab → Files changed",
       "validation": {
-        "contract": ["tests/fixtures/github/pr-diff-131.json", "src/lib/diffParse.test.ts"]
+        "contract": [
+          "tests/fixtures/github/pr-diff-131.json",
+          "src/lib/diffParse.test.ts"
+        ]
       }
     },
     {
       "fn": "pr_timeline",
-      "tauriCommand": "github_pr_timeline",
+      "tauriCommand": "source_timeline",
       "gh": "gh api repos/{owner}/{repo}/issues/<n>/timeline --paginate --cache 20s",
       "kind": "read",
       "confirm": "none",
@@ -139,13 +149,15 @@
       "parser": "timeline_events_from_json / map_timeline_event",
       "ui": "PR + issue conversation timelines",
       "validation": {
-        "contract": ["tests/fixtures/github/pr-timeline-132.json"],
+        "contract": [
+          "tests/fixtures/github/pr-timeline-132.json"
+        ],
         "live": "github_live_pr_lifecycle_create_review_merge"
       }
     },
     {
       "fn": "merge_info",
-      "tauriCommand": "github_merge_info",
+      "tauriCommand": "source_merge_info",
       "gh": "gh repo view --json <merge settings> + gh api repos/{owner}/{repo} + gh api repos/{owner}/{repo}/rules/branches/<base> + gh pr view <n> --json mergeStateStatus,mergeable,autoMergeRequest,headRefOid",
       "kind": "read",
       "confirm": "none",
@@ -164,7 +176,7 @@
     },
     {
       "fn": "labels",
-      "tauriCommand": "github_labels",
+      "tauriCommand": "source_labels",
       "gh": "gh label list --json name,color --limit 100",
       "kind": "read",
       "confirm": "none",
@@ -172,13 +184,15 @@
       "parser": "labels_from_json",
       "ui": "issue-create label picker",
       "validation": {
-        "contract": ["tests/fixtures/github/label-list.json"],
+        "contract": [
+          "tests/fixtures/github/label-list.json"
+        ],
         "live": "github_live_issue_lifecycle_is_verified_remotely"
       }
     },
     {
       "fn": "assignees",
-      "tauriCommand": "github_assignees",
+      "tauriCommand": "source_assignees",
       "gh": "gh api repos/{owner}/{repo}/assignees",
       "kind": "read",
       "confirm": "none",
@@ -191,7 +205,7 @@
     },
     {
       "fn": "issue_list",
-      "tauriCommand": "github_issue_list",
+      "tauriCommand": "source_work_item_list",
       "gh": "gh issue list --json <fields> --state <s> --limit <n> [--search <q>]",
       "kind": "read",
       "confirm": "none",
@@ -199,13 +213,15 @@
       "parser": "issue_list_item_from_json",
       "ui": "GitHub view → Issues; right-panel digest",
       "validation": {
-        "contract": ["tests/fixtures/github/issue-list.json"],
+        "contract": [
+          "tests/fixtures/github/issue-list.json"
+        ],
         "live": "github_live_issue_lifecycle_is_verified_remotely"
       }
     },
     {
       "fn": "issue_view",
-      "tauriCommand": "github_issue_view",
+      "tauriCommand": "source_work_item_view",
       "gh": "gh issue view <n> --json <detail fields>",
       "kind": "read",
       "confirm": "none",
@@ -218,7 +234,7 @@
     },
     {
       "fn": "run_list",
-      "tauriCommand": "github_run_list",
+      "tauriCommand": "source_pipeline_list",
       "gh": "gh run list --json <fields> --limit <n> [--branch <b>]",
       "kind": "read",
       "confirm": "none",
@@ -226,13 +242,15 @@
       "parser": "run_list_item_from_json",
       "ui": "GitHub view → Actions; right-panel CI digest",
       "validation": {
-        "contract": ["tests/fixtures/github/run-list.json"],
+        "contract": [
+          "tests/fixtures/github/run-list.json"
+        ],
         "live": "github_live_actions_dispatch_cancel_and_log"
       }
     },
     {
       "fn": "run_log",
-      "tauriCommand": "github_run_log",
+      "tauriCommand": "source_pipeline_log",
       "gh": "gh run view <id> --log [--log-failed]",
       "kind": "read",
       "confirm": "none",
@@ -245,7 +263,7 @@
     },
     {
       "fn": "rate_limit",
-      "tauriCommand": "github_rate_limit",
+      "tauriCommand": "source_rate_limit",
       "gh": "gh api rate_limit",
       "kind": "read",
       "confirm": "none",
@@ -253,13 +271,15 @@
       "parser": "rate_limit_from_json",
       "ui": "status-bar backend popover; Settings → GitHub",
       "validation": {
-        "contract": ["tests/fixtures/github/rate-limit.json"],
+        "contract": [
+          "tests/fixtures/github/rate-limit.json"
+        ],
         "live": "github_live_status_and_context_resolve_the_sandbox"
       }
     },
     {
       "fn": "notifications_count",
-      "tauriCommand": "github_notifications_count",
+      "tauriCommand": "source_notifications_count",
       "gh": "gh api notifications --jq length --cache 60s",
       "kind": "read",
       "confirm": "opt-in setting (an extra request)",
@@ -272,21 +292,23 @@
     },
     {
       "fn": "pr_create",
-      "tauriCommand": "github_pr_create",
+      "tauriCommand": "source_change_create",
       "gh": "gh pr create --title <t> --body <b> [--base <b>] [--head <h>] [--draft]",
       "kind": "mutation",
       "confirm": "Confirm PR actions setting (default ON) → confirm dialog; base==head blocked in code",
       "scopes": "repo",
       "parser": "stdout URL (the app returns it and re-reads the PR)",
-      "ui": "CreatePrForm (GitHub view + right panel)",
+      "ui": "CreateChangeForm (GitHub view + right panel)",
       "validation": {
-        "fake": ["src-tauri/tests/github_cli.rs"],
+        "fake": [
+          "src-tauri/tests/github_cli.rs"
+        ],
         "live": "github_live_pr_lifecycle_create_review_merge"
       }
     },
     {
       "fn": "pr_review",
-      "tauriCommand": "github_pr_review",
+      "tauriCommand": "source_change_review",
       "gh": "gh pr review <n> --approve|--request-changes|--comment [--body <b>]",
       "kind": "mutation",
       "confirm": "explicit verb button; comment verb requires a body (validated in code)",
@@ -294,13 +316,15 @@
       "parser": "exit status; stderr surfaced verbatim",
       "ui": "PR bottom action bar",
       "validation": {
-        "fake": ["src-tauri/tests/github_cli.rs"],
+        "fake": [
+          "src-tauri/tests/github_cli.rs"
+        ],
         "live": "github_live_pr_lifecycle_create_review_merge (comment + self-approval refusal); approve/request-changes pending: needs a second account"
       }
     },
     {
       "fn": "pr_comment",
-      "tauriCommand": "github_pr_comment",
+      "tauriCommand": "source_change_comment",
       "gh": "gh pr comment <n> --body <b>",
       "kind": "mutation",
       "confirm": "explicit send from the reply box; empty body blocked in code",
@@ -313,7 +337,7 @@
     },
     {
       "fn": "pr_close",
-      "tauriCommand": "github_pr_close",
+      "tauriCommand": "source_change_set_open",
       "gh": "gh pr close <n>",
       "kind": "mutation",
       "confirm": "explicit Close-PR button",
@@ -326,7 +350,7 @@
     },
     {
       "fn": "pr_reopen",
-      "tauriCommand": "github_pr_reopen",
+      "tauriCommand": "source_change_set_open",
       "gh": "gh pr reopen <n>",
       "kind": "mutation",
       "confirm": "explicit Reopen button (closed PRs only)",
@@ -339,7 +363,7 @@
     },
     {
       "fn": "pr_merge",
-      "tauriCommand": "github_pr_merge",
+      "tauriCommand": "source_change_merge",
       "gh": "gh pr merge <n> --merge|--squash|--rebase [--delete-branch] [--auto] [--admin] [--match-head-commit <sha>]",
       "kind": "mutation",
       "confirm": "merge confirm (setting, default ON); admin bypass behind a danger confirm naming the branch; auto+admin combination blocked in code; --match-head-commit always sent by the UI",
@@ -347,13 +371,16 @@
       "parser": "exit status; gh's refusal sentence surfaced verbatim",
       "ui": "merge panel",
       "validation": {
-        "fake": ["src-tauri/tests/github_cli.rs", "tests/fixtures/github/mutation-outcomes.json"],
+        "fake": [
+          "src-tauri/tests/github_cli.rs",
+          "tests/fixtures/github/mutation-outcomes.json"
+        ],
         "live": "github_live_pr_lifecycle_create_review_merge + github_live_stale_head_merge_is_refused + github_live_draft_refuses_merge_until_ready + github_live_ruleset_blocks_then_admin_bypass_merges; --auto arming pending: needs the sandbox's allow_auto_merge run"
       }
     },
     {
       "fn": "pr_disable_auto_merge",
-      "tauriCommand": "github_pr_disable_auto_merge",
+      "tauriCommand": "source_change_disable_auto_merge",
       "gh": "gh pr merge <n> --disable-auto",
       "kind": "mutation",
       "confirm": "explicit Turn-off button on an armed PR",
@@ -366,7 +393,7 @@
     },
     {
       "fn": "pr_update_branch",
-      "tauriCommand": "github_pr_update_branch",
+      "tauriCommand": "source_change_update_branch",
       "gh": "gh pr update-branch <n> [--rebase]",
       "kind": "mutation",
       "confirm": "explicit Update-branch button (BEHIND state)",
@@ -379,7 +406,7 @@
     },
     {
       "fn": "pr_ready",
-      "tauriCommand": "github_pr_ready",
+      "tauriCommand": "source_change_ready",
       "gh": "gh pr ready <n> [--undo]",
       "kind": "mutation",
       "confirm": "explicit Mark-ready / Convert-to-draft button",
@@ -392,7 +419,7 @@
     },
     {
       "fn": "pr_edit",
-      "tauriCommand": "github_pr_edit",
+      "tauriCommand": "source_change_edit",
       "gh": "gh pr edit <n> [--title <t>] [--body <b>]",
       "kind": "mutation",
       "confirm": "explicit save from the in-place editor; nothing-to-edit blocked in code",
@@ -405,7 +432,7 @@
     },
     {
       "fn": "issue_edit",
-      "tauriCommand": "github_issue_edit",
+      "tauriCommand": "source_work_item_edit",
       "gh": "gh issue edit <n> [--title <t>] [--body <b>]",
       "kind": "mutation",
       "confirm": "explicit save from the in-place editor",
@@ -418,7 +445,7 @@
     },
     {
       "fn": "pr_add_reviewers",
-      "tauriCommand": "github_pr_add_reviewers",
+      "tauriCommand": "source_change_add_reviewers",
       "gh": "gh pr edit <n> --add-reviewer <login>…",
       "kind": "mutation",
       "confirm": "explicit request from the reviewers row; logins validated (no flag-shaped values)",
@@ -431,7 +458,7 @@
     },
     {
       "fn": "issue_create",
-      "tauriCommand": "github_issue_create",
+      "tauriCommand": "source_work_item_create",
       "gh": "gh issue create --title <t> --body <b> [--label <l>]… [--assignee <a>]…",
       "kind": "mutation",
       "confirm": "explicit create from the issue form; labels/assignees validated (no flag-shaped values)",
@@ -444,7 +471,7 @@
     },
     {
       "fn": "issue_comment",
-      "tauriCommand": "github_issue_comment",
+      "tauriCommand": "source_work_item_comment",
       "gh": "gh issue comment <n> --body <b>",
       "kind": "mutation",
       "confirm": "explicit send; empty body blocked in code",
@@ -457,7 +484,7 @@
     },
     {
       "fn": "issue_close",
-      "tauriCommand": "github_issue_close",
+      "tauriCommand": "source_work_item_set_open",
       "gh": "gh issue close <n>",
       "kind": "mutation",
       "confirm": "explicit Close button",
@@ -470,7 +497,7 @@
     },
     {
       "fn": "issue_reopen",
-      "tauriCommand": "github_issue_reopen",
+      "tauriCommand": "source_work_item_set_open",
       "gh": "gh issue reopen <n>",
       "kind": "mutation",
       "confirm": "explicit Reopen button",
@@ -483,7 +510,7 @@
     },
     {
       "fn": "issue_develop",
-      "tauriCommand": "github_issue_develop",
+      "tauriCommand": "source_work_item_develop",
       "gh": "gh issue develop <n> --name <branch>",
       "kind": "mutation",
       "confirm": "worktree settings + confirmation dialog (branch name validated before git sees it)",
@@ -496,7 +523,7 @@
     },
     {
       "fn": "run_rerun",
-      "tauriCommand": "github_run_rerun",
+      "tauriCommand": "source_pipeline_rerun",
       "gh": "gh run rerun <id> [--failed]",
       "kind": "mutation",
       "confirm": "explicit Re-run / Re-run-failed button",
@@ -509,7 +536,7 @@
     },
     {
       "fn": "run_cancel",
-      "tauriCommand": "github_run_cancel",
+      "tauriCommand": "source_pipeline_cancel",
       "gh": "gh run cancel <id>",
       "kind": "mutation",
       "confirm": "explicit Cancel button",
@@ -522,7 +549,7 @@
     },
     {
       "fn": "clone",
-      "tauriCommand": "github_clone",
+      "tauriCommand": "source_clone",
       "gh": "gh repo clone <repo> <dest>",
       "kind": "read (network read; writes only to the local destination)",
       "confirm": "no UI surface yet (FOR-DEV: Clone-from-GitHub UI entry)",
@@ -531,6 +558,36 @@
       "ui": "none yet (backend + api wrapper only)",
       "validation": {
         "live": "clone_sandbox helper in every mutating github_live test"
+      }
+    },
+    {
+      "fn": "checkout_source",
+      "tauriCommand": "source_change_checkout",
+      "gh": "gh pr view <n> --json headRefName,headRepository,headRepositoryOwner,isCrossRepository,maintainerCanModify",
+      "kind": "read",
+      "confirm": "none (the checkout itself is confirmed in the worktree dialog)",
+      "scopes": "repo (read)",
+      "parser": "checkout_source_from_json",
+      "ui": "Check out to worktree: the new branch tracks the PR head (a fork through its own remote)",
+      "validation": {
+        "contract": [
+          "src-tauri/src/source/github.rs"
+        ]
+      }
+    },
+    {
+      "fn": "review_threads",
+      "tauriCommand": "source_review_threads",
+      "gh": "gh api graphql --hostname <host> -f query=<reviewThreads> -f owner -f name -F number",
+      "kind": "read",
+      "confirm": "none",
+      "scopes": "repo (read)",
+      "parser": "review_threads_from_json",
+      "ui": "Fix with agent: unresolved review threads handed to the workspace's agent chat (never resolved)",
+      "validation": {
+        "contract": [
+          "src-tauri/src/source/github.rs"
+        ]
       }
     }
   ]

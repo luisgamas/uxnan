@@ -1,0 +1,103 @@
+{
+  "$comment": "Hand-written from the GitLab REST API documentation and glab's source, because this endpoint answers only to a signed-in account even on a public project. NOT a capture: re-check it against a real signed-in response (FOR-HUMAN in uxnandesktop/FOR-HUMAN.md).",
+  "modeled": true,
+  "modeledFrom": "GET /projects/:id/merge_requests/:iid/notes?sort=asc&order_by=created_at (Notes API)",
+  "payload": [
+    {
+      "id": 3001,
+      "type": null,
+      "body": "added 1 commit\n\n<ul><li>3d7b9f29 - Share the command-denials header</li></ul>",
+      "attachment": null,
+      "author": {
+        "id": 11,
+        "username": "contributor-z",
+        "name": "Renovate-Bot",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/contributor-z"
+      },
+      "created_at": "2026-12-03T01:12:11.000Z",
+      "updated_at": "2026-12-03T01:12:11.000Z",
+      "system": true,
+      "noteable_id": 580417045,
+      "noteable_type": "MergeRequest",
+      "resolvable": false,
+      "confidential": false,
+      "internal": false,
+      "noteable_iid": 5042
+    },
+    {
+      "id": 3002,
+      "type": null,
+      "body": "Can we cover the macOS sandbox path in a test too?",
+      "attachment": null,
+      "author": {
+        "id": 12,
+        "username": "reviewer-a",
+        "name": "Reviewer-A",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/reviewer-a"
+      },
+      "created_at": "2026-12-03T02:00:00.000Z",
+      "updated_at": "2026-12-03T02:00:00.000Z",
+      "system": false,
+      "noteable_id": 580417045,
+      "noteable_type": "MergeRequest",
+      "resolvable": false,
+      "confidential": false,
+      "internal": false,
+      "noteable_iid": 5042
+    },
+    {
+      "id": 3003,
+      "type": null,
+      "body": "approved this merge request",
+      "attachment": null,
+      "author": {
+        "id": 12,
+        "username": "reviewer-a",
+        "name": "Reviewer-A",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/reviewer-a"
+      },
+      "created_at": "2026-12-03T03:00:00.000Z",
+      "updated_at": "2026-12-03T03:00:00.000Z",
+      "system": true,
+      "noteable_id": 580417045,
+      "noteable_type": "MergeRequest",
+      "resolvable": false,
+      "confidential": false,
+      "internal": false,
+      "noteable_iid": 5042
+    },
+    {
+      "id": 3004,
+      "type": null,
+      "body": "requested review from @reviewer-b",
+      "attachment": null,
+      "author": {
+        "id": 12,
+        "username": "reviewer-a",
+        "name": "Reviewer-A",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/reviewer-a"
+      },
+      "created_at": "2026-12-03T03:01:00.000Z",
+      "updated_at": "2026-12-03T03:01:00.000Z",
+      "system": true,
+      "noteable_id": 580417045,
+      "noteable_type": "MergeRequest",
+      "resolvable": false,
+      "confidential": false,
+      "internal": false,
+      "noteable_iid": 5042
+    }
+  ]
+}

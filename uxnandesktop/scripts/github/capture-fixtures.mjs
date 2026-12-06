@@ -4,10 +4,10 @@
  *
  * The GitHub layer's unit tests were written against hand-made JSON — JSON that
  * says what the author *believed* GitHub sends. This script closes that gap: it
- * runs the **same invocations `src-tauri/src/github.rs` runs**, against a real
+ * runs the **same invocations `src-tauri/src/source/github.rs` runs**, against a real
  * public repository, and freezes what actually came back under
  * `tests/fixtures/github/`. The Rust contract tests
- * (`src-tauri/src/github/fixture_tests.rs`) and the frontend ones then feed
+ * (`src-tauri/src/source/github/fixture_tests.rs`) and the frontend ones then feed
  * those captures to the **production parsers**, so "the parser handles GitHub's
  * real shapes" is a checked fact instead of a belief.
  *
@@ -42,7 +42,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(HERE, "..", "..", "tests", "fixtures", "github");
 
 // ---------------------------------------------------------------------------
-// The exact field lists production uses (mirrored from src-tauri/src/github.rs;
+// The exact field lists production uses (mirrored from src-tauri/src/source/github.rs;
 // the command each fixture records is the authority if they ever drift).
 // ---------------------------------------------------------------------------
 

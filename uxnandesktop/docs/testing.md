@@ -74,13 +74,17 @@ proves the leak exists and the second proves it is closed; `github_cli.rs` (13 t
 `tests/fixtures/github/mutation-outcomes.json` (each with its provenance), so
 merge refusals, degraded environments (signed out / offline / rate-limited /
 truncated JSON / old gh), the Windows `.cmd` resolution path and the
-non-interactive env all run for real with no network; and `github_live.rs`
+non-interactive env all run for real with no network; `gitlab_cli.rs` (6 tests)
+does the same for the **GitLab adapter** with a stand-in `glab` (merge argv and
+environment — TLS verification forced on, host variables removed —, a merge
+refused without its head commit, the CLI's own errors, a signed-out status and a
+missing `glab`); and `github_live.rs`
 holds the **supervised live suite** (every test `#[ignore]`, armed only by
 `UXNAN_GH_SANDBOX` naming the allowlisted sandbox — its 3 non-ignored tests
 prove the guard refuses everything else; procedure in
-[`github-sandbox-runbook.md`](github-sandbox-runbook.md)). **1,163 backend tests**
-in total — 727 unit tests in the app crate, 18 in `uxnan-control-protocol`, 4
-in `uxnan-control-client`, 11 in `uxnan-cli`, 314 in `uxnan-workspace-engine` (its git — libgit2 answers held to the CLI's —, the folder and git-directory watchers against the real platform watcher, libgit2 fast path, worktree placement and cleanup, and the headless runner and an automation's gate among them), 5 in `uxnan-host-protocol`, 39 in
+[`github-sandbox-runbook.md`](github-sandbox-runbook.md)). **1,216 backend tests**
+in total — 771 unit tests in the app crate, 18 in `uxnan-control-protocol`, 4
+in `uxnan-control-client`, 11 in `uxnan-cli`, 317 in `uxnan-workspace-engine` (its git — libgit2 answers held to the CLI's —, the folder and git-directory watchers against the real platform watcher, libgit2 fast path, worktree placement and cleanup, and the headless runner and an automation's gate among them), 5 in `uxnan-host-protocol`, 39 in
 `uxnan-host` (29 against the real daemon over its socket — a headless agent run answering from its folder and cancelled by name, and an automation's gate run in its folder, among them — among them the bridge it keeps running and its agents reaching the app's tools but never a hook, started again when it dies and let go when asked, a project's
 files listed, saved and searched on the host, its git read, staged and
 committed there, its worktrees made and removed there, and which agent a terminal runs
@@ -219,9 +223,14 @@ three workspace crates behind the control surface (`docs/control-api.md` → *Ve
 migration / backups (including a corrupt state file and an obstructed data
 directory failing cleanly instead of panicking), the GitHub layer's parsers —
 including **contract tests that feed them captured real `gh` output** frozen
-under `tests/fixtures/github/` (`src/github/fixture_tests.rs`; capture +
+under `tests/fixtures/github/` (`src/source/github/fixture_tests.rs`; capture +
 sanitization tool in `scripts/github/capture-fixtures.mjs`, status in
-[`github-validation.md`](github-validation.md)), git + worktree ops (including
+[`github-validation.md`](github-validation.md)) — and the GitLab adapter's against
+captured public gitlab.com responses under `tests/fixtures/gitlab/`
+(`src/source/gitlab/fixture_tests.rs`, `scripts/gitlab/capture-fixtures.mjs`;
+the endpoints that need a signed-in account are modeled and marked so), the
+provider-neutral layer (`src/source/`: the remote URL table, provider
+resolution, capabilities), git + worktree ops (including
 creation, opt-in branch
 cleanup on removal — local/remote/force — checking out an existing branch,
 staging, discard, hunk apply and commit against throwaway repos), the git2 fast
@@ -313,7 +322,7 @@ validation tooling** (`scripts/github/lib.test.mjs`: the sandbox allowlist's
 refusals as real child processes, capture sanitization, the read/mutation
 classifier), the **GitHub command inventory** check
 (`tests/github-command-inventory.test.mjs` — every gh-backed function in
-`github.rs` must have an inventoried row whose evidence exists), the
+`source/github.rs` must have an inventoried row whose evidence exists), the
 **quality matrix** check and the **platform support matrix**
 check (`tests/platform-support.test.mjs` — every platform claim backed by
 evidence that exists, and the announced level gated to it; see
@@ -321,7 +330,7 @@ evidence that exists, and the announced level gated to it; see
 (`tests/bundled-pets.test.mjs` — `BUILTIN_PET_IDS` and the packs in
 `static/pets/` are the same set, each manifest's id matches its folder, and
 each sheet divides exactly into the format's 192 × 208 cell; art nobody listed
-ships in every build and is never shown). **2,216 tests** across both
+ships in every build and is never shown). **2,208 tests** across both
 projects, config in `vitest.config.ts` / `vitest.dom.config.ts`.
 
 ### L2 — components (`dom`)
@@ -370,7 +379,10 @@ instead of quietly agreeing with a mock nobody updated.
 - `FilePreview.svelte.test.ts` — loose-table README GIFs resolve from Windows,
   macOS, Linux, and UNC document paths and render the returned animated image
   unchanged; `markdown.test.ts` covers multiple inline-HTML images in one table.
-- `GithubPanel.svelte.test.ts` — the dock's GitHub surface keeps its content
+- `SourcePanel.svelte.test.ts` — the dock's source surface names its provider in
+  its own words (GitHub and pull requests; a self-hosted GitLab with its host and
+  `MR !12`), tells a missing `glab` from a signed-out one, calls an unclaimed host
+  an unknown provider, keeps its content
   mounted while a poll re-reads the context, an unsubmitted **Create PR** form
   survives both a poll tick and an outright remount (each worktree keeping its
   own), **Cancel** is what discards it, and a worktree that really has no context

@@ -39,7 +39,8 @@ import { noteExternalChange } from "$lib/state/externalChangeRegistry";
 import { projects } from "$lib/state/projects.svelte";
 import { history } from "$lib/state/history.svelte";
 import { app } from "$lib/state/app.svelte";
-import { github } from "$lib/state/github.svelte";
+import { sourceControl } from "$lib/state/source.svelte";
+import { sourceText } from "$lib/source/presentation";
 import { toast, toastError } from "$lib/toast";
 import { i18n } from "$lib/i18n";
 import { isImagePath } from "$lib/diff";
@@ -126,6 +127,9 @@ class GitStore {
   /** Commits ahead / behind the upstream (for the push/pull bar). */
   ahead = $state(0);
   behind = $state(0);
+  /** The checked-out branch has no upstream yet, so the push button publishes
+   *  it (`push -u`) instead of waiting for `ahead > 0`, which never comes. */
+  unpublished = $state(false);
   /** A push/pull is in flight. */
   syncing = $state(false);
   syncingAction = $state<"push" | "pull" | null>(null);
@@ -200,21 +204,23 @@ class GitStore {
           (!hadHead && history.loadedHeadDiffers(ev.path, ev.head))
         ) {
           // A clean tree can still have a new HEAD (external commit/amend). The
-          // changed snapshot is the signal History and GitHub were missing.
+          // changed snapshot is the signal History and the source surface were missing.
           history.refreshIfLoaded(ev.path);
-          void github.refreshContext();
+          void sourceControl.refreshContext();
         }
 
         if (this.busy || this.committing || this.syncing || this.fetching) return;
         this.files = ev.files.map(classify);
         this.ahead = ev.ahead;
         this.behind = ev.behind;
+        this.unpublished = ev.unpublished;
         void this.loadNumstat(ev.path);
         // Keep the project card badge live too.
         projects.setStatus(ev.path, {
           dirty: ev.files.length,
           ahead: ev.ahead,
           behind: ev.behind,
+          unpublished: ev.unpublished,
         });
       });
     } catch {
@@ -247,6 +253,7 @@ class GitStore {
     this.awaitingHost = false;
     this.ahead = 0;
     this.behind = 0;
+    this.unpublished = false;
     if (pathChanged) {
       // Never display the previous worktree's files or line counts while the
       // newly selected path is still loading.
@@ -288,6 +295,7 @@ class GitStore {
       this.numstatSeq++;
       this.ahead = review.status.ahead;
       this.behind = review.status.behind;
+      this.unpublished = review.status.unpublished ?? false;
       // A host answers with its HEAD, so History can tell it is looking at an
       // older one without a second round trip.
       if (review.head !== null) {
@@ -476,7 +484,7 @@ class GitStore {
       this.resetComposer();
       history.refreshIfLoaded(path);
       await this.refresh();
-      void github.refreshContext();
+      void sourceControl.refreshContext();
       // Our own git actions move more than this worktree's card: a commit here
       // changes what a sibling worktree is ahead/behind by, and those cards are
       // only re-read by the background sweep.
@@ -504,7 +512,7 @@ class GitStore {
       if (action === "pull") this.noteWorkingTreeChanged(path, this.target);
       history.refreshIfLoaded(path);
       await this.refresh();
-      void github.refreshContext();
+      void sourceControl.refreshContext();
       projects.requestStatusSweep();
       toast.success(okMsg);
     } catch (e) {
@@ -516,8 +524,10 @@ class GitStore {
     }
   }
   async push(): Promise<void> {
-    await this.sync("push", i18n.t("toast.pushed"));
-    // The GitHub side of this reads *this* machine's repository, so it is only
+    // The backend publishes a branch with no upstream (`push -u`); say which
+    // of the two just happened.
+    await this.sync("push", i18n.t(this.unpublished ? "toast.published" : "toast.pushed"));
+    // The provider side of this reads *this* machine's repository, so it is only
     // offered for a worktree that is on it.
     if (!this.remote) await this.offerCreatePr();
   }
@@ -540,6 +550,7 @@ class GitStore {
       if (this.path === path) {
         this.ahead = st.ahead;
         this.behind = st.behind;
+        this.unpublished = st.unpublished ?? false;
         // Keep the project card badge in sync with the freshly fetched state.
         projects.setStatus(path, st);
       }
@@ -558,22 +569,29 @@ class GitStore {
     }
   }
 
-  /** After a push, if the branch is a GitHub repo with no PR yet, offer a "Create
-   *  PR" action (the Zed pattern). Best-effort; silent when GitHub is unavailable. */
+  /** After a push, if the branch's provider is signed in and the branch has no
+   *  change request yet, offer to create one. Best-effort; silent otherwise. */
   private async offerCreatePr(): Promise<void> {
     try {
-      await github.refreshContext();
-      const ctx = github.context;
-      if (github.available && ctx && ctx.branch && !ctx.pr) {
-        toast(i18n.t("github.toast.createPrPrompt"), {
+      await sourceControl.refreshContext();
+      const ctx = sourceControl.context;
+      if (
+        ctx &&
+        ctx.branch &&
+        !ctx.changeRequest &&
+        ctx.capabilities?.changeWrite &&
+        sourceControl.usable(ctx.provider)
+      ) {
+        const st = sourceText(ctx.provider);
+        toast(st.t("source.toast.createPrPrompt"), {
           action: {
-            label: i18n.t("github.pr.create"),
+            label: st.t("source.pr.create"),
             onClick: () => {
-              // Open the inline GitHub view (Pull Requests) for the active repo.
+              // Open the inline source view on change requests for the active repo.
               const p = projects.activeRepo?.path;
               if (!p) return;
-              void github.selectSectionRepo(p);
-              app.openGithubInline("pulls");
+              void sourceControl.selectSectionRepo(p);
+              app.openSourceInline("changes");
             },
           },
         });

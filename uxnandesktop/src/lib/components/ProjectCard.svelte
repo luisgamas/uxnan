@@ -11,8 +11,9 @@
   import { projects } from "$lib/state/projects.svelte";
   import { unread } from "$lib/state/unread.svelte";
   import { app } from "$lib/state/app.svelte";
-  import { github } from "$lib/state/github.svelte";
-  import type { GithubSection } from "$lib/state/app.svelte";
+  import { sourceControl } from "$lib/state/source.svelte";
+  import { providerIcon, sourceText } from "$lib/source/presentation";
+  import type { SourceSection } from "$lib/state/app.svelte";
   import { terminals } from "$lib/state/terminals.svelte";
   import { sameWorkspace } from "$lib/pathid";
   import { clipboardWrite } from "$lib/clipboard";
@@ -92,13 +93,18 @@
 
   const mainPath = $derived(projects.mainWorktree(repo.id)?.path ?? repo.path);
 
-  /** Open the inline GitHub view (center + right panels) scoped to this project —
-   *  the shared entry point every menu uses (`github.openSection`), so the card's
+  /** Open the inline source view (center + right panels) scoped to this project —
+   *  the shared entry point every menu uses (`source.openSection`), so the card's
    *  ⋯ menu and a worktree row's right-click land in exactly the same place. The
    *  left sidebar and browser panel stay put; a worktree click closes it. */
-  function openGithub(section: GithubSection) {
-    github.openSection(mainPath, section);
+  function openSource(section: SourceSection) {
+    sourceControl.openSection(mainPath, section);
   }
+
+  // The project's provider, once its context is read: the submenu wears its
+  // mark and words (pull vs merge requests).
+  const sourceProvider = $derived(sourceControl.contextFor(mainPath)?.provider ?? null);
+  const st = $derived(sourceText(sourceProvider));
 
   // Live-space aggregate for the collapsed card: terminals open across this
   // project's workspaces (main + every worktree), each key counted once.
@@ -503,25 +509,25 @@
           </DropdownMenu.Sub>
 
           {#if isGit}
-            <!-- GitHub for this project: opens the inline view (center + right
-                 panels) on the chosen pane, scoped to this repo. -->
+            <!-- The source view for this project: opens the inline view (center +
+                 right panels) on the chosen pane, scoped to this repo. -->
             <DropdownMenu.Sub>
               <DropdownMenu.SubTrigger class={text.menu}>
-                <Icon icon={GitPullRequestIcon} class={icon.button} />
-                {i18n.t("github.title")}
+                <Icon icon={providerIcon(sourceProvider)} class={icon.button} />
+                {st.t("source.title")}
               </DropdownMenu.SubTrigger>
               <DropdownMenu.SubContent width="standard">
-                <DropdownMenu.Item class={text.menu} onclick={() => openGithub("pulls")}>
+                <DropdownMenu.Item class={text.menu} onclick={() => openSource("changes")}>
                   <Icon icon={GitPullRequestIcon} class={icon.button} />
-                  {i18n.t("github.nav.pulls")}
+                  {st.t("source.nav.pulls")}
                 </DropdownMenu.Item>
-                <DropdownMenu.Item class={text.menu} onclick={() => openGithub("issues")}>
+                <DropdownMenu.Item class={text.menu} onclick={() => openSource("workItems")}>
                   <Icon icon={CircleDotIcon} class={icon.button} />
-                  {i18n.t("github.nav.issues")}
+                  {i18n.t("source.nav.issues")}
                 </DropdownMenu.Item>
-                <DropdownMenu.Item class={text.menu} onclick={() => openGithub("actions")}>
+                <DropdownMenu.Item class={text.menu} onclick={() => openSource("pipelines")}>
                   <Icon icon={PlayIcon} class={icon.button} />
-                  {i18n.t("github.nav.actions")}
+                  {st.t("source.nav.actions")}
                 </DropdownMenu.Item>
               </DropdownMenu.SubContent>
             </DropdownMenu.Sub>

@@ -561,7 +561,29 @@
             : i18n.t("rightPanel.commit")}
       </Button>
 
-      {#if git.ahead > 0 || git.behind > 0}
+      {#if git.unpublished}
+        <!-- A branch with no upstream (every new worktree branch) has no
+             ahead/behind to show: publishing it is the one sync action. -->
+        <TooltipSimple title={i18n.t("rightPanel.publishTip")}>
+          {#snippet children(tp)}
+            <Button
+              {...tp}
+              variant="outline"
+              size="sm"
+              class="mt-1.5 w-full"
+              disabled={git.syncing}
+              onclick={() => void git.push()}
+            >
+              {#if git.syncingAction === "push"}
+                <Spinner data-icon="inline-start" aria-label={i18n.t("common.loading")} />
+              {:else}
+                <Icon icon={ArrowUpIcon} data-icon="inline-start" />
+              {/if}
+              {i18n.t("rightPanel.publish")}
+            </Button>
+          {/snippet}
+        </TooltipSimple>
+      {:else if git.ahead > 0 || git.behind > 0}
         <div class="mt-1.5 flex gap-1.5">
           <TooltipSimple title={i18n.t("rightPanel.pull")}>
             {#snippet children(tp)}

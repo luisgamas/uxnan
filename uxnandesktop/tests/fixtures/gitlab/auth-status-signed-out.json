@@ -1,0 +1,10 @@
+{
+  "$comment": "Real output of `glab auth status --all --output json` on a machine where glab is installed but not signed in (it still exits non-zero with this JSON on stdout).",
+  "capturedWith": "glab auth status --all --output json",
+  "capturedAt": "2026-12-05",
+  "glabVersion": "glab 1.135.0",
+  "sanitized": [
+    "none needed: no account, no token"
+  ],
+  "payloadText": "{\"hosts\":[{\"host\":\"gitlab.com\",\"state\":\"error\",\"error\":\"GET https://gitlab.com/api/v4/user: 401 {message: 401 Unauthorized}\",\"token_source\":\"none\",\"git_protocol\":\"ssh\",\"api_protocol\":\"https\",\"api_endpoint\":\"https://gitlab.com/api/v4/\",\"graphql_endpoint\":\"https://gitlab.com/api/graphql/\"}]}"
+}

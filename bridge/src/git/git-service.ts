@@ -432,6 +432,8 @@ export class GitService {
         );
       }
     }
+    // FOR-DEV: GitHub only (`gh pr create`); a GitLab project needs a merge
+    // request through `glab` — see FOR-DEV.md → Handlers.
     const args = ['pr', 'create', '--title', title, '--body', body ?? '', '--head', branch];
     if (base) args.push('--base', base);
     const { stdout } = await runGh(cwd, args);
@@ -460,9 +462,31 @@ export class GitService {
     }
   }
 
+  /**
+   * Push `branch` to `remote`. A branch that tracks nothing yet (every new
+   * worktree branch) is published with `-u`, so it tracks what it was pushed
+   * to and the next status reports ahead/behind against it — the same thing
+   * the desktop's push does. A branch that already tracks an upstream keeps it.
+   */
   async push(cwd: string, remote: string, branch: string): Promise<GitPushResult> {
-    await runGit(cwd, ['push', remote, branch]);
+    const tracked = (await this.#branchUpstream(cwd, branch)) !== undefined;
+    await runGit(cwd, ['push', ...(tracked ? [] : ['-u']), remote, branch]);
     return { success: true, remote, branch };
+  }
+
+  /** The upstream `branch` tracks, or `undefined` when it has none. */
+  async #branchUpstream(cwd: string, branch: string): Promise<string | undefined> {
+    try {
+      const { stdout } = await runGit(cwd, [
+        'rev-parse',
+        '--abbrev-ref',
+        '--symbolic-full-name',
+        `${branch}@{upstream}`,
+      ]);
+      return stdout.trim() || undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async pull(cwd: string, remote?: string, branch?: string): Promise<GitPullResult> {

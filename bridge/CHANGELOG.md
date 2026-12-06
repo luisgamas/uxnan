@@ -129,6 +129,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   `~/.grok/config.toml` and the Claude settings behind it
   (`grokPermissionSource`): the thread's mode is set on the session now.
 
+### Fixed
+
+- **Pushing a new branch from the phone now makes it track the remote.**
+  `git/push` publishes a branch that tracks nothing with `-u`, so after the
+  first push the branch has an upstream and status reports ahead/behind
+  against it — the same as the desktop's **Publish branch**. A branch that
+  already tracks an upstream keeps it.
+
 ## [0.0.56-alpha.20261103] - 20261103
 ### Changed
 

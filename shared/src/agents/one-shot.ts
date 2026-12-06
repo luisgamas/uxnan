@@ -18,8 +18,10 @@ export const ONE_SHOT_PROMPT_OPENERS = [
   'Below is an excerpt of a terminal session with a coding agent.',
   // A commit message (the desktop).
   'Write a git commit message for the following staged changes.',
-  // A pull request body (the desktop).
+  // A change-request body (the desktop): a GitHub pull request, a GitLab
+  // merge request.
   'Write a GitHub pull request description in Markdown',
+  'Write a GitLab merge request description in Markdown',
 ] as const;
 
 /** Whether a session's first prompt is one of Uxnan's own one-shots. */

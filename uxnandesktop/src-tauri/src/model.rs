@@ -463,7 +463,8 @@ fn empty_starter_profiles() -> Vec<TerminalProfile> {
 pub enum DockSurface {
     Files,
     Git,
-    Github,
+    /// The source provider surface (GitHub, GitLab).
+    Source,
     Browser,
 }
 
@@ -540,7 +541,7 @@ pub struct AppSettings {
     pub left_sidebar_width: u32,
     pub right_sidebar_width: u32,
     pub left_sidebar_open: bool,
-    /// The right dock (Files · Git · GitHub · Browser), remembered per
+    /// The right dock (Files · Git · Source · Browser), remembered per
     /// workspace: whether it is open there, which surface it shows and which
     /// Git view. Replaces the one app-wide "right panel open" switch; a
     /// workspace with no entry starts with the dock closed.
@@ -734,11 +735,12 @@ pub struct AppSettings {
     /// attention class, 1–4). Persisted so the collapse survives a restart.
     #[serde(default)]
     pub sidebar_collapsed_lanes: Vec<u32>,
-    /// GitHub integration (the GitHub section + the right-panel GitHub tab). All
-    /// fields default, so older state loads unchanged; the token itself is never
-    /// stored here — `gh` owns it (see `github.rs`).
+    /// Source provider integration (the per-project source view + the dock's
+    /// source surface), shared by every provider. All fields default, so older
+    /// state loads unchanged; no token is ever stored here — the provider's
+    /// CLI owns it (see `source/`).
     #[serde(default)]
-    pub github: GithubSettings,
+    pub source_control: SourceControlSettings,
     /// "Open with" external editors/IDEs (the project-card / worktree /
     /// file-tree menus). Holds the user's custom editors and which auto-detected
     /// ones they hid; the detected set itself is a live PATH probe (`editors.rs`),
@@ -746,7 +748,7 @@ pub struct AppSettings {
     #[serde(default)]
     pub open_with: OpenWithSettings,
     /// Left-sidebar footer profile card (avatar, name, description); clicking it
-    /// opens the Settings / GitHub sections. Frontend-owned shape
+    /// opens the Settings sections. Frontend-owned shape
     /// (`SidebarProfile`), persisted opaquely. Absent by default.
     #[serde(default)]
     pub profile: Option<serde_json::Value>,
@@ -990,30 +992,30 @@ pub struct ExternalEditor {
     pub icon: Option<String>,
 }
 
-/// GitHub integration settings (Settings live in the GitHub section → Settings).
+/// Source provider settings (Settings → Source control), one set for every
+/// provider.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GithubSettings {
-    /// Show the contextual GitHub tab in the right panel (per-worktree PR/CI). When
-    /// `true` it appears only for GitHub repos; `false` hides it everywhere.
+pub struct SourceControlSettings {
+    /// Offer the dock's source surface (per-worktree change request / CI).
     #[serde(default = "default_true")]
     pub right_panel_tab: bool,
-    /// Show the GitHub status/quota button in the bottom status bar. Default on.
+    /// Show the provider readout (quota, unread count) in the status bar. Default on.
     #[serde(default = "default_true")]
     pub status_bar_enabled: bool,
-    /// How often (seconds) the active worktree's PR/CI context refreshes while the
-    /// window is focused. `0` = manual only. Default 45.
-    #[serde(default = "default_github_poll_seconds")]
+    /// How often (seconds) the active worktree's change-request/CI context
+    /// refreshes while the window is focused. `0` = manual only. Default 45.
+    #[serde(default = "default_source_poll_seconds")]
     pub poll_seconds: u32,
-    /// Poll the GitHub notifications count for the status-bar badge. Default off (an
-    /// extra request; opt-in).
+    /// Poll the unread notifications count for the status-bar badge (providers
+    /// that have one). Default off (an extra request; opt-in).
     #[serde(default)]
     pub notifications_enabled: bool,
-    /// Ask for confirmation before creating or merging a pull request (from both the
-    /// GitHub section and the right-panel tab). Default on.
+    /// Ask for confirmation before creating or merging a change request (from
+    /// both the source view and the dock). Default on.
     #[serde(default = "default_true")]
     pub confirm_pr: bool,
-    /// Agent id used to draft PR bodies / review summaries from a diff (same catalog
+    /// Agent id used to draft change-request bodies from a diff (same catalog
     /// as AI commit). `None` = the feature's AI button is hidden.
     #[serde(default)]
     pub ai_agent_id: Option<String>,
@@ -1035,12 +1037,12 @@ pub struct GithubSettings {
     pub ai_instructions: String,
 }
 
-impl Default for GithubSettings {
+impl Default for SourceControlSettings {
     fn default() -> Self {
         Self {
             right_panel_tab: true,
             status_bar_enabled: true,
-            poll_seconds: default_github_poll_seconds(),
+            poll_seconds: default_source_poll_seconds(),
             notifications_enabled: false,
             confirm_pr: true,
             ai_agent_id: None,
@@ -1052,8 +1054,8 @@ impl Default for GithubSettings {
     }
 }
 
-/// Default GitHub context poll interval (seconds).
-fn default_github_poll_seconds() -> u32 {
+/// Default source context poll interval (seconds).
+fn default_source_poll_seconds() -> u32 {
     45
 }
 
@@ -1497,7 +1499,7 @@ impl Default for AppSettings {
             sidebar_show_hidden: false,
             sidebar_group_by: default_group_by(),
             sidebar_collapsed_lanes: Vec::new(),
-            github: GithubSettings::default(),
+            source_control: SourceControlSettings::default(),
             open_with: OpenWithSettings::default(),
             profile: None,
             resources: ResourceSettings::default(),
@@ -2093,15 +2095,15 @@ mod tests {
     }
 
     #[test]
-    fn github_ai_defaults_off_and_back_compat() {
-        let cfg = GithubSettings::default();
+    fn source_control_ai_defaults_off_and_back_compat() {
+        let cfg = SourceControlSettings::default();
         assert!(!cfg.ai_enabled);
         assert!(cfg.ai_agent_id.is_none());
         assert_eq!(cfg.ai_language, "auto");
         assert!(cfg.ai_instructions.is_empty());
         // Settings persisted before the AI-PR knobs existed still load: the new
         // fields default rather than failing the whole settings read.
-        let cfg: GithubSettings = serde_json::from_str(
+        let cfg: SourceControlSettings = serde_json::from_str(
             r#"{"rightPanelTab":true,"statusBarEnabled":true,"pollSeconds":45,
                 "confirmPr":true,"aiAgentId":"claude"}"#,
         )

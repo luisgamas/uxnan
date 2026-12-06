@@ -24,7 +24,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::agentcli::{self, AgentModel};
 use crate::error::AppError;
-use crate::model::{AiCommitSettings, GithubSettings};
+use crate::model::{AiCommitSettings, SourceControlSettings};
+use crate::source::SourceProviderId;
 
 /// Maximum diff size (bytes) fed to the agent — avoids paying for a huge context
 /// on a sprawling changeset. It is no longer what keeps the prompt spawnable:
@@ -142,17 +143,22 @@ pub async fn generate(worktree_path: &str, cfg: &AiCommitSettings) -> Result<Str
     Ok(message)
 }
 
-/// Draft a GitHub pull-request description (Markdown) from a branch `diff`, using
-/// the GitHub-settings AI agent. Reuses the same one-shot, non-interactive agent
-/// runner as commit generation — no provider API/keys. The caller supplies the
-/// diff (branch-vs-base). Returns the sanitized body.
-pub async fn draft_pr(
+/// Draft a change-request description (Markdown) from a branch `diff`, using
+/// the source-control AI agent. Reuses the same one-shot, non-interactive
+/// agent runner as commit generation — no provider API/keys. The prompt names
+/// the provider's own term (a GitHub *pull request*, a GitLab *merge
+/// request*). The caller supplies the diff (branch-vs-base). Returns the
+/// sanitized body.
+pub async fn draft_change_request(
     worktree_path: &str,
-    cfg: &GithubSettings,
+    cfg: &SourceControlSettings,
+    provider: SourceProviderId,
     diff: &str,
 ) -> Result<String, AppError> {
     if !cfg.ai_enabled {
-        return Err(AppError::Invalid("AI PR authoring is disabled".to_string()));
+        return Err(AppError::Invalid(
+            "AI description drafting is disabled".to_string(),
+        ));
     }
     let agent = cfg.ai_agent_id.as_deref().unwrap_or("").trim();
     if agent.is_empty() {
@@ -167,10 +173,10 @@ pub async fn draft_pr(
     }
     if diff.trim().is_empty() {
         return Err(AppError::Invalid(
-            "no changes to summarize for the PR".to_string(),
+            "no changes to summarize for the description".to_string(),
         ));
     }
-    let prompt = build_pr_prompt(cfg, diff);
+    let prompt = build_change_prompt(cfg, provider, diff);
     let model = cfg.ai_model.as_deref().unwrap_or("");
     let raw = run_agent(agent, model, &prompt, worktree_path).await?;
     let body = sanitize_message(&raw);
@@ -182,14 +188,30 @@ pub async fn draft_pr(
     Ok(body)
 }
 
-/// Build the PR-body prompt. Pure, so the knobs are unit-tested without spawning
-/// a CLI (mirrors [`build_prompt`] for commit messages).
-fn build_pr_prompt(cfg: &GithubSettings, diff: &str) -> String {
-    let mut p = String::from(
-        "Write a GitHub pull request description in Markdown for the following \
+/// The first words of the change-request-body prompt, per provider. They are
+/// listed in `shared/src/agents/one-shot.ts` (`ONE_SHOT_PROMPT_OPENERS`) so a
+/// session this one-shot leaves behind is recognized as Uxnan's own and never
+/// listed as a conversation — change one there too.
+fn change_prompt_opener(provider: SourceProviderId) -> &'static str {
+    match provider {
+        SourceProviderId::Github => "Write a GitHub pull request description in Markdown",
+        SourceProviderId::Gitlab => "Write a GitLab merge request description in Markdown",
+    }
+}
+
+/// Build the change-request-body prompt. Pure, so the knobs are unit-tested
+/// without spawning a CLI (mirrors [`build_prompt`] for commit messages).
+fn build_change_prompt(
+    cfg: &SourceControlSettings,
+    provider: SourceProviderId,
+    diff: &str,
+) -> String {
+    let mut p = format!(
+        "{} for the following \
          changes. Start with a one-sentence summary, then a short bullet list of \
          what changed and why. Do not include a title line or a code fence around \
          the whole thing.\n",
+        change_prompt_opener(provider)
     );
     let lang = cfg.ai_language.trim();
     if !lang.is_empty() && !lang.eq_ignore_ascii_case("auto") {
@@ -647,7 +669,12 @@ mod tests {
         let openers = crate::agentcli::one_shot_openers();
         let opens = |p: &str| openers.iter().any(|o| p.starts_with(o.as_str()));
         assert!(opens(&build_prompt(&cfg(), "diff")), "commit prompt");
-        assert!(opens(&build_pr_prompt(&gh_cfg(), "diff")), "PR prompt");
+        for provider in [SourceProviderId::Github, SourceProviderId::Gitlab] {
+            assert!(
+                opens(&build_change_prompt(&source_cfg(), provider, "diff")),
+                "change-request prompt for {provider:?}"
+            );
+        }
     }
 
     fn cfg() -> AiCommitSettings {
@@ -662,31 +689,37 @@ mod tests {
         }
     }
 
-    fn gh_cfg() -> GithubSettings {
-        GithubSettings {
+    fn source_cfg() -> SourceControlSettings {
+        SourceControlSettings {
             ai_enabled: true,
             ai_agent_id: Some("claude".into()),
-            ..GithubSettings::default()
+            ..SourceControlSettings::default()
         }
     }
 
     #[test]
     fn pr_prompt_includes_diff_and_no_language_line_on_auto() {
-        let p = build_pr_prompt(&gh_cfg(), "diff --git a b\n+x");
+        let p = build_change_prompt(
+            &source_cfg(),
+            SourceProviderId::Github,
+            "diff --git a b\n+x",
+        );
         assert!(p.contains("pull request description in Markdown"));
         assert!(p.contains("diff --git a b"));
+        let gl = build_change_prompt(&source_cfg(), SourceProviderId::Gitlab, "diff");
+        assert!(gl.starts_with("Write a GitLab merge request description"));
         // The default language is "auto" — it must not leak in as a literal.
         assert!(!p.to_lowercase().contains("write the description in auto"));
     }
 
     #[test]
     fn pr_prompt_honors_language_and_instructions() {
-        let c = GithubSettings {
+        let c = SourceControlSettings {
             ai_language: "Spanish".into(),
             ai_instructions: "link the issue".into(),
-            ..gh_cfg()
+            ..source_cfg()
         };
-        let p = build_pr_prompt(&c, "diff");
+        let p = build_change_prompt(&c, SourceProviderId::Github, "diff");
         assert!(p.contains("Write the description in Spanish."));
         assert!(p.contains("Additional instructions: link the issue"));
     }
@@ -694,11 +727,15 @@ mod tests {
     #[tokio::test]
     async fn draft_pr_refuses_when_disabled() {
         // The master switch gates the backend too, not just the button's visibility.
-        let c = GithubSettings {
+        let c = SourceControlSettings {
             ai_enabled: false,
-            ..gh_cfg()
+            ..source_cfg()
         };
-        assert!(draft_pr(".", &c, "diff").await.is_err());
+        assert!(
+            draft_change_request(".", &c, SourceProviderId::Github, "diff")
+                .await
+                .is_err()
+        );
     }
 
     #[test]

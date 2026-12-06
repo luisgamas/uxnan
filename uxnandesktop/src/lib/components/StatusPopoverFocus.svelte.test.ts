@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { mountWithProviders, until } from "../../test/render";
 import { app } from "$lib/state/app.svelte";
-import { github } from "$lib/state/github.svelte";
+import { sourceControl } from "$lib/state/source.svelte";
 import { resources } from "$lib/state/resources.svelte";
 import { usage } from "$lib/state/usage.svelte";
 import { DEFAULT_SETTINGS } from "$lib/types";
@@ -32,7 +32,7 @@ beforeEach(() => {
   app.errorMessage = null;
   app.repos = [];
   app.settingsOpen = false;
-  github.status = null;
+  sourceControl.statuses = {};
   usage.stop();
   usage.byProvider = {};
   usage.loading = false;

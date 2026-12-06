@@ -157,9 +157,9 @@ export const KEY_ACTIONS: KeyAction[] = [
     menu: "view",
   },
   {
-    id: "dockGithub",
-    labelKey: "shortcuts.dockGithub",
-    descKey: "shortcuts.dockGithubDesc",
+    id: "dockSource",
+    labelKey: "shortcuts.dockSource",
+    descKey: "shortcuts.dockSourceDesc",
     category: "panels",
     default: "Mod+Shift+H",
     scope: "global",

@@ -1,7 +1,7 @@
 // Resource-mode policy engine — pure TS, no Svelte imports, no Tauri.
 //
 // One place answers "how much background work may run right now?": every
-// consumer (git status sweeps, GitHub/provider polling, orchestration
+// consumer (git status sweeps, source-provider polling, orchestration
 // concurrency, the resource monitor's history, the pet, workspace auto-sleep)
 // asks the resolved policy instead of reading settings and re-deriving its own
 // conditions. Three explicit presets (`efficient` / `balanced` / `performance`)
@@ -44,9 +44,9 @@ export interface ResourceCapabilities {
   /** Minimum gap between worktree-list reconcile polls (ms). `0` = every
    *  driver tick (the pre-mode behavior). */
   worktreeReconcileIntervalMs: number;
-  /** Multiplier over the user's GitHub poll interval (Settings → GitHub).
+  /** Multiplier over the user's source poll interval (Settings → Source control).
    *  `> 1` relaxes, `< 1` tightens — never below the hard floor. */
-  githubPollFactor: number;
+  sourcePollFactor: number;
   /** Multiplier over the user's provider-usage refresh interval. */
   usageRefreshFactor: number;
   /** Steps one orchestration run may execute concurrently. */
@@ -127,9 +127,9 @@ export const LIMITS = {
    *  visible panes need theirs too), so hidden terminals never hold more than
    *  half of that. */
   hiddenTerminalRenderers: { min: 0, max: 8 },
-  /** Effective GitHub poll floor (s) — "more frequent" must never mean
+  /** Effective source poll floor (s) — "more frequent" must never mean
    *  hammering the API. `0` (manual only) is always respected. */
-  githubPollFloorSeconds: 30,
+  sourcePollFloorSeconds: 30,
   /** Effective provider-usage refresh floor (min); `0` stays manual. */
   usageRefreshFloorMinutes: 1,
 } as const;
@@ -141,7 +141,7 @@ export const PRESETS: Record<ResourceProfile, ResourceCapabilities> = {
   efficient: {
     gitSweepIntervalMs: 45_000,
     worktreeReconcileIntervalMs: 10_000,
-    githubPollFactor: 4,
+    sourcePollFactor: 4,
     usageRefreshFactor: 3,
     orchestrationConcurrency: 2,
     orchestrationExtendedConcurrency: null,
@@ -156,7 +156,7 @@ export const PRESETS: Record<ResourceProfile, ResourceCapabilities> = {
   balanced: {
     gitSweepIntervalMs: 15_000,
     worktreeReconcileIntervalMs: 0,
-    githubPollFactor: 1,
+    sourcePollFactor: 1,
     usageRefreshFactor: 1,
     orchestrationConcurrency: 4,
     orchestrationExtendedConcurrency: null,
@@ -171,7 +171,7 @@ export const PRESETS: Record<ResourceProfile, ResourceCapabilities> = {
   performance: {
     gitSweepIntervalMs: 10_000,
     worktreeReconcileIntervalMs: 0,
-    githubPollFactor: 0.5,
+    sourcePollFactor: 0.5,
     usageRefreshFactor: 1,
     orchestrationConcurrency: 4,
     // "Fresher / more parallel" is allowed only against measured headroom —
@@ -309,17 +309,17 @@ export function resolveFromSettings(raw: unknown): ResolvedResourcePolicy {
 
 // --- consumer helpers ---------------------------------------------------------
 
-/** Effective GitHub poll interval (s) from the user's configured one. `0`
+/** Effective source poll interval (s) from the user's configured one. `0`
  *  (manual only) is always respected; anything else is scaled by the profile
  *  and floored so "more frequent" can never turn aggressive. */
-export function effectiveGithubPollSeconds(
+export function effectiveSourcePollSeconds(
   policy: ResolvedResourcePolicy,
   configuredSeconds: number,
 ): number {
   if (configuredSeconds <= 0) return 0;
   return Math.max(
-    LIMITS.githubPollFloorSeconds,
-    Math.round(configuredSeconds * policy.capabilities.githubPollFactor),
+    LIMITS.sourcePollFloorSeconds,
+    Math.round(configuredSeconds * policy.capabilities.sourcePollFactor),
   );
 }
 
@@ -374,7 +374,7 @@ export function effectiveOrchestrationConcurrency(
  *  surface owes the user an indicator plus a manual "refresh now" action. */
 export interface FreshnessRelaxations {
   git: boolean;
-  github: boolean;
+  source: boolean;
   usage: boolean;
 }
 
@@ -382,7 +382,7 @@ export function freshnessRelaxations(policy: ResolvedResourcePolicy): FreshnessR
   const balanced = PRESETS.balanced;
   return {
     git: policy.capabilities.gitSweepIntervalMs > balanced.gitSweepIntervalMs,
-    github: policy.capabilities.githubPollFactor > balanced.githubPollFactor,
+    source: policy.capabilities.sourcePollFactor > balanced.sourcePollFactor,
     usage: policy.capabilities.usageRefreshFactor > balanced.usageRefreshFactor,
   };
 }

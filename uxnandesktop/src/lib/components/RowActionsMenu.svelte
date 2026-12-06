@@ -8,7 +8,8 @@
   import * as ContextMenu from "$lib/components/ui/context-menu";
   import { app } from "$lib/state/app.svelte";
   import { projects } from "$lib/state/projects.svelte";
-  import { github } from "$lib/state/github.svelte";
+  import { sourceControl } from "$lib/state/source.svelte";
+  import { providerIcon, sourceText } from "$lib/source/presentation";
   import { terminals } from "$lib/state/terminals.svelte";
   import { resolveAgentDisplay } from "$lib/state/agentDisplay";
   import { clipboardWrite } from "$lib/clipboard";
@@ -97,15 +98,19 @@
   // machine only.
   // This machine's bridge, or a host's own while it is connected (`02g` §5.18).
   const chatLocal = $derived(bridges.offersChat(projects.targetForPath(path)));
-  // The owning project, for the GitHub submenu: its main-worktree path is what
+  // The owning project, for the source submenu: its main-worktree path is what
   // the inline view is scoped to (same value the project card passes). A non-git
-  // folder has no GitHub to offer.
+  // folder has no source provider to offer.
   const repo = $derived(repoId ? app.repos.find((r) => r.id === repoId) : undefined);
-  const githubPath = $derived(
+  const sourcePath = $derived(
     repo && repo.isGit !== false
       ? (projects.mainWorktree(repo.id)?.path ?? repo.path)
       : null,
   );
+  // That project's provider, when its context has been read: the submenu wears
+  // its mark and its words (pull vs merge requests).
+  const sourceProvider = $derived(sourceControl.contextFor(sourcePath)?.provider ?? null);
+  const st = $derived(sourceText(sourceProvider));
   /** The workspace key for this row — the pair (machine, path), which is what
    *  terminals are filed under. */
   const wsKey = $derived(projects.workspaceFor(path));
@@ -286,15 +291,15 @@
     </ContextMenu.SubContent>
   </ContextMenu.Sub>
 
-  {#if githubPath}
-    <!-- GitHub for the OWNING PROJECT (not this worktree): the same inline view
+  {#if sourcePath}
+    <!-- The source view for the OWNING PROJECT (not this worktree): the same inline view
          the project card's ⋯ menu opens, reachable from a row too — which is the
          only way in while the sidebar is grouped by status. The heading names the
          project so it's clear what the panes will be scoped to. -->
     <ContextMenu.Sub>
       <ContextMenu.SubTrigger class={text.menu}>
-        <Icon icon={GitPullRequestIcon} />
-        {i18n.t("github.title")}
+        <Icon icon={providerIcon(sourceProvider)} />
+        {st.t("source.title")}
       </ContextMenu.SubTrigger>
       <ContextMenu.SubContent width="standard">
         <!-- The heading MUST sit inside a Group: bits-ui resolves it through the
@@ -302,19 +307,19 @@
              submenu (it never renders). -->
         <ContextMenu.Group>
           <ContextMenu.GroupHeading class="max-w-56 truncate {text.menuLabel}">
-            {repo?.name ?? i18n.t("github.title")}
+            {repo?.name ?? st.t("source.title")}
           </ContextMenu.GroupHeading>
-          <ContextMenu.Item class={text.menu} onclick={() => github.openSection(githubPath, "pulls")}>
+          <ContextMenu.Item class={text.menu} onclick={() => sourceControl.openSection(sourcePath, "changes")}>
             <Icon icon={GitPullRequestIcon} />
-            {i18n.t("github.nav.pulls")}
+            {st.t("source.nav.pulls")}
           </ContextMenu.Item>
-          <ContextMenu.Item class={text.menu} onclick={() => github.openSection(githubPath, "issues")}>
+          <ContextMenu.Item class={text.menu} onclick={() => sourceControl.openSection(sourcePath, "workItems")}>
             <Icon icon={CircleDotIcon} />
-            {i18n.t("github.nav.issues")}
+            {i18n.t("source.nav.issues")}
           </ContextMenu.Item>
-          <ContextMenu.Item class={text.menu} onclick={() => github.openSection(githubPath, "actions")}>
+          <ContextMenu.Item class={text.menu} onclick={() => sourceControl.openSection(sourcePath, "pipelines")}>
             <Icon icon={PlayIcon} />
-            {i18n.t("github.nav.actions")}
+            {st.t("source.nav.actions")}
           </ContextMenu.Item>
         </ContextMenu.Group>
       </ContextMenu.SubContent>

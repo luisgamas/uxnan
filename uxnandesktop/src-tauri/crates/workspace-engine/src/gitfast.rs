@@ -92,27 +92,27 @@ pub fn status_files(path: &str) -> Result<Vec<FileChange>, git2::Error> {
 }
 
 /// Ahead/behind the upstream for the current branch (0/0 when detached or no
-/// upstream).
-fn ahead_behind(repo: &Repository) -> (u32, u32) {
+/// upstream), and whether a named branch has no upstream at all (unpublished).
+fn ahead_behind(repo: &Repository) -> (u32, u32, bool) {
     let Ok(head) = repo.head() else {
-        return (0, 0);
+        return (0, 0, false);
     };
     if !head.is_branch() {
-        return (0, 0);
+        return (0, 0, false);
     }
     let Some(local) = head.target() else {
-        return (0, 0);
+        return (0, 0, false);
     };
     let branch = Branch::wrap(head);
     let Ok(upstream) = branch.upstream() else {
-        return (0, 0);
+        return (0, 0, true);
     };
     let Some(up) = upstream.get().target() else {
-        return (0, 0);
+        return (0, 0, false);
     };
     repo.graph_ahead_behind(local, up)
-        .map(|(a, b)| (a as u32, b as u32))
-        .unwrap_or((0, 0))
+        .map(|(a, b)| (a as u32, b as u32, false))
+        .unwrap_or((0, 0, false))
 }
 
 /// Working-tree status summary (dirty count + ahead/behind).
@@ -176,11 +176,12 @@ fn summary(repo: &Repository) -> Result<WorktreeStatus, git2::Error> {
         .iter()
         .filter(|e| !e.status().contains(Status::IGNORED))
         .count() as u32;
-    let (ahead, behind) = ahead_behind(repo);
+    let (ahead, behind, unpublished) = ahead_behind(repo);
     Ok(WorktreeStatus {
         dirty,
         ahead,
         behind,
+        unpublished,
     })
 }
 
@@ -210,11 +211,12 @@ pub fn status_with_summary(
             worktree,
         });
     }
-    let (ahead, behind) = ahead_behind(&repo);
+    let (ahead, behind, unpublished) = ahead_behind(&repo);
     let summary = WorktreeStatus {
         dirty: files.len() as u32,
         ahead,
         behind,
+        unpublished,
     };
     // Reading HEAD is a ref lookup on the repository we already opened, not a
     // second working-tree scan. Including it in the watch snapshot lets the
@@ -468,6 +470,40 @@ mod tests {
         let st = worktree_status(&tmp.path().to_string_lossy()).unwrap();
         assert_eq!(st.dirty, 0);
         assert_eq!((st.ahead, st.behind), (0, 0));
+        // An unborn branch has nothing to publish yet.
+        assert!(!st.unpublished);
+    }
+
+    /// A branch is unpublished until it has an upstream; once it tracks one,
+    /// ahead/behind are measured against it instead.
+    #[test]
+    fn a_branch_is_unpublished_until_it_has_an_upstream() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let repo = Repository::init(dir).unwrap();
+        let mut cfg = repo.config().unwrap();
+        cfg.set_str("user.name", "Tester").unwrap();
+        cfg.set_str("user.email", "t@t").unwrap();
+        commit_file(&repo, dir, "a.txt", "one\n", "first");
+        let path = dir.to_string_lossy().to_string();
+        assert!(worktree_status(&path).unwrap().unpublished);
+
+        // A remote-tracking ref at HEAD, then the branch tracks it.
+        repo.remote("origin", "https://example.invalid/team/app.git")
+            .unwrap();
+        let head = repo.head().unwrap().target().unwrap();
+        let name = repo.head().unwrap().shorthand().unwrap().to_string();
+        repo.reference(&format!("refs/remotes/origin/{name}"), head, true, "test")
+            .unwrap();
+        let mut branch = repo.find_branch(&name, git2::BranchType::Local).unwrap();
+        branch
+            .set_upstream(Some(&format!("origin/{name}")))
+            .unwrap();
+        commit_file(&repo, dir, "a.txt", "one\ntwo\n", "second");
+
+        let st = worktree_status(&path).unwrap();
+        assert!(!st.unpublished);
+        assert_eq!((st.ahead, st.behind), (1, 0));
     }
 
     /// The one-scan `status_with_summary` must return exactly what the two
@@ -525,15 +561,19 @@ mod tests {
         let (before_files, before_status, before_head) = status_with_summary(&path).unwrap();
 
         // Simulate an agent/Git client committing outside Uxnan. Both status
-        // summaries remain all-zero (clean, no upstream); HEAD is the only
-        // signal that can invalidate the right-panel History cache.
+        // summaries stay identical (clean, no upstream, unpublished); HEAD is
+        // the only signal that can invalidate the right-panel History cache.
         commit_file(&repo, dir, "a.txt", "one\ntwo\n", "second");
         let (after_files, after_status, after_head) = status_with_summary(&path).unwrap();
 
         assert!(before_files.is_empty());
         assert!(after_files.is_empty());
-        assert_eq!(before_status, WorktreeStatus::default());
-        assert_eq!(after_status, WorktreeStatus::default());
+        let unpublished = WorktreeStatus {
+            unpublished: true,
+            ..WorktreeStatus::default()
+        };
+        assert_eq!(before_status, unpublished);
+        assert_eq!(after_status, unpublished);
         assert_ne!(before_head, after_head);
         assert_eq!(
             after_head,

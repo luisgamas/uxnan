@@ -3,7 +3,8 @@
   // accurate detail about the Rust backend connection. Color tracks the state
   // (green = connected, amber = connecting, red = unreachable).
   //
-  // GitHub's passive readout (unread notifications + API rate limit) lives in
+  // GitHub's passive readout (unread notifications + API rate limit — the two
+  // provider values only GitHub has, per its capabilities) lives in
   // this popover instead of its own status-bar button: both answer "how is the
   // app talking to the outside", and folding them together keeps the bar quiet.
   // Unread notifications stay passively visible as a dot on the trigger, so the
@@ -11,7 +12,8 @@
   import * as Popover from "$lib/components/ui/popover";
   import ResourceSummary from "$lib/components/ResourceSummary.svelte";
   import { app } from "$lib/state/app.svelte";
-  import { github } from "$lib/state/github.svelte";
+  import { sourceControl } from "$lib/state/source.svelte";
+  import { PRESENTATION } from "$lib/source/presentation";
   import { resources } from "$lib/state/resources.svelte";
   import { cn } from "$lib/utils";
   import { icon as iconSize, overlay, shell, text } from "$lib/design";
@@ -21,7 +23,6 @@
   // FOR-DEV: stand-in — `ServerIcon` is free on hugeicons.com but absent from
   // core-free-icons@4.2.3. Swap when it ships (FOR-DEV.md → Icons).
   import ServerIcon from "@hugeicons/core-free-icons/ServerStack01Icon";
-  import GitPullRequestIcon from "@hugeicons/core-free-icons/GitPullRequestIcon";
   import SettingsIcon from "@hugeicons/core-free-icons/Settings01Icon";
   import {
     shouldPreventStatusPopoverAutoFocus,
@@ -51,21 +52,21 @@
   // Same gate the standalone button had: the status-bar setting is on and `gh`
   // is installed + signed in (nothing to show otherwise).
   const showGithub = $derived(
-    (app.settings.github?.statusBarEnabled ?? true) && github.available,
+    (app.settings.sourceControl?.statusBarEnabled ?? true) && sourceControl.usable("github"),
   );
   // The unread count is only polled when its setting is on; without it the store
   // holds a stale zero, which must not be shown as fact.
   const showUnread = $derived(
-    showGithub && app.settings.github?.notificationsEnabled === true,
+    showGithub && app.settings.sourceControl?.notificationsEnabled === true,
   );
-  const unread = $derived(showUnread ? github.notifications : 0);
-  const rate = $derived(github.rateLimit);
+  const unread = $derived(showUnread ? sourceControl.notifications : 0);
+  const rate = $derived(sourceControl.rateLimit);
 
   // The trigger tooltip carries the unread count too — the dot says "something",
   // the tooltip says what.
   const triggerLabel = $derived(
     unread > 0
-      ? `${backend.label} · ${i18n.plural(unread, "status.githubUnreadOne", "status.githubUnreadOther")}`
+      ? `${backend.label} · ${i18n.plural(unread, "status.sourceUnreadOne", "status.sourceUnreadOther")}`
       : backend.label,
   );
 
@@ -93,8 +94,8 @@
       else void resources.close();
     }
     if (!next || !showGithub) return;
-    void github.refreshRateLimit();
-    if (showUnread) void github.refreshNotifications();
+    void sourceControl.refreshRateLimit();
+    if (showUnread) void sourceControl.refreshNotifications();
   }
 
   function onInteractOutside(event?: PointerEvent): void {
@@ -202,12 +203,12 @@
     {#if showGithub}
       <div class="flex flex-col gap-2 border-t border-border/60 p-3">
         <div class="flex items-center gap-1.5">
-          <Icon icon={GitPullRequestIcon} class="size-3.5 text-muted-foreground" />
-          <span class="text-sm font-medium text-foreground">{i18n.t("github.title")}</span>
+          <Icon icon={PRESENTATION.github.icon} class="size-3.5 text-muted-foreground" />
+          <span class="text-sm font-medium text-foreground">{PRESENTATION.github.name}</span>
         </div>
         {#if showUnread}
           <div class={overlay.dataRow}>
-            <span class={cn("min-w-0 truncate", text.meta)}>{i18n.t("status.githubUnread")}</span>
+            <span class={cn("min-w-0 truncate", text.meta)}>{i18n.t("status.sourceUnread")}</span>
             <span
               class={cn(
                 "shrink-0 font-medium tabular-nums",
@@ -220,7 +221,7 @@
           </div>
         {/if}
         <div class={overlay.dataRow}>
-          <span class={cn("min-w-0 truncate", text.meta)}>{i18n.t("github.account.rateLimit")}</span>
+          <span class={cn("min-w-0 truncate", text.meta)}>{i18n.t("source.account.rateLimit")}</span>
           <span class={cn("shrink-0 font-medium tabular-nums text-foreground", text.body)}>
             {#if rate}
               {rate.remaining} / {rate.limit}
@@ -237,11 +238,11 @@
         onclick={() => {
           closeReason = "navigation";
           open = false;
-          app.openSettings("github");
+          app.openSettings("source");
         }}
       >
         <Icon icon={SettingsIcon} class="size-3.5" />
-        {i18n.t("status.githubSettings")}
+        {i18n.t("status.sourceSettings")}
       </button>
     {/if}
   </Popover.Content>

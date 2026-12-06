@@ -156,9 +156,13 @@ Estas son las funcionalidades **estrictamente necesarias** para un ADE ligero qu
       `ModelPicker`, idioma, instrucciones),
       badges y lectura pasiva dentro del popover del backend en la barra de estado
       (sin leer + rate limit, punto en el icono del backend y fila hacia
-      Settings → GitHub); `src-tauri/src/github.rs`, `docs/github.md`).
-      **GitLab: pendiente** (el enfoque `gh`-centrico es
-      GitHub-only; ver `FOR-DEV.md → "GitHub integration — follow-ups"`).
+      Settings → Source control); `src-tauri/src/source/`, `docs/source-providers.md`).
+      **GitLab: done** — the same views and dock surface over a provider-neutral
+      layer (`source/model.rs`, capability-gated) with a `glab`-backed adapter
+      (merge requests, issues, pipelines, discussions, policy-driven head-guarded
+      merge), self-hosted instances counted only when `glab` is signed in to them,
+      and **Fix with agent** for failing checks and unresolved threads. Live
+      signed-in validation is still owed (`FOR-DEV.md → "Source providers"`).
 
 #### T3.3 - Navegador Embebido
 

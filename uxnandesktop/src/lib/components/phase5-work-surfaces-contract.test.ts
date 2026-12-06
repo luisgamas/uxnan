@@ -24,8 +24,8 @@ describe("phase-five work-surface contracts", () => {
   });
 
   it("keeps GitHub and automation rows on shared density roles", () => {
-    expect(source("GithubPanel.svelte")).toContain("row.list");
-    expect(source("GitHub.svelte")).toContain("row.list");
+    expect(source("SourcePanel.svelte")).toContain("row.list");
+    expect(source("SourceView.svelte")).toContain("row.list");
     expect(source("Automations.svelte")).toContain("row.settingsNav");
     expect(source("automations/AutomationList.svelte")).toContain("row.list");
     expect(source("automations/AutomationsOverview.svelte")).toContain("row.list");
@@ -35,9 +35,9 @@ describe("phase-five work-surface contracts", () => {
 
   it("does not reintroduce undersized interactive overrides", () => {
     const files = [
-      "GithubPanel.svelte",
-      "GitHub.svelte",
-      "CreatePrForm.svelte",
+      "SourcePanel.svelte",
+      "SourceView.svelte",
+      "CreateChangeForm.svelte",
       "Automations.svelte",
       "automations/AutomationEditor.svelte",
       "automations/AutomationList.svelte",
@@ -60,8 +60,8 @@ describe("phase-five work-surface contracts", () => {
   });
 
   it("exposes expanded state for custom work-surface disclosures", () => {
-    expect(source("GitHub.svelte")).toContain("aria-expanded={ciOpen}");
-    expect(source("GitHub.svelte")).toContain("aria-expanded={Boolean(expandedFiles");
+    expect(source("SourceView.svelte")).toContain("aria-expanded={ciOpen}");
+    expect(source("SourceView.svelte")).toContain("aria-expanded={Boolean(expandedFiles");
     expect(source("automations/StepVariablePicker.svelte")).toContain("aria-expanded={isOpen}");
     expect(source("automations/StepVariablePicker.svelte")).toContain("aria-expanded={runOpen}");
     expect(source("orchestration/StepContextPicker.svelte")).toContain("aria-expanded={isOpen}");

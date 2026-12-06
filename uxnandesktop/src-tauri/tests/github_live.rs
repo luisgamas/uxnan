@@ -34,7 +34,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use uxnan_desktop_lib::github;
+use uxnan_desktop_lib::source::{self, github};
 
 /// The one repository this suite may mutate. Must match
 /// `scripts/github/lib.mjs` (`SANDBOX_REPO`) — the harness that builds it.
@@ -187,10 +187,13 @@ async fn clone_sandbox(tmp: &tempfile::TempDir, repo: &str) -> PathBuf {
     let dest = tmp.path().join("sandbox");
     let dest_str = dest.to_string_lossy().to_string();
     github::clone(repo, &dest_str).await.expect("clone sandbox");
-    let ctx = github::repo_context(&dest_str)
+    let ctx = source::context(&dest_str)
         .await
         .expect("the clone is a GitHub repo");
-    assert_eq!(ctx.name_with_owner, repo, "the clone tracks the sandbox");
+    assert_eq!(
+        ctx.repository.full_path, repo,
+        "the clone tracks the sandbox"
+    );
     dest
 }
 
@@ -224,7 +227,7 @@ async fn github_live_status_and_context_resolve_the_sandbox() {
     let repo = sandbox();
     assert_sandbox_marker(&repo);
     let status = github::status().await;
-    assert!(status.gh_installed && status.authenticated, "{status:?}");
+    assert!(status.cli_installed && status.authenticated, "{status:?}");
     assert!(
         status.scopes.iter().any(|s| s == "repo"),
         "the repo scope is what every write below needs: {:?}",
@@ -233,7 +236,7 @@ async fn github_live_status_and_context_resolve_the_sandbox() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = clone_sandbox(&tmp, &repo).await;
     let dir = dir.to_string_lossy();
-    let branches = github::pr_branches(&dir).await.expect("branches");
+    let branches = source::branches(&dir).await.expect("branches");
     assert!(
         !branches.remote.is_empty(),
         "the sandbox has pushed branches"
@@ -349,7 +352,7 @@ async fn github_live_pr_lifecycle_create_review_merge() {
 
     let detail = github::pr_view(&dir, &number).await.expect("pr view");
     assert_eq!(detail.state, "OPEN");
-    assert_eq!(detail.head_ref_name.as_deref(), Some(branch.as_str()));
+    assert_eq!(detail.head_branch.as_deref(), Some(branch.as_str()));
 
     github::pr_comment(&dir, &number, "Conversation comment from the live suite.")
         .await
@@ -693,7 +696,7 @@ async fn github_live_actions_dispatch_cancel_and_log() {
             .iter()
             .find(|r| r.status == "in_progress" || r.status == "queued")
         {
-            run_id = Some(r.database_id.to_string());
+            run_id = Some(r.id.to_string());
             break;
         }
     }
@@ -706,7 +709,7 @@ async fn github_live_actions_dispatch_cancel_and_log() {
         let runs = github::run_list(&dir, None, 20).await.expect("run list");
         if runs
             .iter()
-            .any(|r| r.database_id.to_string() == run_id && r.status == "completed")
+            .any(|r| r.id.to_string() == run_id && r.status == "completed")
         {
             cancelled = true;
             break;

@@ -1,0 +1,132 @@
+{
+  "$comment": "Frozen capture of a real GitLab REST response (the body `glab api` prints) for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/gitlab-org%2Feditor-extensions%2Fgitlab-lsp/merge_requests?source_branch=fix-cli-subagent-tool-call-shown-twice&state=opened&per_page=1",
+  "capturedFrom": "gitlab-org/editor-extensions/gitlab-lsp",
+  "capturedAt": "2026-12-05",
+  "sanitized": [
+    "description bodies replaced with (redacted)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payload": [
+    {
+      "id": 582249361,
+      "iid": 5089,
+      "project_id": 46519181,
+      "title": "fix(cli): a sub-agent's tool call shows once in its session",
+      "description": "(redacted)",
+      "state": "opened",
+      "created_at": "2026-12-05T20:51:56.830Z",
+      "updated_at": "2026-12-05T22:09:36.764Z",
+      "merged_by": null,
+      "merge_user": null,
+      "merged_at": null,
+      "closed_by": null,
+      "closed_at": null,
+      "target_branch": "main",
+      "source_branch": "fix-cli-subagent-tool-call-shown-twice",
+      "user_notes_count": 7,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "id": 36546869,
+        "username": "mltheuser.gitlab",
+        "public_email": "",
+        "name": "Malte Heuser",
+        "state": "active",
+        "locked": false,
+        "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/36546869/avatar.png?v=1796503465",
+        "web_url": "https://gitlab.com/mltheuser.gitlab",
+        "bot": false
+      },
+      "assignees": [
+        {
+          "id": 36546869,
+          "username": "mltheuser.gitlab",
+          "public_email": "",
+          "name": "Malte Heuser",
+          "state": "active",
+          "locked": false,
+          "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/36546869/avatar.png?v=1796503465",
+          "web_url": "https://gitlab.com/mltheuser.gitlab"
+        }
+      ],
+      "assignee": {
+        "id": 36546869,
+        "username": "mltheuser.gitlab",
+        "public_email": "",
+        "name": "Malte Heuser",
+        "state": "active",
+        "locked": false,
+        "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/36546869/avatar.png?v=1796503465",
+        "web_url": "https://gitlab.com/mltheuser.gitlab"
+      },
+      "reviewers": [
+        {
+          "id": 21826781,
+          "username": "GitLabDuo",
+          "public_email": null,
+          "name": "GitLab Duo",
+          "state": "active",
+          "locked": false,
+          "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/21826781/duo-bot.png?v=1795174401",
+          "web_url": "https://gitlab.com/GitLabDuo"
+        }
+      ],
+      "source_project_id": 46519181,
+      "target_project_id": 46519181,
+      "labels": [
+        "Editor Extensions::Language Server",
+        "category:duo cli",
+        "devops::ai clients",
+        "group::developer clients",
+        "section::ai",
+        "test-code-risk::medium",
+        "test-docs-risk::medium",
+        "test-gitlab-bot::category::project-rules",
+        "test-gitlab-bot::manual-approve",
+        "test-gitlab-bot::risk::medium",
+        "test-specs-risk::medium",
+        "type::bug"
+      ],
+      "draft": false,
+      "imported": false,
+      "imported_from": "none",
+      "work_in_progress": false,
+      "milestone": null,
+      "merge_when_pipeline_succeeds": false,
+      "merge_status": "can_be_merged",
+      "detailed_merge_status": "not_approved",
+      "merge_after": null,
+      "sha": "b94b874ed53b4a81c1ad999a016f925614576a29",
+      "merge_commit_sha": null,
+      "squash_commit_sha": null,
+      "discussion_locked": null,
+      "should_remove_source_branch": null,
+      "force_remove_source_branch": true,
+      "prepared_at": "2026-12-05T20:52:00.475Z",
+      "reference": "!5089",
+      "references": {
+        "short": "!5089",
+        "relative": "!5089",
+        "full": "gitlab-org/editor-extensions/gitlab-lsp!5089"
+      },
+      "web_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/merge_requests/5089",
+      "time_stats": {
+        "time_estimate": 0,
+        "total_time_spent": 0,
+        "human_time_estimate": null,
+        "human_total_time_spent": null
+      },
+      "squash": true,
+      "squash_on_merge": true,
+      "task_completion_status": {
+        "count": 4,
+        "completed_count": 1
+      },
+      "has_conflicts": false,
+      "blocking_discussions_resolved": true,
+      "approvals_before_merge": null
+    }
+  ]
+}

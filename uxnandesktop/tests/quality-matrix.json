@@ -144,7 +144,7 @@
       ],
       "planned": [],
       "evidence": {
-        "L1": "src/lib/branchName.test.ts, src/lib/pathid.test.ts, src/lib/githubInput.test.ts",
+        "L1": "src/lib/branchName.test.ts, src/lib/pathid.test.ts, src/lib/source/input.test.ts",
         "L2": "src/lib/components/DirectoryPicker.svelte.test.ts, src/lib/components/LauncherDialog.svelte.test.ts, src/lib/state/projects.svelte.test.ts",
         "L3": "src-tauri/crates/workspace-engine/src/git.rs #[cfg(test)] against throwaway repos",
         "L4": "tests/e2e/specs/worktree.e2e.mjs"
@@ -298,7 +298,7 @@
     },
     {
       "id": "github",
-      "flow": "GitHub read and write",
+      "flow": "Source providers (GitHub, GitLab) read and write",
       "owner": "desktop",
       "covered": [
         "L1",
@@ -310,8 +310,8 @@
       ],
       "evidence": {
         "L1": "src/lib/markdown.test.ts, src/lib/diffParse.test.ts (contract tests against captured real gh output in tests/fixtures/github/), scripts/github/lib.test.mjs (the sandbox allowlist + capture sanitizer), tests/github-command-inventory.test.mjs (the command inventory vs the source)",
-        "L2": "src/lib/components/GithubPanel.svelte.test.ts, src/lib/components/GitHubWorkItemPicker.svelte.test.ts, src/lib/components/GithubWorktreeDialog.svelte.test.ts, src/lib/state/projects.svelte.test.ts",
-        "L3": "src-tauri/src/github/fixture_tests.rs (production parsers against the captured real payloads), src-tauri/tests/github_cli.rs (the production runner through real child processes: merge refusals, degraded environments, .cmd resolution, env hygiene), tests/fixtures/fixtures.test.mjs (the fake gh itself, incl. scripted outcomes)"
+        "L2": "src/lib/components/SourcePanel.svelte.test.ts, src/lib/components/SourceItemPicker.svelte.test.ts, src/lib/components/SourceWorktreeDialog.svelte.test.ts, src/lib/state/projects.svelte.test.ts",
+        "L3": "src-tauri/src/source/github/fixture_tests.rs (production parsers against the captured real payloads), src-tauri/tests/github_cli.rs and src-tauri/tests/gitlab_cli.rs (the production runner through real child processes: merge refusals, degraded environments, .cmd resolution, env hygiene), src-tauri/src/source/gitlab/fixture_tests.rs (the GitLab parsers against captured gitlab.com payloads), tests/fixtures/fixtures.test.mjs (the fake gh itself, incl. scripted outcomes)"
       },
       "platforms": {
         "windows": "read side validated on captured real data; write side offline-validated AND live-validated 2026-08-01 (supervised sandbox run, 7/7 live tests green, refusal texts re-captured)",

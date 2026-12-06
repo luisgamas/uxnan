@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  effectiveGithubPollSeconds,
+  effectiveSourcePollSeconds,
   effectiveOrchestrationConcurrency,
   effectiveUsageRefreshMinutes,
   freshnessRelaxations,
@@ -37,7 +37,7 @@ describe("presets", () => {
     expect(PRESETS.balanced).toEqual({
       gitSweepIntervalMs: 15_000,
       worktreeReconcileIntervalMs: 0,
-      githubPollFactor: 1,
+      sourcePollFactor: 1,
       usageRefreshFactor: 1,
       orchestrationConcurrency: 4,
       orchestrationExtendedConcurrency: null,
@@ -65,7 +65,7 @@ describe("presets", () => {
     const b = PRESETS.balanced;
     expect(e.gitSweepIntervalMs).toBeGreaterThan(b.gitSweepIntervalMs);
     expect(e.worktreeReconcileIntervalMs).toBeGreaterThan(b.worktreeReconcileIntervalMs);
-    expect(e.githubPollFactor).toBeGreaterThan(b.githubPollFactor);
+    expect(e.sourcePollFactor).toBeGreaterThan(b.sourcePollFactor);
     expect(e.usageRefreshFactor).toBeGreaterThan(b.usageRefreshFactor);
     expect(e.orchestrationConcurrency).toBeLessThan(b.orchestrationConcurrency);
     expect(e.resourceHistorySeconds).toBeLessThan(b.resourceHistorySeconds);
@@ -164,7 +164,7 @@ describe("normalizeResourceMode", () => {
         workspaceAutoSleep: "sometimes", // not a level
         petFlavour: 1, // wrong type
         turboBoost: true, // unknown capability
-        githubPollFactor: 0, // a real capability, but not overridable
+        sourcePollFactor: 0, // a real capability, but not overridable
       },
     });
     expect(mode.overrides).toEqual({});
@@ -249,15 +249,15 @@ describe("resolvePolicy", () => {
 
 describe("effective poll intervals", () => {
   it("scales the GitHub interval by profile, keeping 0 = manual", () => {
-    expect(effectiveGithubPollSeconds(policyFor({ profile: "balanced" }), 45)).toBe(45);
-    expect(effectiveGithubPollSeconds(policyFor({ profile: "efficient" }), 45)).toBe(180);
-    expect(effectiveGithubPollSeconds(policyFor({ profile: "performance" }), 45)).toBe(30);
-    expect(effectiveGithubPollSeconds(policyFor({ profile: "efficient" }), 0)).toBe(0);
+    expect(effectiveSourcePollSeconds(policyFor({ profile: "balanced" }), 45)).toBe(45);
+    expect(effectiveSourcePollSeconds(policyFor({ profile: "efficient" }), 45)).toBe(180);
+    expect(effectiveSourcePollSeconds(policyFor({ profile: "performance" }), 45)).toBe(30);
+    expect(effectiveSourcePollSeconds(policyFor({ profile: "efficient" }), 0)).toBe(0);
   });
 
   it("never lets performance push GitHub below the hard floor", () => {
-    expect(effectiveGithubPollSeconds(policyFor({ profile: "performance" }), 31)).toBe(
-      LIMITS.githubPollFloorSeconds,
+    expect(effectiveSourcePollSeconds(policyFor({ profile: "performance" }), 31)).toBe(
+      LIMITS.sourcePollFloorSeconds,
     );
   });
 
@@ -327,17 +327,17 @@ describe("freshness relaxations", () => {
   it("efficient relaxes git, GitHub and usage; balanced and performance relax nothing", () => {
     expect(freshnessRelaxations(policyFor({ profile: "efficient" }))).toEqual({
       git: true,
-      github: true,
+      source: true,
       usage: true,
     });
     expect(freshnessRelaxations(policyFor({ profile: "balanced" }))).toEqual({
       git: false,
-      github: false,
+      source: false,
       usage: false,
     });
     expect(freshnessRelaxations(policyFor({ profile: "performance" }))).toEqual({
       git: false,
-      github: false,
+      source: false,
       usage: false,
     });
   });

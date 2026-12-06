@@ -36,7 +36,7 @@ describe("phase-five chrome and dialog contracts", () => {
   it("keeps every workspace view's back button in the shared workspace header", () => {
     // Settings, Automations and the GitHub view share one appbar, so they keep
     // one height and one back button — fixed above the view, never scrolled away.
-    for (const name of ["Settings.svelte", "Automations.svelte", "GitHub.svelte"]) {
+    for (const name of ["Settings.svelte", "Automations.svelte", "SourceView.svelte"]) {
       const source = component(name);
       expect(source, name).toContain("<WorkspaceAppBar");
     }
@@ -58,7 +58,7 @@ describe("phase-five chrome and dialog contracts", () => {
     expect(terminal).toContain("stripInsets(g.rect)");
     expect(terminal).toContain("!app.settings.leftSidebarOpen");
     expect(terminal).toContain("!dock.isOpen()");
-    const github = component("GitHub.svelte");
+    const github = component("SourceView.svelte");
     expect(github).toContain("edges={{ left: !app.settings.leftSidebarOpen, right: !dock.isOpen() }}");
     expect(component("Dock.svelte")).toContain("titlebarInsets({ left: false, right: true }, isMac)");
     expect(github).not.toMatch(/pr-\[\d+px\]/);

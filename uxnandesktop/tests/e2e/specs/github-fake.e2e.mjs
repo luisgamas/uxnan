@@ -39,8 +39,8 @@ describe("GitHub against the fake gh (opt-in)", () => {
   });
 
   it("reports the fixture account through the whole status chain", async () => {
-    const status = await invoke("github_status");
-    assert.equal(status.ghInstalled, true, "the shim resolves as an installed gh");
+    const status = await invoke("source_status", { provider: "github" });
+    assert.equal(status.cliInstalled, true, "the shim resolves as an installed gh");
     assert.equal(status.authenticated, true);
     assert.equal(status.login, "fixture-user");
     assert.ok(Array.isArray(status.scopes) && status.scopes.includes("repo"), `scopes: ${status.scopes}`);
@@ -48,7 +48,7 @@ describe("GitHub against the fake gh (opt-in)", () => {
 
   it("lists the captured real PRs for the seeded repo", async () => {
     const facts = factsFor(PROFILE_DATA);
-    const rows = await invoke("github_pr_list", {
+    const rows = await invoke("source_change_list", {
       worktreePath: facts.repoDir,
       state: "all",
       search: null,
@@ -62,14 +62,14 @@ describe("GitHub against the fake gh (opt-in)", () => {
 
   it("reads the captured rate limit for the status readout", async () => {
     const facts = factsFor(PROFILE_DATA);
-    const limit = await invoke("github_rate_limit");
+    const limit = await invoke("source_rate_limit", { provider: "github" });
     assert.equal(limit.limit, facts.rateLimit);
     assert.ok(limit.remaining <= limit.limit);
   });
 
   it("answers an empty issue list as the empty state, not an error", async () => {
     const facts = factsFor(PROFILE_DATA);
-    const rows = await invoke("github_issue_list", {
+    const rows = await invoke("source_work_item_list", {
       worktreePath: facts.repoDir,
       state: "open",
       search: null,

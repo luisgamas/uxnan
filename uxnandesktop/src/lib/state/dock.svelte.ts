@@ -29,13 +29,13 @@ import { app } from "$lib/state/app.svelte";
 import { projects } from "$lib/state/projects.svelte";
 import { terminals, GLOBAL_WORKSPACE } from "$lib/state/terminals.svelte";
 import { git } from "$lib/state/git.svelte";
-import { github } from "$lib/state/github.svelte";
+import { sourceControl } from "$lib/state/source.svelte";
 import { browser } from "$lib/state/browser.svelte";
 import { surfaceBadge, type SurfaceBadge } from "$lib/dockSurfaces";
 import type { DockGitView, DockSurface, DockWorkspace } from "$lib/types";
 
 /** Every surface, in the order the dock and the status bar show them. */
-export const DOCK_SURFACES: DockSurface[] = ["files", "git", "github", "browser"];
+export const DOCK_SURFACES: DockSurface[] = ["files", "git", "source", "browser"];
 
 /** How many workspaces the dock remembers; the least recently used go. */
 export const MAX_REMEMBERED = 200;
@@ -48,8 +48,8 @@ export interface DockContext {
   git: boolean;
   /** That project is on this machine (not on a host). */
   local: boolean;
-  /** The GitHub surface is enabled in Settings → GitHub. */
-  githubEnabled: boolean;
+  /** The source surface is enabled in Settings → Source control. */
+  sourceEnabled: boolean;
   /** The integrated browser is enabled in Settings → Browser. */
   browserEnabled: boolean;
 }
@@ -59,7 +59,7 @@ export function dockSurfaces(ctx: DockContext): DockSurface[] {
   const has: Record<DockSurface, boolean> = {
     files: ctx.project,
     git: ctx.project && ctx.git,
-    github: ctx.project && ctx.git && ctx.local && ctx.githubEnabled,
+    source: ctx.project && ctx.git && ctx.local && ctx.sourceEnabled,
     browser: ctx.browserEnabled,
   };
   return DOCK_SURFACES.filter((s) => has[s]);
@@ -91,7 +91,7 @@ class DockStore {
       project: this.activeKey !== GLOBAL_WORKSPACE && repo !== null,
       git: repo?.isGit === true,
       local: !projects.activeIsRemote,
-      githubEnabled: app.settings.github?.rightPanelTab ?? true,
+      sourceEnabled: app.settings.sourceControl?.rightPanelTab ?? true,
       browserEnabled: app.settings.browser?.enabled ?? true,
     });
   }
@@ -170,14 +170,15 @@ class DockStore {
   }
 
   /** The badge a surface shows for the workspace on screen: the working tree's
-   *  change count on Git, the pull request's checks on GitHub, an agent
+   *  change count on Git, the change request's checks on Source, an agent
    *  waiting for approval on the browser. */
   badge(surface: DockSurface): SurfaceBadge | null {
     return surfaceBadge(surface, {
       changes: surface === "git" ? git.files.length : 0,
       checks:
-        surface === "github"
-          ? (github.contextFor(projects.activeLocalPath)?.pr?.checks.state ?? null)
+        surface === "source"
+          ? (sourceControl.contextFor(projects.activeLocalPath)?.changeRequest?.checks.state ??
+            null)
           : null,
       approval:
         surface === "browser" && browser.approvals.some((a) => a.workspace === this.activeKey),

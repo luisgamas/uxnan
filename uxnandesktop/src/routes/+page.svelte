@@ -7,7 +7,7 @@
   import { sessions } from "$lib/state/sessions.svelte";
   import { sshHostId } from "$lib/target";
   import { git } from "$lib/state/git.svelte";
-  import { github } from "$lib/state/github.svelte";
+  import { sourceControl } from "$lib/state/source.svelte";
   import { openWith } from "$lib/state/openWith.svelte";
   import { resourceMode } from "$lib/state/resourceMode.svelte";
   import { usage } from "$lib/state/usage.svelte";
@@ -38,7 +38,7 @@
   import NewWorktreeDialog from "$lib/components/NewWorktreeDialog.svelte";
   import Settings from "$lib/components/Settings.svelte";
   import Automations from "$lib/components/Automations.svelte";
-  import GitHub from "$lib/components/GitHub.svelte";
+  import GitHub from "$lib/components/SourceView.svelte";
   import OrchestrationConsole from "$lib/components/OrchestrationConsole.svelte";
   import PetLayer from "$lib/components/PetLayer.svelte";
   import WorktreeSearch from "$lib/components/WorktreeSearch.svelte";
@@ -211,18 +211,18 @@
   // worktree changes), and poll on the configured interval (paused when hidden).
   $effect(() => {
     if (app.backend !== "ready") return;
-    void github.refreshStatus();
+    void sourceControl.refreshStatus();
   });
   $effect(() => {
-    void github.available;
-    void github.loadContext(projects.activeLocalPath);
+    void sourceControl.available;
+    void sourceControl.loadContext(projects.activeLocalPath);
   });
   $effect(() => {
     // Restart the poll when the interval setting or the resource-mode policy
     // changes; cleanup stops it.
-    void app.settings.github?.pollSeconds;
-    void resourceMode.policy.capabilities.githubPollFactor;
-    return github.startPolling();
+    void app.settings.sourceControl?.pollSeconds;
+    void resourceMode.policy.capabilities.sourcePollFactor;
+    return sourceControl.startPolling();
   });
 
   // Re-arm the provider-specific usage polls when the resource profile changes
@@ -369,7 +369,7 @@
         {@render resizeHandle("left")}
       {/if}
 
-      {#if app.githubInline}
+      {#if app.sourceInline}
         <!-- Region: inline GitHub view — replaces the center for the project
              opened from a card's ⋯ menu. The left sidebar (above) and the dock
              (below) stay in place; a close button or activating a worktree

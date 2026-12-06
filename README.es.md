@@ -147,7 +147,7 @@ Arrastra cualquier archivo o carpeta del árbol sobre una terminal y su ruta se 
 ### Abre un PR sin salir de tu terminal
 Haz push, elige `base ← head`, y crea el PR: uxnan lee las reglas de rama reales del repositorio y solo te ofrece los métodos de merge que en verdad tienes permitido usar.
 
-[Integración con GitHub →](uxnandesktop/docs/github.md)
+[GitHub y GitLab →](uxnandesktop/docs/source-providers.md)
 
 </td>
 <td width="54%" valign="top">
@@ -205,9 +205,9 @@ Uso de sesión, semanal y mensual, plan, reinicios y crédito para Codex, Claude
 <td width="46%" valign="top">
 
 ### Revisa PRs, issues y CI en pantalla completa
-Abre los Pull Requests, Issues y Actions de un proyecto en una vista enfocada que reemplaza el panel central: aprueba, haz merge, comenta o vuelve a correr un check sin cambiar de app.
+Abre los pull o merge requests, issues y CI de un proyecto —en GitHub o GitLab, también autoalojado— en una vista enfocada que reemplaza el panel central: aprueba, haz merge, comenta o vuelve a correr un check sin cambiar de app.
 
-[Integración con GitHub →](uxnandesktop/docs/github.md)
+[GitHub y GitLab →](uxnandesktop/docs/source-providers.md)
 
 </td>
 <td width="54%" valign="top">

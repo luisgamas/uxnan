@@ -89,6 +89,28 @@ test('push and pull against a bare remote succeed', async () => {
   await rmrf(work);
 });
 
+test('push publishes a branch with no upstream and makes it track the remote', async () => {
+  const remote = join(tmpdir(), `uxnan-remote-${randomUUID()}.git`);
+  await mkdir(remote, { recursive: true });
+  await runGit(remote, ['init', '--bare', '-b', 'main']);
+  const work = join(tmpdir(), `uxnan-clone-${randomUUID()}`);
+  await runGit(tmpdir(), ['clone', remote, work]);
+  await runGit(work, ['config', 'user.email', 'test@uxnan.dev']);
+  await runGit(work, ['config', 'user.name', 'Uxnan Test']);
+  await writeFile(join(work, 'a.txt'), 'data');
+  await git.commit(work, 'first');
+  await git.push(work, 'origin', 'main');
+  // A fresh branch, created without tracking (as worktree branches are).
+  await runGit(work, ['checkout', '--no-track', '-b', 'feat/fresh']);
+  assert.equal((await git.status(work)).upstream, undefined);
+
+  await git.push(work, 'origin', 'feat/fresh');
+
+  assert.equal((await git.status(work)).upstream, 'origin/feat/fresh');
+  await rmrf(remote);
+  await rmrf(work);
+});
+
 test('status carries per-file +/- counts and diffTotals', async () => {
   const dir = await newRepo();
   await writeFile(join(dir, 'a.txt'), 'one\ntwo\nthree\n');

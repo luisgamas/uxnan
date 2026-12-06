@@ -6,11 +6,11 @@ import { dock, dockSurfaces, pruneRemembered, MAX_REMEMBERED } from "./dock.svel
 import { surfaceBadge } from "$lib/dockSurfaces";
 import type { DockWorkspace } from "$lib/types";
 
-const base = { project: true, git: true, local: true, githubEnabled: true, browserEnabled: true };
+const base = { project: true, git: true, local: true, sourceEnabled: true, browserEnabled: true };
 
 describe("dockSurfaces", () => {
   it("gives a local git project every surface, in dock order", () => {
-    expect(dockSurfaces(base)).toEqual(["files", "git", "github", "browser"]);
+    expect(dockSurfaces(base)).toEqual(["files", "git", "source", "browser"]);
   });
 
   it("gives a plain folder no Git and no GitHub", () => {
@@ -23,8 +23,8 @@ describe("dockSurfaces", () => {
 
   it("gives a project on a host no GitHub, and follows the settings", () => {
     expect(dockSurfaces({ ...base, local: false })).toEqual(["files", "git", "browser"]);
-    expect(dockSurfaces({ ...base, githubEnabled: false })).toEqual(["files", "git", "browser"]);
-    expect(dockSurfaces({ ...base, browserEnabled: false })).toEqual(["files", "git", "github"]);
+    expect(dockSurfaces({ ...base, sourceEnabled: false })).toEqual(["files", "git", "browser"]);
+    expect(dockSurfaces({ ...base, browserEnabled: false })).toEqual(["files", "git", "source"]);
     expect(dockSurfaces({ ...base, project: false, browserEnabled: false })).toEqual([]);
   });
 });
@@ -61,9 +61,9 @@ describe("surfaceBadge", () => {
   });
 
   it("shows the pull request's checks on GitHub", () => {
-    expect(surfaceBadge("github", { ...none, checks: "failure" })).toEqual({ kind: "dot", tone: "failure" });
-    expect(surfaceBadge("github", { ...none, checks: "none" })).toBeNull();
-    expect(surfaceBadge("github", none)).toBeNull();
+    expect(surfaceBadge("source", { ...none, checks: "failure" })).toEqual({ kind: "dot", tone: "failure" });
+    expect(surfaceBadge("source", { ...none, checks: "none" })).toBeNull();
+    expect(surfaceBadge("source", none)).toBeNull();
   });
 
   it("flags a waiting approval on the browser, and nothing on Files", () => {

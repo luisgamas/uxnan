@@ -15,6 +15,7 @@ use crate::git::{self, WorktreeEntry};
 use crate::model::{
     AgentStateEntry, AppData, AppSettings, QuickCommand, RepoData, SshHost, WorktreeLocationMode,
 };
+use crate::source::{self, ItemKind, SourceProviderId};
 use crate::ssh;
 use crate::state::{AppState, HookServerInfo};
 use crate::target::{self, TargetExpectation, TargetId, LOCAL_GENERATION};
@@ -5216,6 +5217,8 @@ pub struct GitStatusEvent {
     pub files: Vec<git::FileChange>,
     pub ahead: u32,
     pub behind: u32,
+    /// The branch has no upstream yet (the Changes panel offers to publish it).
+    pub unpublished: bool,
     /// Current HEAD commit. Changes even when a new local branch has no upstream
     /// and its working tree is clean, which is what keeps History live.
     pub head: Option<String>,
@@ -5752,268 +5755,349 @@ pub async fn get_hook_scripts(
     }))
 }
 
-// --- GitHub integration (gh-backed) ----------------------------------------
+// --- Source providers (GitHub `gh`, GitLab `glab`; see src/source/) ---------
+//
+// Thin wrappers: every command names a neutral operation and the source layer
+// resolves which provider the worktree's `origin` belongs to. None of them
+// returns or accepts a token — the provider's CLI owns it.
 
-/// Current GitHub sign-in status (gh installed? authenticated? login/host/scopes)
-/// for the GitHub section's Account/Session panel and the section gate. Never
-/// returns the token.
+/// A provider's sanitized sign-in status (CLI installed? signed in? login,
+/// hosts, scopes). Never returns the token.
 #[tauri::command]
-pub async fn github_status() -> Result<crate::github::GithubStatus, CommandError> {
-    Ok(crate::github::status().await)
+pub async fn source_status(
+    provider: SourceProviderId,
+) -> Result<source::ProviderStatus, CommandError> {
+    Ok(source::status(provider).await)
 }
 
-/// The active worktree's GitHub context (owner/repo, current branch, and the PR
-/// for that branch with a checks roll-up). `None` when it isn't a GitHub repo.
+/// The worktree's source context: provider (or `null` for a host no signed-in
+/// CLI claims), repository, branch, the branch's change request and the
+/// provider's capabilities. `None` when `origin` is missing or not a remote.
 #[tauri::command]
-pub async fn github_repo_context(
+pub async fn source_context(
     worktree_path: String,
-) -> Result<Option<crate::github::RepoContext>, CommandError> {
-    Ok(crate::github::repo_context(&worktree_path).await)
+) -> Result<Option<source::SourceContext>, CommandError> {
+    Ok(source::context(&worktree_path).await)
 }
 
-/// Determine whether a project-scoped number belongs to a PR or an issue.
+/// Whether a project-scoped number names a change request or a work item.
 #[tauri::command]
-pub async fn github_work_item_kind(
+pub async fn source_item_kind(
     worktree_path: String,
     number: String,
-) -> Result<crate::github::WorkItemKind, CommandError> {
-    crate::github::work_item_kind(&worktree_path, &number)
+) -> Result<ItemKind, CommandError> {
+    source::item_kind(&worktree_path, &number)
         .await
         .map_err(CommandError::from)
 }
 
-/// List PRs for the worktree's repo. `state` is `open|closed|merged|all`.
+/// List change requests. `state` is `open|closed|merged|all`.
 #[tauri::command]
-pub async fn github_pr_list(
+pub async fn source_change_list(
     worktree_path: String,
     state: String,
     search: Option<String>,
     limit: u32,
-) -> Result<Vec<crate::github::PrListItem>, CommandError> {
-    crate::github::pr_list(&worktree_path, &state, search.as_deref(), limit)
+) -> Result<Vec<source::ChangeRequestListItem>, CommandError> {
+    source::change_list(&worktree_path, &state, search.as_deref(), limit)
         .await
         .map_err(CommandError::from)
 }
 
-/// Full detail for one PR (metadata + files + checks), for the review center tab.
+/// Full detail for one change request.
 #[tauri::command]
-pub async fn github_pr_view(
+pub async fn source_change_view(
     worktree_path: String,
     number: String,
-) -> Result<crate::github::PrDetail, CommandError> {
-    crate::github::pr_view(&worktree_path, &number)
+) -> Result<source::ChangeRequestDetail, CommandError> {
+    source::change_view(&worktree_path, &number)
         .await
         .map_err(CommandError::from)
 }
 
-/// The unified diff of a PR.
+/// The unified diff of a change request.
 #[tauri::command]
-pub async fn github_pr_diff(worktree_path: String, number: String) -> Result<String, CommandError> {
-    crate::github::pr_diff(&worktree_path, &number)
-        .await
-        .map_err(CommandError::from)
-}
-
-/// The chronological timeline of a PR or issue (comments, reviews, commits, and
-/// smaller events — labels, assignments, merges, cross-references, …).
-#[tauri::command]
-pub async fn github_pr_timeline(
+pub async fn source_change_diff(
     worktree_path: String,
     number: String,
-) -> Result<Vec<crate::github::TimelineEvent>, CommandError> {
-    crate::github::pr_timeline(&worktree_path, &number)
-        .await
-        .map_err(CommandError::from)
-}
-
-/// Create a PR. `options.base`/`options.head` select the target/source branches;
-/// when omitted gh falls back to the default branch / the checked-out branch.
-/// Returns the new PR URL.
-#[tauri::command]
-pub async fn github_pr_create(
-    worktree_path: String,
-    options: crate::github::PrCreateOptions,
 ) -> Result<String, CommandError> {
-    crate::github::pr_create(&worktree_path, options)
+    source::change_diff(&worktree_path, &number)
         .await
         .map_err(CommandError::from)
 }
 
-/// The branch pickers' data for the create-PR form: local branches (head
-/// candidates), `origin` branches (base candidates), the default base and the
-/// checked-out branch.
+/// The timeline of a change request (`kind: "change"`) or work item
+/// (`"workItem"`).
 #[tauri::command]
-pub async fn github_branches(
+pub async fn source_timeline(
     worktree_path: String,
-) -> Result<crate::github::PrBranches, CommandError> {
-    crate::github::pr_branches(&worktree_path)
+    kind: ItemKind,
+    number: String,
+) -> Result<Vec<source::TimelineEvent>, CommandError> {
+    source::timeline(&worktree_path, kind, &number)
         .await
         .map_err(CommandError::from)
 }
 
-/// Post a conversation comment on a PR (not a review verdict).
+/// Unresolved review threads of a change request (capped), for "Fix with
+/// agent". Read-only: nothing is ever resolved from here.
 #[tauri::command]
-pub async fn github_pr_comment(
+pub async fn source_review_threads(
+    worktree_path: String,
+    number: String,
+) -> Result<Vec<source::ReviewThread>, CommandError> {
+    source::review_threads(&worktree_path, &number)
+        .await
+        .map_err(CommandError::from)
+}
+
+/// Create a change request. Returns its URL.
+#[tauri::command]
+pub async fn source_change_create(
+    worktree_path: String,
+    options: source::ChangeRequestCreateOptions,
+) -> Result<String, CommandError> {
+    source::change_create(&worktree_path, options)
+        .await
+        .map_err(CommandError::from)
+}
+
+/// The branch pickers' data for the create form.
+#[tauri::command]
+pub async fn source_branches(
+    worktree_path: String,
+) -> Result<source::BranchCandidates, CommandError> {
+    source::branches(&worktree_path)
+        .await
+        .map_err(CommandError::from)
+}
+
+/// Comment on a change request's conversation (not a review verdict).
+#[tauri::command]
+pub async fn source_change_comment(
     worktree_path: String,
     number: String,
     body: String,
 ) -> Result<(), CommandError> {
-    crate::github::pr_comment(&worktree_path, &number, &body)
+    source::change_comment(&worktree_path, &number, &body)
         .await
         .map_err(CommandError::from)
 }
 
-/// Submit a review verb (`approve|request-changes|comment`) on a PR.
+/// Submit a review verdict (`approve|request-changes|comment`).
 #[tauri::command]
-pub async fn github_pr_review(
+pub async fn source_change_review(
     worktree_path: String,
     number: String,
     verb: String,
     body: Option<String>,
 ) -> Result<(), CommandError> {
-    crate::github::pr_review(&worktree_path, &number, &verb, body.as_deref())
+    source::change_review(&worktree_path, &number, &verb, body.as_deref())
         .await
         .map_err(CommandError::from)
 }
 
-/// Close a PR without merging.
+/// Close a change request without merging (`open: false`) or reopen it.
 #[tauri::command]
-pub async fn github_pr_close(worktree_path: String, number: String) -> Result<(), CommandError> {
-    crate::github::pr_close(&worktree_path, &number)
-        .await
-        .map_err(CommandError::from)
-}
-
-/// Reopen a closed PR.
-#[tauri::command]
-pub async fn github_pr_reopen(worktree_path: String, number: String) -> Result<(), CommandError> {
-    crate::github::pr_reopen(&worktree_path, &number)
-        .await
-        .map_err(CommandError::from)
-}
-
-/// Merge a PR, or arm auto-merge for it. See [`crate::github::PrMergeOptions`].
-#[tauri::command]
-pub async fn github_pr_merge(
+pub async fn source_change_set_open(
     worktree_path: String,
     number: String,
-    options: crate::github::PrMergeOptions,
+    open: bool,
 ) -> Result<(), CommandError> {
-    crate::github::pr_merge(&worktree_path, &number, options)
+    source::change_set_open(&worktree_path, &number, open)
         .await
         .map_err(CommandError::from)
 }
 
-/// Edit a PR's title and/or body. `None` leaves a field untouched.
+/// Merge a change request, or arm auto-merge for it (head-guarded).
 #[tauri::command]
-pub async fn github_pr_edit(
+pub async fn source_change_merge(
+    worktree_path: String,
+    number: String,
+    options: source::MergeOptions,
+) -> Result<(), CommandError> {
+    source::change_merge(&worktree_path, &number, options)
+        .await
+        .map_err(CommandError::from)
+}
+
+/// Edit a change request's title and/or body. `None` leaves a field untouched.
+#[tauri::command]
+pub async fn source_change_edit(
     worktree_path: String,
     number: String,
     title: Option<String>,
     body: Option<String>,
 ) -> Result<(), CommandError> {
-    crate::github::pr_edit(&worktree_path, &number, title.as_deref(), body.as_deref())
+    source::change_edit(&worktree_path, &number, title.as_deref(), body.as_deref())
         .await
         .map_err(CommandError::from)
 }
 
-/// Edit an issue's title and/or body. `None` leaves a field untouched.
+/// Edit a work item's title and/or body. `None` leaves a field untouched.
 #[tauri::command]
-pub async fn github_issue_edit(
+pub async fn source_work_item_edit(
     worktree_path: String,
     number: String,
     title: Option<String>,
     body: Option<String>,
 ) -> Result<(), CommandError> {
-    crate::github::issue_edit(&worktree_path, &number, title.as_deref(), body.as_deref())
+    source::work_item_edit(&worktree_path, &number, title.as_deref(), body.as_deref())
         .await
         .map_err(CommandError::from)
 }
 
-/// Bring a PR's branch up to date with its base — the fix for a `BEHIND` state.
+/// Bring a change request's branch up to date with its base.
 #[tauri::command]
-pub async fn github_pr_update_branch(
+pub async fn source_change_update_branch(
     worktree_path: String,
     number: String,
     rebase: bool,
 ) -> Result<(), CommandError> {
-    crate::github::pr_update_branch(&worktree_path, &number, rebase)
+    source::change_update_branch(&worktree_path, &number, rebase)
         .await
         .map_err(CommandError::from)
 }
 
-/// Take a PR out of draft, or (with `undo`) put it back.
+/// Take a change request out of draft, or (with `undo`) put it back.
 #[tauri::command]
-pub async fn github_pr_ready(
+pub async fn source_change_ready(
     worktree_path: String,
     number: String,
     undo: bool,
 ) -> Result<(), CommandError> {
-    crate::github::pr_ready(&worktree_path, &number, undo)
+    source::change_ready(&worktree_path, &number, undo)
         .await
         .map_err(CommandError::from)
 }
 
-/// Turn off a PR's armed auto-merge.
+/// Turn off a change request's armed auto-merge.
 #[tauri::command]
-pub async fn github_pr_disable_auto_merge(
+pub async fn source_change_disable_auto_merge(
     worktree_path: String,
     number: String,
 ) -> Result<(), CommandError> {
-    crate::github::pr_disable_auto_merge(&worktree_path, &number)
+    source::change_disable_auto_merge(&worktree_path, &number)
         .await
         .map_err(CommandError::from)
 }
 
-/// What the base branch's rules and the repo's settings allow for merging PR
-/// `number`, plus the PR's live mergeability. Drives the merge controls.
+/// The merge policy for `base` plus the change's live state.
 #[tauri::command]
-pub async fn github_merge_info(
+pub async fn source_merge_info(
     worktree_path: String,
     number: String,
     base: String,
-) -> Result<crate::github::MergeInfo, CommandError> {
-    crate::github::merge_info(&worktree_path, &number, &base)
+) -> Result<source::MergeInfo, CommandError> {
+    source::merge_info(&worktree_path, &number, &base)
         .await
         .map_err(CommandError::from)
 }
 
-/// Check out a PR into a **new worktree** (`pr-<n>` at the fetched PR head). Fetches
-/// `pull/<n>/head` so forks work, then adds the worktree. Returns the new entry so
-/// the frontend adds it to the repo's worktree list (like `worktree_create`).
+/// A change request checked out into a new worktree, and where its pushes go.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeCheckout {
+    pub worktree: WorktreeEntry,
+    /// `<remote>/<branch>` the new branch tracks; `None` when the head
+    /// repository could not be reached and the provider's read-only ref was
+    /// used instead.
+    pub upstream: Option<String>,
+    /// Pushes from this worktree update the change request.
+    pub can_push: bool,
+}
+
+/// Check out a change request into a **new worktree** whose branch tracks the
+/// change's head — on `origin`, or on the fork it comes from (added as a
+/// remote in `origin`'s scheme) — so committing and pushing there updates the
+/// change request. When the head repository cannot be fetched, the provider's
+/// read-only ref (`pull/<n>/head`, `merge-requests/<n>/head`) is used and the
+/// branch tracks nothing.
 #[tauri::command]
-pub async fn github_pr_checkout(
+pub async fn source_change_checkout(
     state: State<'_, AppState>,
     repo_id: String,
     number: String,
     branch: Option<String>,
-) -> Result<WorktreeEntry, CommandError> {
-    let number = crate::github::validate_number(&number).map_err(CommandError::from)?;
+) -> Result<ChangeCheckout, CommandError> {
+    let number = source::cli::validate_number(&number).map_err(CommandError::from)?;
     let repo_path = repo_path_of(&state, &repo_id).await?;
-    let branch = branch_or_default(branch, || format!("pr-{number}"))?;
-    git::fetch(&repo_path, &format!("pull/{number}/head"))
+    let (head, fallback_ref) = source::checkout_source(&repo_path, &number)
         .await
         .map_err(CommandError::from)?;
+    let head_branch = head.head_branch.clone();
+    let branch = branch_or_default(branch, || {
+        if head_branch.is_empty() {
+            format!("pr-{number}")
+        } else {
+            head_branch.clone()
+        }
+    })?;
+    // Fetch the head branch from where it lives.
+    let mut tracked: Option<(String, String)> = None;
+    if !head.head_branch.is_empty() {
+        // Only a head known to live on `origin` is fetched from it: a fork the
+        // account cannot read must not resolve to a same-named branch there.
+        let remote = match (&head.fork_url, &head.fork_owner) {
+            _ if head.same_repository => Some("origin".to_string()),
+            (Some(url), Some(owner)) => {
+                git::ensure_remote(&repo_path, &owner.to_ascii_lowercase(), url)
+                    .await
+                    .ok()
+            }
+            _ => None,
+        };
+        if let Some(remote) = remote {
+            if git::fetch_branch(&repo_path, &remote, &head.head_branch)
+                .await
+                .is_ok()
+            {
+                tracked = Some((remote, head.head_branch.clone()));
+            }
+        }
+    }
+    let base = match &tracked {
+        Some((remote, head_branch)) => format!("{remote}/{head_branch}"),
+        None => {
+            git::fetch(&repo_path, &fallback_ref)
+                .await
+                .map_err(CommandError::from)?;
+            "FETCH_HEAD".to_string()
+        }
+    };
     let resolved = resolve_worktree_location(&state, &repo_id, &repo_path, &branch).await?;
     worktreeloc::prepare(&resolved).await;
     let worktree_path = resolved.path;
-    git::add_worktree(&repo_path, &branch, &worktree_path, Some("FETCH_HEAD"))
+    git::add_worktree(&repo_path, &branch, &worktree_path, Some(&base))
         .await
         .map_err(CommandError::from)?;
     git::mark_created(&worktree_path, &repo_path).await;
-    Ok(WorktreeEntry {
-        path: worktree_path,
-        branch: Some(branch),
-        head: None,
-        is_main: false,
-        created_by_uxnan: true,
+    let mut upstream = None;
+    if let Some((remote, head_branch)) = &tracked {
+        if git::set_upstream(&repo_path, &branch, remote, head_branch)
+            .await
+            .is_ok()
+        {
+            upstream = Some(format!("{remote}/{head_branch}"));
+        }
+    }
+    Ok(ChangeCheckout {
+        can_push: upstream.is_some() && head.can_push,
+        upstream,
+        worktree: WorktreeEntry {
+            path: worktree_path,
+            branch: Some(branch),
+            head: None,
+            is_main: false,
+            created_by_uxnan: true,
+        },
     })
 }
 
 /// Resolve a caller-supplied branch name, falling back to the generic default
-/// (`pr-<n>` / `issue-<n>`) when it's absent or blank. Rejects a name git itself
-/// would refuse, so the failure names the field rather than surfacing a raw git
-/// error from three calls deeper.
+/// when it's absent or blank. Rejects a name git itself would refuse, so the
+/// failure names the field rather than surfacing a raw git error from three
+/// calls deeper.
 fn branch_or_default(
     branch: Option<String>,
     default: impl FnOnce() -> String,
@@ -6030,124 +6114,114 @@ fn branch_or_default(
     Ok(branch)
 }
 
-/// List issues for the worktree's repo.
+/// List work items (issues). `state` is `open|closed|all`.
 #[tauri::command]
-pub async fn github_issue_list(
+pub async fn source_work_item_list(
     worktree_path: String,
     state: String,
     search: Option<String>,
     limit: u32,
-) -> Result<Vec<crate::github::IssueListItem>, CommandError> {
-    crate::github::issue_list(&worktree_path, &state, search.as_deref(), limit)
+) -> Result<Vec<source::WorkItemListItem>, CommandError> {
+    source::work_item_list(&worktree_path, &state, search.as_deref(), limit)
         .await
         .map_err(CommandError::from)
 }
 
-/// Full detail for one issue (body + metadata).
+/// Full detail for one work item.
 #[tauri::command]
-pub async fn github_issue_view(
+pub async fn source_work_item_view(
     worktree_path: String,
     number: String,
-) -> Result<crate::github::IssueDetail, CommandError> {
-    crate::github::issue_view(&worktree_path, &number)
+) -> Result<source::WorkItemDetail, CommandError> {
+    source::work_item_view(&worktree_path, &number)
         .await
         .map_err(CommandError::from)
 }
 
-/// Post a comment on an issue.
+/// Comment on a work item.
 #[tauri::command]
-pub async fn github_issue_comment(
+pub async fn source_work_item_comment(
     worktree_path: String,
     number: String,
     body: String,
 ) -> Result<(), CommandError> {
-    crate::github::issue_comment(&worktree_path, &number, &body)
+    source::work_item_comment(&worktree_path, &number, &body)
         .await
         .map_err(CommandError::from)
 }
 
-/// Close an issue.
+/// Close (`open: false`) or reopen a work item.
 #[tauri::command]
-pub async fn github_issue_close(worktree_path: String, number: String) -> Result<(), CommandError> {
-    crate::github::issue_close(&worktree_path, &number)
-        .await
-        .map_err(CommandError::from)
-}
-
-/// Reopen a closed issue.
-#[tauri::command]
-pub async fn github_issue_reopen(
+pub async fn source_work_item_set_open(
     worktree_path: String,
     number: String,
+    open: bool,
 ) -> Result<(), CommandError> {
-    crate::github::issue_reopen(&worktree_path, &number)
+    source::work_item_set_open(&worktree_path, &number, open)
         .await
         .map_err(CommandError::from)
 }
 
-/// Create an issue in the worktree's repo, optionally labeled and assigned.
-/// Returns the new issue URL.
+/// File a work item, optionally labeled and assigned. Returns its URL.
 #[tauri::command]
-pub async fn github_issue_create(
+pub async fn source_work_item_create(
     worktree_path: String,
     title: String,
     body: String,
     labels: Vec<String>,
     assignees: Vec<String>,
 ) -> Result<String, CommandError> {
-    crate::github::issue_create(&worktree_path, &title, &body, &labels, &assignees)
+    source::work_item_create(&worktree_path, &title, &body, &labels, &assignees)
         .await
         .map_err(CommandError::from)
 }
 
-/// The repo's labels, for the issue-create picker.
+/// The repository's labels, for the work-item create picker.
 #[tauri::command]
-pub async fn github_labels(
-    worktree_path: String,
-) -> Result<Vec<crate::github::Label>, CommandError> {
-    crate::github::labels(&worktree_path)
+pub async fn source_labels(worktree_path: String) -> Result<Vec<source::Label>, CommandError> {
+    source::labels(&worktree_path)
         .await
         .map_err(CommandError::from)
 }
 
-/// Logins assignable in the worktree's repo.
+/// People assignable in the worktree's repository.
 #[tauri::command]
-pub async fn github_assignees(worktree_path: String) -> Result<Vec<String>, CommandError> {
-    crate::github::assignees(&worktree_path)
+pub async fn source_assignees(worktree_path: String) -> Result<Vec<String>, CommandError> {
+    source::assignees(&worktree_path)
         .await
         .map_err(CommandError::from)
 }
 
-/// Request reviews on a PR from the given logins.
+/// Request reviews on a change request.
 #[tauri::command]
-pub async fn github_pr_add_reviewers(
+pub async fn source_change_add_reviewers(
     worktree_path: String,
     number: String,
     logins: Vec<String>,
 ) -> Result<(), CommandError> {
-    crate::github::pr_add_reviewers(&worktree_path, &number, &logins)
+    source::change_add_reviewers(&worktree_path, &number, &logins)
         .await
         .map_err(CommandError::from)
 }
 
-/// Start work on an issue: create + link a branch (`gh issue develop`) and add it
-/// as a **new worktree**. Repositories where the signed-in account cannot create
-/// linked branches still get a local branch/worktree, so read access is enough to
-/// begin isolated work. Returns the new entry.
+/// Start work on a work item in a **new worktree**. Where the provider links
+/// branches to issues itself (and the account may), the branch is created and
+/// linked there and materialized from `origin`; otherwise — no such provider
+/// capability, or the account may read but not mutate — the same branch is
+/// created locally from the default base. Returns the new entry.
 #[tauri::command]
-pub async fn github_issue_develop(
+pub async fn source_work_item_develop(
     state: State<'_, AppState>,
     repo_id: String,
     number: String,
     branch: Option<String>,
 ) -> Result<WorktreeEntry, CommandError> {
-    let number = crate::github::validate_number(&number).map_err(CommandError::from)?;
+    let number = source::cli::validate_number(&number).map_err(CommandError::from)?;
     let repo_path = repo_path_of(&state, &repo_id).await?;
     let branch = branch_or_default(branch, || format!("issue-{number}"))?;
     // If a worktree for this branch already exists (a re-run), just return it.
     // Asked of git rather than guessed from a path, so a re-run finds the
-    // existing checkout wherever it lives — including one created under the
-    // previous sibling layout, or moved by hand.
+    // existing checkout wherever it lives.
     if let Ok(entries) = git::list_worktrees(&repo_path).await {
         if let Some(existing) = entries
             .into_iter()
@@ -6159,22 +6233,28 @@ pub async fn github_issue_develop(
     let resolved = resolve_worktree_location(&state, &repo_id, &repo_path, &branch).await?;
     worktreeloc::prepare(&resolved).await;
     let worktree_path = resolved.path;
-    // Prefer GitHub's linked branch. When the account can read the issue but may
-    // not mutate the repository, fall back to a regular local branch rather than
-    // making the issue launcher unusable. Authentication/network failures still
-    // surface unchanged: only GitHub's explicit authorization failures qualify.
-    let linked = match crate::github::issue_develop(&repo_path, &number, &branch).await {
-        Ok(()) => true,
-        Err(e) => {
-            let message = e.to_string();
-            if message.to_lowercase().contains("already") {
-                true
-            } else if issue_link_permission_denied(&message) {
-                false
-            } else {
-                return Err(CommandError::from(e));
+    let links = source::resolve(&repo_path)
+        .await
+        .and_then(|r| r.provider)
+        .is_some_and(|p| source::capabilities(p).linked_branches);
+    // Only the provider's explicit authorization failures fall back to a
+    // local branch; authentication or network failures surface unchanged.
+    let linked = if links {
+        match source::work_item_link_branch(&repo_path, &number, &branch).await {
+            Ok(()) => true,
+            Err(e) => {
+                let message = e.to_string();
+                if message.to_lowercase().contains("already") {
+                    true
+                } else if issue_link_permission_denied(&message) {
+                    false
+                } else {
+                    return Err(CommandError::from(e));
+                }
             }
         }
+    } else {
+        false
     };
     if linked {
         // Materialize the linked branch from origin. The explicit refspec creates
@@ -6210,89 +6290,104 @@ fn issue_link_permission_denied(message: &str) -> bool {
         || message.contains("permission denied")
 }
 
-/// List recent workflow runs (optionally for a branch).
+/// Recent pipeline runs (optionally for a branch).
 #[tauri::command]
-pub async fn github_run_list(
+pub async fn source_pipeline_list(
     worktree_path: String,
     branch: Option<String>,
     limit: u32,
-) -> Result<Vec<crate::github::RunListItem>, CommandError> {
-    crate::github::run_list(&worktree_path, branch.as_deref(), limit)
+) -> Result<Vec<source::PipelineRun>, CommandError> {
+    source::pipeline_list(&worktree_path, branch.as_deref(), limit)
         .await
         .map_err(CommandError::from)
 }
 
-/// The log of a workflow run (`failed` = failed steps only), rendered in a tab.
+/// A pipeline run's log (`failed` = failed jobs only).
 #[tauri::command]
-pub async fn github_run_log(
+pub async fn source_pipeline_log(
     worktree_path: String,
     run_id: String,
     failed: bool,
 ) -> Result<String, CommandError> {
-    crate::github::run_log(&worktree_path, &run_id, failed)
+    source::pipeline_log(&worktree_path, &run_id, failed)
         .await
         .map_err(CommandError::from)
 }
 
-/// Re-run a workflow run (`failed` = only failed jobs).
+/// Re-run a pipeline run (`failed` = only failed jobs).
 #[tauri::command]
-pub async fn github_run_rerun(
+pub async fn source_pipeline_rerun(
     worktree_path: String,
     run_id: String,
     failed: bool,
 ) -> Result<(), CommandError> {
-    crate::github::run_rerun(&worktree_path, &run_id, failed)
+    source::pipeline_rerun(&worktree_path, &run_id, failed)
         .await
         .map_err(CommandError::from)
 }
 
-/// Cancel an in-progress workflow run.
+/// Cancel a running pipeline run.
 #[tauri::command]
-pub async fn github_run_cancel(worktree_path: String, run_id: String) -> Result<(), CommandError> {
-    crate::github::run_cancel(&worktree_path, &run_id)
+pub async fn source_pipeline_cancel(
+    worktree_path: String,
+    run_id: String,
+) -> Result<(), CommandError> {
+    source::pipeline_cancel(&worktree_path, &run_id)
         .await
         .map_err(CommandError::from)
 }
 
-/// The authenticated core REST rate limit, for the status-bar quota gauge.
+/// The provider's API quota, for the status-bar gauge.
 #[tauri::command]
-pub async fn github_rate_limit() -> Result<crate::github::RateLimit, CommandError> {
-    crate::github::rate_limit()
+pub async fn source_rate_limit(
+    provider: SourceProviderId,
+) -> Result<source::RateLimit, CommandError> {
+    source::rate_limit(provider)
         .await
         .map_err(CommandError::from)
 }
 
-/// Count of unread GitHub notifications, for the status-bar badge.
+/// Unread notifications for the status-bar badge.
 #[tauri::command]
-pub async fn github_notifications_count() -> Result<u64, CommandError> {
-    crate::github::notifications_count()
+pub async fn source_notifications_count(provider: SourceProviderId) -> Result<u64, CommandError> {
+    source::notifications_count(provider)
         .await
         .map_err(CommandError::from)
 }
 
-/// Clone a GitHub repo into `dest` (`gh repo clone`). Returns the destination path.
+/// Clone a repository (`namespace/name` or a URL) into `dest` with the
+/// provider's CLI. Returns the destination path.
 #[tauri::command]
-pub async fn github_clone(repo: String, dest: String) -> Result<String, CommandError> {
-    crate::github::clone(&repo, &dest)
+pub async fn source_clone(
+    provider: SourceProviderId,
+    repo: String,
+    dest: String,
+) -> Result<String, CommandError> {
+    source::clone(provider, &repo, &dest)
         .await
         .map_err(CommandError::from)
 }
 
-/// Draft a PR description (Markdown) from the branch diff using a local CLI agent.
-/// One-shot, non-interactive — no API/keys. The agent/model/language/instructions
-/// come from `AppSettings.github` (GitHub → Settings), read here rather than passed
-/// in, matching `git_generate_commit_message` — the settings are the source of
-/// truth, so a caller can't run a different agent than the one configured.
+/// Draft a change-request description (Markdown) from the branch diff using a
+/// local CLI agent. One-shot, non-interactive — no API/keys. The
+/// agent/model/language/instructions come from `AppSettings.source_control`,
+/// read here rather than passed in, so a caller can't run a different agent
+/// than the one configured. The provider decides only the term the prompt
+/// uses ("pull request" / "merge request").
 #[tauri::command]
-pub async fn github_ai_draft_pr(
+pub async fn source_ai_draft_description(
     state: State<'_, AppState>,
     worktree_path: String,
     base: Option<String>,
 ) -> Result<String, CommandError> {
-    let cfg = state.data.read().await.settings.github.clone();
-    // Draft from the diff against the base the PR will actually target, so the body
-    // describes the PR's own changes. Only when the caller has no base to offer do
-    // we fall back to the repo's resolved default.
+    let cfg = state.data.read().await.settings.source_control.clone();
+    let provider = source::resolve(&worktree_path)
+        .await
+        .and_then(|r| r.provider)
+        .unwrap_or(SourceProviderId::Github);
+    // Draft from the diff against the base the change will actually target, so
+    // the body describes its own changes. Only when the caller has no base to
+    // offer do we fall back to the repo's resolved default.
     let base = match base.map(|b| b.trim().to_string()).filter(|b| !b.is_empty()) {
         Some(base) => base,
         None => git::default_base(&worktree_path).await,
@@ -6300,7 +6395,7 @@ pub async fn github_ai_draft_pr(
     let diff = git::branch_diff(&worktree_path, &base)
         .await
         .map_err(CommandError::from)?;
-    crate::aicommit::draft_pr(&worktree_path, &cfg, &diff)
+    crate::aicommit::draft_change_request(&worktree_path, &cfg, provider, &diff)
         .await
         .map_err(CommandError::from)
 }

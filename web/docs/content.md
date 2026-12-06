@@ -20,7 +20,7 @@ change set.**
 | Antigravity is marked _partial support_ | root `README.md` footnote — no live approval channel (autonomous or plan mode) |
 | "+ any CLI agent" | `uxnandesktop/docs/agent-launch.md` — custom agents are registered by hand |
 | "runs the vendor's own official binary… never calls a provider API, holds a key, or embeds an SDK" | root `README.md` → _Works with any CLI agent_ |
-| Isolated worktree per task; terminals restore with scrollback; PR with the merge methods the repo allows; nested subagents | root `README.md` → _What it feels like to use_; `uxnandesktop/docs/github.md`; `uxnandesktop/architecture/02b-terminal-engine.md`; `uxnandesktop/docs/agent-hooks.md` |
+| Isolated worktree per task; terminals restore with scrollback; PR with the merge methods the repo allows; nested subagents | root `README.md` → _What it feels like to use_; `uxnandesktop/docs/source-providers.md`; `uxnandesktop/architecture/02b-terminal-engine.md`; `uxnandesktop/docs/agent-hooks.md` |
 | **226 MB** asleep · **252 MB** one terminal open · **274 MB** four terminals in splits (bare shells: the scenarios measure the app, not the agents) | `uxnandesktop/docs/resource-benchmarks.md` → results table (Windows 11, release build, private working memory) |
 | "every run records the OS, webview version, CPU, build profile and commit" | same doc → _Preconditions_ |
 | The seven chat agents (Claude Code, Codex, OpenCode, pi, Antigravity, Zero, Grok) and "a chat open in Uxnan Desktop is on your phone too, live" | `CHAT_AGENTS` ← `shared/src/agents/agent-capabilities.ts` → `AgentId` (minus the `echo` dev agent); `uxnandesktop/docs/chat.md` → intro |

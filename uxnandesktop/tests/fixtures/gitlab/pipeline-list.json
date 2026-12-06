@@ -1,0 +1,78 @@
+{
+  "$comment": "Frozen capture of a real GitLab REST response (the body `glab api` prints) for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/gitlab-org%2Feditor-extensions%2Fgitlab-lsp/pipelines?per_page=5",
+  "capturedFrom": "gitlab-org/editor-extensions/gitlab-lsp",
+  "capturedAt": "2026-12-05",
+  "sanitized": [
+    "description bodies replaced with (redacted)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payload": [
+    {
+      "id": 3158706986,
+      "iid": 49974,
+      "project_id": 46519181,
+      "sha": "481e7cd45461f36650dd253babe0c22f6e3df900",
+      "ref": "refs/workloads/55d3b454295",
+      "status": "success",
+      "source": "duo_workflow",
+      "created_at": "2026-12-05T21:34:24.948Z",
+      "updated_at": "2026-12-05T21:38:16.739Z",
+      "web_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/pipelines/3158706986",
+      "name": null
+    },
+    {
+      "id": 3158693402,
+      "iid": 49973,
+      "project_id": 46519181,
+      "sha": "481e7cd45461f36650dd253babe0c22f6e3df900",
+      "ref": "refs/workloads/cd0d8d0d506",
+      "status": "success",
+      "source": "duo_workflow",
+      "created_at": "2026-12-05T21:24:47.554Z",
+      "updated_at": "2026-12-05T21:30:15.421Z",
+      "web_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/pipelines/3158693402",
+      "name": null
+    },
+    {
+      "id": 3158693399,
+      "iid": 49972,
+      "project_id": 46519181,
+      "sha": "66de36320801866ba8d873566911e0724a387186",
+      "ref": "refs/merge-requests/5089/merge",
+      "status": "success",
+      "source": "merge_request_event",
+      "created_at": "2026-12-05T21:24:47.540Z",
+      "updated_at": "2026-12-05T22:00:42.946Z",
+      "web_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/pipelines/3158693399",
+      "name": null
+    },
+    {
+      "id": 3158693327,
+      "iid": 49971,
+      "project_id": 46519181,
+      "sha": "b94b874ed53b4a81c1ad999a016f925614576a29",
+      "ref": "refs/workloads/b332786497e",
+      "status": "success",
+      "source": "duo_workflow",
+      "created_at": "2026-12-05T21:24:46.286Z",
+      "updated_at": "2026-12-05T22:10:15.545Z",
+      "web_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/pipelines/3158693327",
+      "name": null
+    },
+    {
+      "id": 3158645751,
+      "iid": 49970,
+      "project_id": 46519181,
+      "sha": "481e7cd45461f36650dd253babe0c22f6e3df900",
+      "ref": "refs/workloads/35ca7a0dbb2",
+      "status": "success",
+      "source": "duo_workflow",
+      "created_at": "2026-12-05T21:01:34.571Z",
+      "updated_at": "2026-12-05T21:05:32.846Z",
+      "web_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/pipelines/3158645751",
+      "name": null
+    }
+  ]
+}

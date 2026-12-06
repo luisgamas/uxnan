@@ -56,7 +56,7 @@ list and keeps the existing single-folder or detected sub-repository selection.
 A recognized GitHub input replaces that list with the repository result, rejects
 other hosts at the input boundary, derives an editable destination under the
 user's home directory, and executes
-`github_clone` followed by the normal `repo_add` path. Successful registration
+`source_clone` (provider `github`) followed by the normal `repo_add` path. Successful registration
 loads the canonical worktree list and focuses the primary worktree. A failed
 clone is reported without deleting a partial destination automatically.
 The default destination is `<home>/uxnan/repos/<repository>` — a sibling of
@@ -246,7 +246,14 @@ opcionales) tiene varias garantías:
 
 2. **Crear el worktree**: Se ejecuta `git worktree add` (con `--no-track -b` en modo rama nueva, para que la rama nueva no herede el tracking de la base y no se reporte como "detrás de upstream" antes del primer push; con checkout directo o `--track -b` en modo rama existente). Tras crearlo se **re-lista** con `git worktree list` para devolver la entrada tal como git la reporta (ruta/rama/head canónicas), de modo que incluso una ruta personalizada coincide con la clave de workspace del frontend.
 
-3. **Configurar push automático**: Se establece `push.autoSetupRemote=true` en la configuración del repo (una sola vez) para que `git push` sin argumentos cree automáticamente la rama remota.
+3. **Publishing the branch (no repository configuration is written)**: Uxnan does
+   not set `push.autoSetupRemote` or any other git configuration. A new branch has
+   no upstream until it is published; `WorktreeStatus.unpublished` says so (a named
+   branch with no upstream), the Changes panel offers **Publish branch** instead of
+   the push/pull bar, and `git::push` publishes it with `git push -u <remote> HEAD`,
+   the remote picked in git's own order (`branch.<b>.pushRemote`,
+   `remote.pushDefault`, `branch.<b>.remote`, `origin`, the only remote). The
+   bridge's `git/push` adds `-u` the same way for a branch that tracks nothing.
 
 4. **Refrescar la referencia base local**: Si la base es una rama remota (ej: `origin/main`), se puede hacer fast-forward de la rama local correspondiente para que el worktree empiece desde lo más reciente. Esto solo se hace si la rama local no tiene cambios propios.
 
@@ -256,8 +263,9 @@ opcionales) tiene varias garantías:
 
 7. **Lanzar agente** (opcional): Si el worktree fue creado con un agente predefinido, se lanza automáticamente en un terminal nuevo.
 
-GitHub-native worktree flows are available both from item details and from the
-project-card **+** launcher. New, Worktree, PR, and Issue tabs replace one source
+Source-provider worktree flows (GitHub and GitLab, `src-tauri/src/source/`) are
+available both from item details and from the
+project-card **+** launcher. New, Worktree, PR/MR, and Issue tabs replace one source
 area instead of nesting separate forms. New is first and selected by default for
 git projects, preserving the existing name-first creation path. The launcher lists open pull requests or issues and
 accepts a scoped number or full URL; full URLs must belong to the launcher's
@@ -265,7 +273,16 @@ repository. GitHub item naming is automatic: PRs keep their real head branch
 and issues use `<number>-<title-slug>`; the filesystem destination is not
 exposed in this flow. The user chooses zero or more post-create actions
 (terminal profiles, agents, browser). The backend
-checks out `pull/<n>/head` or runs the linked `gh issue develop` flow, then both
+checks out the change request so that its branch **tracks the change's head**
+(`source_change_checkout`): the adapter reports where the head lives
+(`CheckoutSource`: head branch, same repository or fork, fork URL in `origin`'s
+scheme, whether maintainers may push); a fork is added as a remote named after
+its owner (`fork-<owner>` when taken) and fetched, and the new branch's upstream
+is set to it. When the head cannot be fetched, the provider's read-only ref
+(`pull/<n>/head`, `merge-requests/<n>/head`) is used and the user is told pushes
+will not reach the change. Starting work on an issue runs the linked-branch flow
+where the provider has one (`gh issue develop`) and a local
+`<number>-<title-slug>` branch otherwise (GitLab links such branches by name). Both
 results enter the same frontend adoption path as manual creation. Targeted fetches
 use `--no-tags` because tags are unrelated to materializing the selected ref. The
 frontend refreshes the canonical list, activates the new workspace, saves the item
@@ -525,9 +542,9 @@ importa— piden el barrido a través de `statusSweepRegistry`, evitando un cicl
 imports (mismo patrón que `flushRegistry`).
 
 **Insignias de PR fuera del worktree activo.** El contexto de GitHub también se
-cargaba solo para el worktree activo. El poll de `github` refresca ahora, además,
+cargaba solo para el worktree activo. El poll de `sourceControl` refresca ahora, además,
 hasta `BADGE_TICK_CAP` (2) worktrees no activos por ciclo. El orden de prioridad
-vive en `pickBadgeTargets` (`githubRefresh.ts`, TS puro y con tests): **primero
+vive en `pickBadgeTargets` (`source/refresh.ts`, TS puro y con tests): **primero
 los que no tienen insignia alguna** —información ausente pesa más que información
 vieja—, después aquellos cuyo estado git acaba de cambiar
 (`projects.takeChangedPaths()` — cuando una rama gana commits o se publica es
@@ -541,10 +558,10 @@ alimenta las insignias, sin tocar el `context` que lee el panel derecho.
 Como `setInterval` dispara *después* del intervalo, al arrancar la app todo lo que
 depende del poll (medidor de rate limit, contador de notificaciones e insignias de
 los worktrees no activos) quedaba vacío durante un intervalo completo y luego se
-llenaba de dos en dos. `github.prime()` hace una **pasada única acotada** en cuanto
+llenaba de dos en dos. `sourceControl.prime()` hace una **pasada única acotada** en cuanto
 el poll se arma o se resuelve el inicio de sesión —lo que ocurra más tarde—: lotes
 del mismo ancho que un ciclo normal, con tope `PRIME_MAX_PATHS` (24) escalado por
-el factor de GitHub del perfil de recursos. Un intervalo de `0` (solo manual) queda
+el factor de proveedores de código del perfil de recursos. Un intervalo de `0` (solo manual) queda
 fuera, como cualquier otra lectura automática.
 
 **Un refresco de fondo no puede quitar nada.** Es la regla que gobierna al panel
@@ -556,11 +573,11 @@ derecho de GitHub y se aplica en tres sitios:
    «hay una lectura en vuelo» era lo que lo sustituía cada 45 s y se llevaba por
    delante un formulario **Crear PR** abierto.
 2. Un `null` aislado es un **fallo de lectura, no una respuesta**.
-   `github_repo_context` devuelve `Option<RepoContext>`, así que un lock de git,
+   `source_context` returns `Option<SourceContext>`, así que un lock de git,
    un `gh` lento o una red caída son indistinguibles de «esto ya no es un repo de
    GitHub»; `resolveContext` exige que el `null` se repita antes de creerlo. Un
    worktree que nunca tuvo contexto sigue respondiendo al instante.
-3. Un formulario **Crear PR** sin enviar se aparca en `github.prDrafts`, indexado
+3. Un formulario **Crear PR** sin enviar se aparca en `sourceControl.changeDrafts`, indexado
    por el dueño del formulario (`worktree:<ruta>` para la pestaña del panel
    derecho, `section:<ruta>` para el de la sección — ambos pueden estar abiertos
    sobre el mismo repo y no significan lo mismo). Cualquier remontaje lo
@@ -724,7 +741,7 @@ El siguiente diagrama muestra cómo se conectan los módulos de Git, diffs y wor
 ## 6. Pestaña de Archivos y Editor
 
 The right dock (`Dock.svelte`, `state/dock.svelte.ts`; see `02a` §4.2b) offers the
-surfaces below — only those the workspace has: no Git or GitHub for a plain folder.
+surfaces below — only those the workspace has: no Git or Source surface for a plain folder.
 Changes and History are one **Git** surface with a segmented Changes / History
 switch (`GitSurface.svelte`); the browser is the dock's fourth surface. In order:
 
@@ -734,19 +751,21 @@ switch (`GitSurface.svelte`); the browser is the dock's fourth surface. In order
    en las secciones 3–4 (estado/diff/stage/commit/push/pull).
 3. **Historial** (`HistoryPanel.svelte`): el log de commits del worktree activo,
    con un grafo de ramas opcional (ver §6.4).
-4. **GitHub** (`GithubPanel.svelte`, opcional): resumen contextual del repo al que
+4. **Source** (`SourcePanel.svelte`, optional; GitHub or GitLab — the surface
+   first names the provider and, for a self-hosted instance, its host, or says the
+   host is unknown or the provider's CLI is missing / signed out): resumen contextual del repo al que
    pertenece el worktree activo — el PR de su rama (resumen de checks + acciones
    rápidas) y, debajo, los **5 PR**, los **5 runs de CI** y los **5 issues** más
    recientes del repositorio (cualquier estado; los runs **ya no se filtran por
    rama**, que era lo que hacía que la lista repitiera siempre las mismas
    ejecuciones). Cada fila **abre el detalle dentro de la app** —
-   `github.openSection(repoPath, section, detail)` deja la vista inline mostrando
+   `sourceControl.openSection(repoPath, section, detail)` deja la vista inline mostrando
    ese review, ese log o ese hilo— y cada issue ofrece, al pasar el ratón,
    `GithubWorktreeDialog` para arrancar su worktree. La cabecera abre la vista de
    GitHub del proyecto y refresca (con tooltip que dice qué relee). Los iconos y
-   tonos de estado son los de `$lib/githubDisplay`, compartidos con la vista
+   tonos de estado son los de `$lib/source/display`, compartidos con la vista
    inline. El dock lo ofrece para un repositorio git local cuando está habilitado
-   (`AppSettings.github.rightPanelTab`). Cada poll configurado de GitHub refresca
+   (`AppSettings.sourceControl.rightPanelTab`). Cada poll configurado de GitHub refresca
    tanto el contexto de la rama como las tres listas del resumen del repositorio
    (PR, ejecuciones de CI e issues), incluso si no cambiaron el nombre de la rama
    ni el JSON del contexto. Las respuestas async llevan guardas de secuencia y se
@@ -756,17 +775,17 @@ switch (`GitSurface.svelte`); the browser is the dock's fourth surface. In order
    pantalla, y un formulario **Crear PR** a medio escribir sobrevive tanto al poll
    como a un remontaje (§3.3, «Un refresco de fondo no puede quitar nada»). Las
    vistas grandes (review/diff/logs) se
-   abren en la **vista GitHub inline por-proyecto** (`GitHub.svelte`), que ocupa el
+   abren en la **source view inline por-proyecto** (`SourceView.svelte`), que ocupa el
    centro dejando visibles el sidebar izquierdo y el dock derecho. Se
    abre desde el menú **⋯** de cada tarjeta de proyecto y desde el menú contextual
    de **cualquier fila de worktree** (**GitHub → Pull Requests / Issues / Actions**,
    siempre sobre el proyecto propietario y por el mismo camino,
-   `github.openSection`; la fila es la única entrada cuando el sidebar está
+   `sourceControl.openSection`; la fila es la única entrada cuando el sidebar está
    **agrupado por estado** y no se dibuja ninguna tarjeta),
    muestra solo la sección elegida con un selector de sección +
    cerrar/actualizar en su propia barra, y se cierra al activar cualquier worktree
-   (`app.githubInline`; integración `gh`-backed; ver `docs/github.md`). La sección de
-   ajustes/cuenta de GitHub vive en **Configuración → GitHub** (`GithubSettings.svelte`).
+   (`app.sourceInline`; `gh`/`glab`-backed; see `docs/source-providers.md`). La sección de
+   ajustes y una cuenta por proveedor viven en **Configuración → Control de código** (`SourceSettings.svelte`).
 
 El estado git del worktree activo se carga en el shell siempre montado
 (`+page.svelte`), de modo que la pestaña Archivos colorea su árbol aunque el
