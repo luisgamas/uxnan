@@ -1,0 +1,12 @@
+{
+  "description": "Sealed push v1 (architecture/02a §5.9.5). The bridge (TypeScript) and the phone (Dart) must both reproduce `sealed` from these inputs or open it to `plaintext`; `tampered` and `lowOrder` must be refused.",
+  "phonePrivateKey": "c2e499d92dc69c301c8b67fe7f127d25fdbe34baae09a1d710d067154a4f567e",
+  "phonePublicKey": "ec70811fd2b005cff306776aeefed77e30a698ec5fcfaf37fd2ba991f262815d",
+  "ephemeralPrivateKey": "9c14ad0df317da88612e1f4fca29c8c918f6ea4891f35d0236b517130e4947a2",
+  "ephemeralPublicKey": "1d34ebb6c39faf5a23a3f01dd6da4e1d25ac21bd87802020334f46b13f09152b",
+  "nonce": "826959cdb1a8cdfba85e135f",
+  "plaintext": "{\"v\":1,\"id\":\"0123456789abcdef0123456789abcdef\",\"kind\":\"turnCompleted\",\"threadId\":\"thread-1\",\"turnId\":\"turn-1\",\"title\":\"Fix the login bug\",\"agent\":\"Claude Code\",\"project\":\"uxnan\",\"preview\":\"Done — the token now refreshes before it expires. ✅\"}",
+  "sealed": "AR0067bDn69aI6PwHdbaTh0lrCG9h4AgIDNPRrE/CRUrgmlZzbGozfuoXhNfV46PI7yIFEAstRFGJ93QJCPjHLz9egguKk6pD+G4fmBwbD/h56Dr+kL8mZGOO1v4WYfDgwsPy7EbLwKFe8g89k+YBRJYtrGLGst55LWklhxica7ol4bOnKaQYuiLABNqpeK19Vd6q+s1fEwF+bIklfqbW3x/KVAvpZnOXPV0jdTN+WEGD4VR1809qtGgWY/bF82/JotxOpK4Mj6WUkKi73gGIpApNS/Y+bIvNXi2cH9gnJKX66/RRCmOUCKDbeiY375xS2QIpHHtCypy55Q2TSbSo9cb13YTn9jV2/W+/guttOdT5qNh9GXHfFQzqrSqZ8xyIML0XYwS8sadU7Wp5AtMs8Nzng==",
+  "tampered": "AR0067bDn69aI6PwHdbaTh0lrCG9h4AgIDNPRrE/CRUrgmlZzbGozfuoXhNfV46PI7yIFEAstRFGJ93QJCPjHLz9egguKk6pD+G4fmBwbD/h56Dr+kL8mZGOO1v4WYfDgwsPy7EbLwKFe8g89k+YBRJYtrGLGst55LWklhxica7ol4bOnKaQYuiLABNqpeK19Vd6q+s1fEwF+bIklfqbW3x/KVAvpZnOXPV0jdTN+WEGD4VR1809qtGgWY/bF82/JotxOpK4Mj6WUkKi73gGIpApNS/Y+bIvNXi2cH9gnJKX66/RRCmOUCKDbeiY375xS2QIpHHtCypy55Q2TSbSo9cb13YTn9jV2/W+/guttOdT5qNh9GXHfFQzqrSqZ8xzIML0XYwS8sadU7Wp5AtMs8Nzng==",
+  "lowOrder": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgmlZzbGozfuoXhNfV46PI7yIFEAstRFGJ93QJCPjHLz9egguKk6pD+G4fmBwbD/h56Dr+kL8mZGOO1v4WYfDgwsPy7EbLwKFe8g89k+YBRJYtrGLGst55LWklhxica7ol4bOnKaQYuiLABNqpeK19Vd6q+s1fEwF+bIklfqbW3x/KVAvpZnOXPV0jdTN+WEGD4VR1809qtGgWY/bF82/JotxOpK4Mj6WUkKi73gGIpApNS/Y+bIvNXi2cH9gnJKX66/RRCmOUCKDbeiY375xS2QIpHHtCypy55Q2TSbSo9cb13YTn9jV2/W+/guttOdT5qNh9GXHfFQzqrSqZ8xyIML0XYwS8sadU7Wp5AtMs8Nzng=="
+}

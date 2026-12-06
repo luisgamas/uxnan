@@ -33,8 +33,8 @@ export * from './relay/protocol.js';
 // Version
 export * from './version/compare.js';
 
-// Notifications
-export * from './notifications/push-payload.js';
+// Notifications: the sealed push payload and the push gateway protocol
+export * from './notifications/push-gateway.js';
 
 // Models
 export * from './models/thread.js';

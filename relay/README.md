@@ -23,6 +23,13 @@ is encrypted by the bridge before it is uploaded, and the key that opens it
 travels only in the link's `#fragment`, which a browser never sends. The Worker
 stores and serves ciphertext it cannot read (see *Shared links* below).
 
+This package also builds a **second, separate Worker: the push gateway**
+(`src/push-gateway/`). It is not part of your relay and never ships with the
+bridge: the app's publisher deploys it once, with the app's Firebase
+credentials, and every bridge sends background push through it — sealed for
+the phone, so the gateway forwards what it cannot read. See
+[`docs/push-gateway.md`](docs/push-gateway.md).
+
 > **Status:** alpha-functional — the relay, the bridge's deploy and control
 > (`relay/*`, `uxnan-bridge relay …`) and the phone's relay client are built and
 > tested against the real Workers runtime and a relay deployed to Cloudflare.
@@ -146,8 +153,8 @@ cross-component spec is
 
 ```bash
 # from the repository root (npm workspaces)
-npm run build -w uxnan-relay       # esbuild bundle → dist/worker/uxnan-relay.js, + the local launcher
-npm test -w uxnan-relay            # build, then 29 tests on the real Workers runtime (Miniflare)
+npm run build -w uxnan-relay       # esbuild bundles → dist/worker/uxnan-relay.js and dist/push-gateway/uxnan-push-gateway.js, + the local launchers
+npm test -w uxnan-relay            # build, then 49 tests (42 on the real Workers runtime through Miniflare)
 npm run typecheck -w uxnan-relay   # Worker types + Node-side types
 ```
 
@@ -161,7 +168,11 @@ The package is **private** (not published to npm). It exports:
 - `uxnan-relay/local` — `startLocalRelay({ hostKeys })`, which runs that same
   bundle on the real Workers runtime through Miniflare. The relay's tests, the
   bridge's relay end-to-end tests and the phone's opt-in integration test all
-  use it.
+  use it;
+- `uxnan-relay/local-push-gateway` — `startLocalPushGateway({ serviceAccount?,
+  upstream })`, the push gateway bundle on the same runtime with every request
+  it makes to Google answered by `upstream`. The gateway's tests and the
+  bridge's gateway-client tests use it.
 
 Source: [`src/worker.ts`](src/worker.ts) (routing, `/v1/version`),
 [`src/room.ts`](src/room.ts) (the relay's Durable Object),
@@ -169,13 +180,18 @@ Source: [`src/worker.ts`](src/worker.ts) (routing, `/v1/version`),
 [`src/viewer/`](src/viewer/) (the shared-link viewer page and its script,
 bundled into the Worker), [`src/crypto.ts`](src/crypto.ts),
 [`src/local/start-local-relay.ts`](src/local/start-local-relay.ts),
-[`scripts/build.mjs`](scripts/build.mjs).
+[`scripts/build.mjs`](scripts/build.mjs). The push gateway:
+[`src/push-gateway/`](src/push-gateway/) (Worker, `PushLimiter` Durable
+Object, FCM client), its deploy tool
+[`src/tools/deploy-push-gateway.ts`](src/tools/deploy-push-gateway.ts) and
+[`scripts/deploy-push-gateway.mjs`](scripts/deploy-push-gateway.mjs).
 
 ## Docs
 
 [Deployment](docs/deploy.md) (by the bridge; by hand for developers; free-plan
 limits) · [testing](docs/testing.md) (local runtime and a deployed relay) ·
-[connecting the phone](../docs/connecting.md) (user guide).
+[push gateway](docs/push-gateway.md) (what it is, deploying it once, testing it)
+· [connecting the phone](../docs/connecting.md) (user guide).
 
-The relay carries no push: background push is sent by the bridge straight to
-FCM — see [`bridge/docs/push-notifications.md`](../bridge/docs/push-notifications.md).
+The relay carries no push: background push goes from the bridge through the
+push gateway — see [`bridge/docs/push-notifications.md`](../bridge/docs/push-notifications.md).

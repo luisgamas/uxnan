@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 ### Added
+- **Push gateway.** A second Worker built by this package, deployed once by the
+  app's publisher with the app's Firebase credentials: it forwards background
+  pushes the bridge sealed for each phone, so phones installed from the store
+  get notifications without any Firebase credential on the PC, and it cannot
+  read what it forwards. `POST /v1/push` is signed by the bridge's Ed25519
+  identity (route, host, timestamp within 5 minutes — refusals carry the
+  gateway's clock — one-time nonce, body hash), limited to 60 pushes a minute
+  per bridge and 30 per phone, capped at 3072 characters of ciphertext, and a
+  token FCM calls gone is refused for 30 days. Android gets a data-only
+  message; iOS an alert with fixed generic text and `mutable-content`.
+  `npm run deploy:push-gateway` deploys it over the REST API;
+  `uxnan-relay/local-push-gateway` runs it on workerd for tests. 20 tests
+  (`test/push-gateway.test.ts`, `test/push-gateway-unit.test.ts`); 49 in total.
 - **Shared links.** The Worker stores end-to-end encrypted pages a bridge
   publishes and serves them to browsers: a SQLite-backed `ShareVault` Durable
   Object per link (ciphertext in rows of at most 1 MiB, 10 MiB per link, an

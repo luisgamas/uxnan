@@ -71,19 +71,32 @@ export {
   type KeepAwakeSpawner,
 } from './power/keep-awake.js';
 export {
-  notificationText,
-  type PushEvent,
+  fitPayload,
   PushService,
+  type InputRequestedInfo as PushInputRequestedInfo,
+  type InputResolvedInfo as PushInputResolvedInfo,
+  type PushLabels,
   type PushServiceOptions,
   type RegisterPushParams,
   type TurnEndInfo as PushTurnEndInfo,
 } from './push/push-service.js';
 export {
-  createBridgePushSender,
-  defaultServiceAccountPath,
-  type PushSender,
-  type PushPayload,
-} from './push/push-sender.js';
+  DEFAULT_PUSH_GATEWAY_URL,
+  PushGatewayClient,
+  resolvePushGatewayUrl,
+  type PushDelivery,
+  type PushGatewayClientOptions,
+  type PushGatewaySender,
+  type PushGatewaySigner,
+} from './push/push-gateway-client.js';
+export {
+  openPush,
+  openPushBytes,
+  pushPublicKeyHex,
+  sealPush,
+  sealPushBytes,
+  type SealPushOptions,
+} from './push/push-seal.js';
 export {
   SessionHistoryReader,
   type HistorySource,

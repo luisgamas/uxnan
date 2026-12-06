@@ -158,7 +158,8 @@ The relay runs in your Cloudflare account and only checks who is connecting,
 then passes sealed envelopes along. It sees the public keys of your PC and
 phones, when they connect and how large the encrypted messages are — **never
 their content**, your code, your conversations or your notifications (push
-notifications go from the bridge straight to Firebase, not through the relay).
+notifications don't go through the relay: the bridge seals them for your phone
+and sends them through Uxnan's push gateway, which can't read them either).
 It stores only your PC's public key, your trusted phones' public keys and a
 fingerprint of an open pairing ticket.
 

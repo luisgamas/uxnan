@@ -2238,6 +2238,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'Elige qué eventos del agente te notifican. Aplica a las notificaciones push en segundo plano y a las del dispositivo.';
 
   @override
+  String get settingsNotificationsBackgroundOffNoGateway =>
+      'El PC conectado no tiene una pasarela de push configurada, así que estas notificaciones solo llegan con Uxnan abierto.';
+
+  @override
+  String get settingsNotificationsBackgroundOffDisabled =>
+      'Las notificaciones en segundo plano están desactivadas en el PC conectado, así que solo llegan con Uxnan abierto.';
+
+  @override
   String get settingsTurnCompletedTitle => 'Respuestas';
 
   @override

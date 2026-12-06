@@ -39,6 +39,11 @@ class NotificationsSectionScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final prefs = ref.watch(notificationPreferencesProvider);
     final notifications = ref.read(notificationPreferencesProvider.notifier);
+    final backgroundOff = switch (ref.watch(backgroundPushOffProvider)) {
+      null => null,
+      'disabled' => l10n.settingsNotificationsBackgroundOffDisabled,
+      _ => l10n.settingsNotificationsBackgroundOffNoGateway,
+    };
 
     return NeScaffold(
       automaticBackButton: !embedded,
@@ -90,6 +95,7 @@ class NotificationsSectionScreen extends ConsumerWidget {
                 },
               ),
               NeSectionHint(text: l10n.settingsNotificationsHint),
+              if (backgroundOff != null) NeSectionHint(text: backgroundOff),
             ]),
           ),
         ),

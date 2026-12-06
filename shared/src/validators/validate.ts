@@ -18,10 +18,12 @@ import {
   jsonRpcRequestSchema,
   jsonRpcResponseSchema,
   pairingPayloadSchema,
+  registerNotificationsParamsSchema,
 } from './json-schema/schemas.js';
 import type { JsonRpcRequest, JsonRpcResponse } from '../jsonrpc/envelope.js';
 import type { SecureEnvelope } from '../e2ee/envelope.js';
 import type { PairingPayload } from '../e2ee/pairing-payload.js';
+import type { RegisterNotificationsParams } from '../jsonrpc/methods.js';
 
 export interface ValidationError {
   path: string;
@@ -38,6 +40,7 @@ const validateRequestFn = ajv.compile(jsonRpcRequestSchema);
 const validateResponseFn = ajv.compile(jsonRpcResponseSchema);
 const validateEnvelopeFn = ajv.compile(e2eeEnvelopeSchema);
 const validatePairingFn = ajv.compile(pairingPayloadSchema);
+const validateRegisterNotificationsFn = ajv.compile(registerNotificationsParamsSchema);
 
 function run<T>(fn: ValidateFunction, data: unknown): ValidationResult<T> {
   if (fn(data)) {
@@ -64,4 +67,11 @@ export function validateE2EEnvelope(data: unknown): ValidationResult<SecureEnvel
 
 export function validatePairingPayloadSchema(data: unknown): ValidationResult<PairingPayload> {
   return run<PairingPayload>(validatePairingFn, data);
+}
+
+/** `notifications/register` params, push key included. */
+export function validateRegisterNotificationsParams(
+  data: unknown,
+): ValidationResult<RegisterNotificationsParams> {
+  return run<RegisterNotificationsParams>(validateRegisterNotificationsFn, data);
 }

@@ -119,8 +119,8 @@ import { bridgeHost } from './presence/host-info.js';
 import { installKind } from './install-kind.js';
 
 import { BrowseService } from './workspace/browse-service.js';
-import { PushService } from './push/push-service.js';
-import { createBridgePushSender } from './push/push-sender.js';
+import { PushService, type PushLabels } from './push/push-service.js';
+import { PushGatewayClient, resolvePushGatewayUrl } from './push/push-gateway-client.js';
 import { SessionHistoryReader } from './conversation/session-history.js';
 import { NativeHistoryWatcher } from './conversation/native-history-watcher.js';
 import { ChildLedger } from './adapters/child-ledger.js';
@@ -401,15 +401,27 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
   ];
   const browse = new BrowseService(browseRootsFor(settings.get().home));
   settings.onChange(({ settings: next }) => browse.setRoots(browseRootsFor(next.home)));
-  // The bridge alone delivers background push, straight to FCM, on any transport
-  // (LAN/Tailscale/relay). Without a Firebase service account this is null and
-  // background push is off.
-  const pushSender = await createBridgePushSender(logger);
+  // Background push: sealed for each phone's push key and handed to the push
+  // gateway (architecture/02a §5.10.2), on whatever transport the phone paired.
+  // No gateway configured → registrations are kept and nothing is sent.
+  const pushGatewayUrl = resolvePushGatewayUrl(config.pushGatewayUrl);
+  if (!pushGatewayUrl) logger.info('push: no push gateway configured — background push is off');
   const pushService = new PushService({
     config,
     logger,
     state,
-    ...(pushSender ? { pushSender } : {}),
+    ...(pushGatewayUrl
+      ? {
+          gateway: new PushGatewayClient({
+            url: pushGatewayUrl,
+            signer: {
+              publicKeyHex: deviceState.identity.macIdentityPublicKey,
+              sign: (message) => deviceState.sign(message),
+            },
+          }),
+        }
+      : {}),
+    describe: (threadId) => describeThreadForPush(threadId),
   });
   // Restore persisted push registrations so background push survives a restart.
   await pushService.load();
@@ -490,6 +502,8 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     // An agent waiting on the person is worth a push: it stays blocked until
     // someone answers, however long that takes.
     onInputRequested: (info) => pushService.onInputRequested(info),
+    // Settled anywhere: a "needs you" push the phone already shows is taken back.
+    onInputResolved: (info) => pushService.onInputResolved(info),
     onActiveTurnsChange: (activeTurns) => keepAwake.update(activeTurns),
   });
   // Every change clients mirror is announced from the store that made it, with
@@ -570,6 +584,20 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
   // Every CLI agent is found with the rule shared with Uxnan Desktop and
   // re-checked while the bridge runs (`AgentInstalls`), so one installed later
   // appears without a restart.
+  // The labels a sealed push carries: the conversation, its agent, its project.
+  const describeThreadForPush = async (threadId: string): Promise<PushLabels> => {
+    const thread = await threadStore.getThread(threadId);
+    const agent = thread.agentId
+      ? (agentManager.listAgents().find((a) => a.agentId === thread.agentId)?.displayName ??
+        thread.agentId)
+      : undefined;
+    const project = projects.get(thread.projectId)?.name;
+    return {
+      title: thread.title,
+      ...(agent ? { agent } : {}),
+      ...(project ? { project } : {}),
+    };
+  };
   const agentInstalls = new AgentInstalls(agentManager, { now });
   agentInstalls.onChange(() =>
     broadcast(StreamNotification.AgentsUpdated, {

@@ -17,8 +17,11 @@ server. `startLocalRelay` (`src/local/start-local-relay.ts`) loads
 Objects and the test's host keys in `UXNAN_HOST_KEYS`. Every test uses its own routing id, so
 each gets a fresh room.
 
-**29 tests**: 18 in `test/relay.test.ts` (driven by real `ws` clients through
-`test/helpers.ts`) and 11 in `test/share.test.ts` (shared links, over HTTP):
+**49 tests**: 18 in `test/relay.test.ts` (driven by real `ws` clients through
+`test/helpers.ts`), 11 in `test/share.test.ts` (shared links, over HTTP),
+13 in `test/push-gateway.test.ts` (the push gateway on workerd, below) and 7 in
+`test/push-gateway-unit.test.ts` (its FCM client and deploy tool, in Node). The
+relay's own 29:
 
 - `GET /v1/version`; `404` off-route and `426` without an upgrade;
 - a phone and its bridge exchanging frames verbatim both ways; several phones at
@@ -86,8 +89,28 @@ your phones use. It needs your own Cloudflare account; nothing in CI runs it.
   `UXNAN_RELAY_E2E=1`) — see
   [`../../uxnanmobile/docs/testing.md`](../../uxnanmobile/docs/testing.md).
 
-## Push
+## Push gateway
 
-The relay carries no push, so there is nothing to test here: background push
-is the bridge's, straight to FCM — see
+The relay carries no push. The push gateway this package also builds is tested
+the same way — its bundle on workerd (`startLocalPushGateway`), with every
+outbound request answered by a stand-in so nothing reaches Google or Apple:
+
+- `/v1/version` (configured or not) and an unconfigured gateway refusing with
+  `503` before anything leaves;
+- the exact FCM HTTP v1 message for Android (data-only, `HIGH`, ttl, collapse
+  key) and iOS (generic alert, `mutable-content`, `apns-expiration`,
+  `apns-collapse-id`), and the OAuth exchange (a JWT the stand-in verifies with
+  the throwaway service account's public key), reused across pushes;
+- signatures missing, forged, moved to another host or to another body;
+- a clock 10 minutes off refused with the gateway's `now`, and the corrected
+  retry accepted; a replayed nonce refused;
+- the per-key (60/min) and per-token (30/min) limits, with `Retry-After`;
+- the 3072-character ciphertext and 8 KiB body caps; junk bodies;
+- a token FCM calls `UNREGISTERED` refused from then on without asking FCM; an
+  FCM failure reported as `upstream`.
+
+The FCM client (token caching, 401 refresh, failure classification) and the
+deploy tool (first deploy with its migration and secret, redeploy without
+either, refusals with the token cut out) run in Node against fakes. How the
+pieces fit: [`push-gateway.md`](push-gateway.md); the bridge's side:
 [`../../bridge/docs/push-notifications.md`](../../bridge/docs/push-notifications.md).

@@ -5,6 +5,13 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:uxnan/core/utils/logger.dart';
+import 'package:uxnan/domain/value_objects/sealed_push_payload.dart';
+import 'package:uxnan/infrastructure/notifications/background_push_strings.dart';
+import 'package:uxnan/infrastructure/notifications/push_key_store.dart';
+import 'package:uxnan/infrastructure/notifications/push_notification_strings.dart';
+import 'package:uxnan/infrastructure/notifications/sealed_push_handler.dart';
+import 'package:uxnan/infrastructure/storage/secure_store.dart';
+import 'package:uxnan/infrastructure/storage/seen_push_ids_store.dart';
 
 /// Monochrome status-bar (small) notification icon: a white silhouette of the
 /// brand mark on transparency
@@ -28,18 +35,31 @@ const Color _kNotificationColor = Color(0xFF1B6EF3);
 ///
 /// Must be a top-level (or static) function annotated with
 /// `@pragma('vm:entry-point')` so the engine can invoke it from a fresh
-/// isolate when a data/notification message arrives while the app is
-/// terminated or backgrounded. Everything here is guarded: if Firebase is not
-/// configured (no `google-services.json` / `GoogleService-Info.plist`), the
-/// handler simply returns instead of crashing the isolate.
+/// isolate when a data message arrives while the app is terminated or
+/// backgrounded. A background push is sealed for this phone alone
+/// (architecture/02a §5.9.5): this isolate opens it with the push key from
+/// secure storage and shows the notification itself, in the app's language —
+/// or drops it silently when it does not open. Everything here is guarded: if
+/// Firebase is not configured, the handler simply returns instead of crashing
+/// the isolate.
+///
+/// This is the Android path. iOS gets an alert with the gateway's generic text
+/// that the system shows itself.
+// FOR-DEV: replace that text with the opened payload on iOS through a
+// Notification Service Extension sharing the push key over a keychain group
+// (uxnanmobile/FOR-DEV.md → *Show the sealed content on iOS*; needs the iOS
+// push wiring in FOR-HUMAN.md first).
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     // The background isolate has no access to the main isolate's Firebase
     // instance, so initialize defensively. `initializeApp` is idempotent.
     await Firebase.initializeApp();
-    AppLogger.debug(
-      'Push background message received: ${message.messageId ?? '(no id)'}',
+    final service = PushNotificationService();
+    await service.initForBackground();
+    await service.handleSealedPush(
+      message.data,
+      strings: await backgroundPushStrings(),
     );
   } on Object catch (error, stackTrace) {
     // Firebase not configured (or any native failure) — swallow so the
@@ -60,12 +80,30 @@ class PushNotificationService {
   PushNotificationService({
     FirebaseMessaging? messaging,
     FlutterLocalNotificationsPlugin? localNotifications,
+    PushKeyStore? pushKeys,
+    SealedPushHandler? sealedPushes,
   })  : _messagingOverride = messaging,
         _localNotifications =
-            localNotifications ?? FlutterLocalNotificationsPlugin();
+            localNotifications ?? FlutterLocalNotificationsPlugin(),
+        pushKeys = pushKeys ?? PushKeyStore(store: FlutterSecureStore()) {
+    _sealed = sealedPushes ??
+        SealedPushHandler(
+          privateKey: this.pushKeys.privateKey,
+          markSeen: SeenPushIdsStore().markSeen,
+        );
+  }
 
   final FirebaseMessaging? _messagingOverride;
   final FlutterLocalNotificationsPlugin _localNotifications;
+  late final SealedPushHandler _sealed;
+
+  /// The phone's push key: its public half goes to each bridge on
+  /// `notifications/register`, its private half opens sealed pushes.
+  final PushKeyStore pushKeys;
+
+  /// The localized copy for notifications opened from a sealed push. The UI
+  /// assigns it once a localized context exists; defaults to English.
+  PushNotificationStrings strings = const PushNotificationStrings.fallback();
 
   FirebaseMessaging? _messaging;
   bool _available = false;
@@ -142,6 +180,32 @@ class PushNotificationService {
     }
   }
 
+  /// Prepares only what the background push isolate needs to show a
+  /// notification (the plugin and its channel) — no permission prompt, no FCM
+  /// listeners. Never throws.
+  Future<void> initForBackground() async {
+    try {
+      await _initLocalNotifications();
+    } on Object catch (error, stackTrace) {
+      AppLogger.warn('Local notifications unavailable', error, stackTrace);
+    }
+  }
+
+  /// Opens a sealed push from an FCM [data] map and shows (or takes back) its
+  /// notification; drops it silently when it does not open. Never throws.
+  Future<SealedPushPayload?> handleSealedPush(
+    Map<String, dynamic> data, {
+    PushNotificationStrings? strings,
+    bool Function(SealedPushPayload push)? suppress,
+  }) =>
+      _sealed.handle(
+        data,
+        strings: strings ?? this.strings,
+        show: showLocalNotification,
+        cancel: cancelLocalNotification,
+        suppress: suppress,
+      );
+
   /// Requests the OS notification permission via FCM. No-op when unavailable.
   Future<void> requestPermission() async {
     final messaging = _messaging;
@@ -174,6 +238,7 @@ class PushNotificationService {
   Future<void> showLocalNotification({
     required String title,
     required String body,
+    String? subtitle,
     String? payload,
     String? key,
   }) async {
@@ -184,7 +249,7 @@ class PushNotificationService {
             : DateTime.now().millisecondsSinceEpoch.remainder(1 << 31),
         title,
         body,
-        const NotificationDetails(
+        NotificationDetails(
           android: AndroidNotificationDetails(
             'uxnan_turns',
             'Agent activity',
@@ -194,8 +259,12 @@ class PushNotificationService {
             priority: Priority.high,
             icon: _kNotificationIcon,
             color: _kNotificationColor,
+            // The project, beside the app name in the header.
+            subText: subtitle,
+            // A preview may run past one line: let the shade expand it.
+            styleInformation: BigTextStyleInformation(body),
           ),
-          iOS: DarwinNotificationDetails(),
+          iOS: DarwinNotificationDetails(subtitle: subtitle),
         ),
         payload: payload,
       );
@@ -240,8 +309,12 @@ class PushNotificationService {
     final messaging = _messaging;
     if (messaging != null) {
       try {
+        // An iOS push the system showed with its generic text: the thread is
+        // inside the sealed data.
         final initial = await messaging.getInitialMessage();
-        final threadId = initial?.data['threadId'] as String?;
+        final threadId = initial == null
+            ? null
+            : (await _sealed.open(initial.data))?.threadId;
         if (threadId != null && threadId.isNotEmpty) return threadId;
       } on Object catch (error, stackTrace) {
         AppLogger.warn(
@@ -280,7 +353,9 @@ class PushNotificationService {
   }
 
   void _handleOpenedAppMessage(RemoteMessage message) {
-    _emitTap(message.data['threadId'] as String?);
+    unawaited(
+      _sealed.open(message.data).then((push) => _emitTap(push?.threadId)),
+    );
   }
 
   void _emitTap(String? threadId) {
@@ -290,26 +365,14 @@ class PushNotificationService {
   }
 
   void _handleForegroundMessage(RemoteMessage message) {
-    final threadId = message.data['threadId'] as String?;
-    if (shouldSuppressForegroundPush(
-      threadId: threadId,
-      foregroundThreadId: foregroundThreadId?.call(),
-      connected: isConnected?.call() ?? false,
-    )) {
-      return;
-    }
-    final notification = message.notification;
-    final title = notification?.title ?? message.data['title'] as String?;
-    final body = notification?.body ?? message.data['body'] as String?;
-    if (title == null && body == null) return;
-    // A "needs you" push names its request, so its resolution takes it back.
-    final requestId = message.data['requestId'] as String?;
     unawaited(
-      showLocalNotification(
-        title: title ?? '',
-        body: body ?? '',
-        payload: threadId,
-        key: requestId != null && requestId.isNotEmpty ? requestId : null,
+      handleSealedPush(
+        message.data,
+        suppress: (push) => shouldSuppressForegroundPush(
+          threadId: push.threadId,
+          foregroundThreadId: foregroundThreadId?.call(),
+          connected: isConnected?.call() ?? false,
+        ),
       ),
     );
   }

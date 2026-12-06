@@ -7,6 +7,7 @@ import {
   DEFAULT_LAN_PORT,
   isRelayId,
   isShareLifetimeDays,
+  pushGatewayOrigin,
   type AgentConfig,
   type AgentId,
   type RelayEndpoint,
@@ -101,6 +102,15 @@ export interface DaemonConfig {
    */
   localControlEnabled: boolean;
   pushEnabled: boolean;
+  /**
+   * The push gateway background push goes through (architecture/02a §5.10.2).
+   * **Absent by default**: the gateway the published app uses
+   * (`DEFAULT_PUSH_GATEWAY_URL`). Someone who builds the app with their own
+   * Firebase project deploys their own gateway and points this at it
+   * (`https://…`; `http://` only for this machine). See
+   * `docs/push-notifications.md`.
+   */
+  pushGatewayUrl?: string;
   pushOnAgentDone: boolean;
   pushOnAgentError: boolean;
   /** Push when an agent starts waiting on the person (an approval or a question). */
@@ -280,6 +290,12 @@ export function resolveDaemonConfig(partial?: Partial<DaemonConfig> | null): Dae
   delete retired.relayUrl;
   delete retired.relayEnabled;
   if (merged.relay !== undefined && !isRelayEndpoint(merged.relay)) delete merged.relay;
+  if (
+    merged.pushGatewayUrl !== undefined &&
+    (typeof merged.pushGatewayUrl !== 'string' || pushGatewayOrigin(merged.pushGatewayUrl) === null)
+  ) {
+    delete merged.pushGatewayUrl;
+  }
   if (merged.agentSharing !== undefined && typeof merged.agentSharing !== 'boolean') {
     delete merged.agentSharing;
   }

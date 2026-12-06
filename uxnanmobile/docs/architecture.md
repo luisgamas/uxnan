@@ -50,8 +50,8 @@ Rule of thumb: `domain` never imports Flutter; `presentation` never reaches into
 - `application/managers/` — `ThreadManager` (threads + active timeline),
   `GitActionManager` (status/commit/push), `FileBrowserManager` (lazy workspace
   tree, search, guarded file/image reads, writes and Git diffs), and
-  `PushRegistrar` (FCM token, notification taps, and the local notifications
-  for replies, errors and an agent waiting on the user).
+  `PushRegistrar` (FCM token and push key, notification taps, and the local
+  notifications for replies, errors and an agent waiting on the user).
   `application/processors/incoming_message_processor.dart` turns bridge
   notifications into `DomainEvent`s.
 - `infrastructure/transport/` — `WebSocketTransport`, `SecureTransportLayer`
@@ -517,6 +517,31 @@ never a decision nobody made. When a card arrives, `PushRegistrar` raises one
 local notification for it (keyed by the request id, behind the *Needs you*
 preference) unless that conversation is on screen, and removes it when the
 request is resolved anywhere.
+
+### Background push is sealed for this phone
+
+With the app in the background or closed, the bridge reaches the phone through
+the push gateway (architecture/02a §5.10.2), and what arrives is sealed to the
+phone's own X25519 push key (§5.9.5):
+
+- `PushKeyStore` (`infrastructure/notifications/push_key_store.dart`) creates
+  the key once and keeps its private half in secure storage
+  (`SecureStore.pushPrivateKey`); `PushRegistrar` sends the public half as
+  `pushKey` on `notifications/register` and reports the bridge's answer
+  (`registered` / `reason`) to `backgroundPushOffProvider`, which Settings →
+  Notifications explains when the PC cannot push.
+- `PushSealCrypto` (`infrastructure/crypto/push_seal_crypto.dart`) opens a
+  sealed push: X25519 + HKDF-SHA256 + AES-256-GCM, pinned to the bridge by the
+  shared vector `shared/test/vectors/push-seal-v1.json`.
+- `SealedPushHandler` (`infrastructure/notifications/sealed_push_handler.dart`)
+  opens it, parses `SealedPushPayload` (`domain/value_objects/`), shows the
+  notification once (`SeenPushIdsStore`) with `PushNotificationStrings.forPush`
+  — or takes it back for a `resolved` push — and drops anything that does not
+  open, silently.
+- `firebaseMessagingBackgroundHandler` runs that handler in the isolate FCM
+  wakes, with the copy from `backgroundPushStrings()` (the language picked in
+  the app, else the device's); the app's foreground handler runs the same one
+  behind the usual suppression (conversation on screen, or a live session).
 
 ## Dependency injection / provider graph
 

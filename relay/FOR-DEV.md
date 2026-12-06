@@ -10,9 +10,9 @@ Deferred developer work for the relay. (Human-only assets are in `relay/FOR-HUMA
 The relay is a **Cloudflare Worker + SQLite-backed Durable Object** that each
 user's bridge deploys into the user's **own** Cloudflare account
 (`uxnan-bridge relay setup`). It is optional: LAN and Tailscale stay direct and
-need no relay. Alpha-functional, **29 tests green** on the real Workers runtime
-(Miniflare); the relay part of the suite passed against a relay deployed to a free
-Cloudflare account (2026-10-02), the shared-link part only locally so far. The package is private — its bundle ships
+need no relay. Alpha-functional, **49 tests green** (42 on the real Workers
+runtime through Miniflare); the relay part of the suite passed against a relay deployed to a free
+Cloudflare account (2026-10-02), the shared-link and push-gateway parts only locally so far. The package is private — its bundle ships
 inside the bridge package — so there is no relay npm release any more.
 
 **Implemented (DONE):**
@@ -41,6 +41,16 @@ inside the bridge package — so there is no relay npm release any more.
   writes bound to a one-time in-memory challenge, owner-only replace/delete,
   and the static viewer page (strict CSP, WebCrypto decrypt, sandboxed frame
   under the no-network view policy). `/v1/version` reports `shares: 1`.
+- **Push gateway** (architecture/02a §5.10.2, `src/push-gateway/`) — a second,
+  separate Worker the publisher deploys once (`scripts/deploy-push-gateway.mjs`,
+  REST only): `POST /v1/push` signed by the bridge's Ed25519 identity (route,
+  host, timestamp ±5 min with the gateway's clock in the refusal, one-time
+  nonce, body hash), a `PushLimiter` Durable Object per bridge key (SQLite
+  nonces, an alarm deletes them) and per token SHA-256 (60/min and 30/min),
+  3072-character ciphertext cap, dead tokens refused for 30 days, FCM HTTP v1
+  with an OAuth token minted from the service-account secret and reused —
+  data-only on Android, generic `mutable-content` alert on iOS. **Not deployed
+  yet** (`bridge/FOR-HUMAN.md` → *Push gateway*); tested locally only.
 - **Tested against the real runtime** — `startLocalRelay` runs the deployed
   bundle on workerd; the bridge's relay e2e and the phone's opt-in integration
   test use it too.

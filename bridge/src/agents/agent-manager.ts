@@ -128,6 +128,8 @@ export interface TurnEndInfo {
   threadId: string;
   turnId: string;
   status: 'completed' | 'error';
+  /** The reply's text (`completed`) or the error's message (`error`), for a sealed push preview. */
+  preview?: string;
 }
 
 /** An agent started waiting on the person: it asked for an approval or a question. */
@@ -137,6 +139,14 @@ export interface InputRequestInfo {
   /** The `approvalId` / `questionId` — one notification per request. */
   requestId: string;
   kind: 'approval' | 'question';
+  /** The approval's action or the (first) question's text, for a sealed push preview. */
+  preview?: string;
+}
+
+/** A request an agent asked was answered, or withdrawn, on any client. */
+export interface InputResolvedInfo {
+  threadId: string;
+  requestId: string;
 }
 
 export interface AgentManagerOptions {
@@ -155,6 +165,11 @@ export interface AgentManagerOptions {
    * moment it starts waiting on the person (e.g. a "needs you" push).
    */
   onInputRequested?: (info: InputRequestInfo) => void;
+  /**
+   * Optional hook fired when such a request is settled — answered here or
+   * anywhere, or withdrawn (e.g. taking back a "needs you" push).
+   */
+  onInputResolved?: (info: InputResolvedInfo) => void;
   /**
    * Optional hook fired whenever the number of turns running across all
    * threads changes (e.g. keeping the machine awake while any runs).
@@ -812,6 +827,7 @@ export class AgentManager {
         ...(withdrawn ? { withdrawn: true } : {}),
       } satisfies ApprovalResolvedParams),
     );
+    this.#options.onInputResolved?.({ threadId, requestId: approvalId });
   }
 
   /** A pending question ends — same steps as {@link #settleApproval}. */
@@ -836,6 +852,7 @@ export class AgentManager {
         ...(withdrawn ? { withdrawn: true } : {}),
       } satisfies QuestionResolvedParams),
     );
+    this.#options.onInputResolved?.({ threadId: pending.threadId, requestId: questionId });
   }
 
   /** Writes a settled request card over its pending form in the stored turn.
@@ -1386,6 +1403,7 @@ export class AgentManager {
       turnId,
       requestId: approvalId,
       kind: 'approval',
+      preview: content.action,
     });
     return decision;
   }
@@ -1484,6 +1502,7 @@ export class AgentManager {
       turnId,
       requestId: questionId,
       kind: 'question',
+      ...(questions[0]?.question ? { preview: questions[0].question } : {}),
     });
     return answers;
   }
@@ -2163,7 +2182,12 @@ export class AgentManager {
           this.#forgetRun(runId, turnId, threadId);
           void this.#cleanupAttachments(runId);
           await this.#persistAgentSession(threadId);
-          this.#options.onTurnEnd?.({ threadId, turnId, status: 'completed' });
+          this.#options.onTurnEnd?.({
+            threadId,
+            turnId,
+            status: 'completed',
+            ...(text ? { preview: text } : {}),
+          });
           // What the turn changed is measured before anything else can run in
           // its folder — the next queued turn included.
           await this.#options.turnCheckpoints?.after(threadId, turnId);
@@ -2209,7 +2233,7 @@ export class AgentManager {
           this.#forgetRun(runId, turnId, threadId);
           void this.#cleanupAttachments(runId);
           await this.#persistAgentSession(threadId);
-          this.#options.onTurnEnd?.({ threadId, turnId, status: 'error' });
+          this.#options.onTurnEnd?.({ threadId, turnId, status: 'error', preview: message });
           await this.#options.turnCheckpoints?.after(threadId, turnId);
           // The agent broke (auth, balance, a dead CLI). Hold the queue instead
           // of feeding follow-ups to something that just failed — unless the

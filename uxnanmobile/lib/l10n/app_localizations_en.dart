@@ -2233,6 +2233,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Choose which agent events notify you. These apply to background push and on-device notifications.';
 
   @override
+  String get settingsNotificationsBackgroundOffNoGateway =>
+      'The connected PC has no push gateway set up, so these notifications arrive only while Uxnan is open.';
+
+  @override
+  String get settingsNotificationsBackgroundOffDisabled =>
+      'Background notifications are turned off on the connected PC, so these arrive only while Uxnan is open.';
+
+  @override
   String get settingsTurnCompletedTitle => 'Replies';
 
   @override

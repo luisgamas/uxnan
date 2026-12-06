@@ -8,10 +8,32 @@ import 'package:uxnan/domain/enums/connection_phase.dart';
 import 'package:uxnan/domain/value_objects/message_content.dart';
 import 'package:uxnan/domain/value_objects/notification_preferences.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
+import 'package:uxnan/infrastructure/notifications/push_key_store.dart';
 import 'package:uxnan/infrastructure/notifications/push_notification_service.dart';
+import 'package:uxnan/infrastructure/notifications/push_notification_strings.dart';
+import 'package:uxnan/infrastructure/storage/secure_store.dart';
+
+class _InMemorySecureStore implements SecureStore {
+  final Map<String, String> data = {};
+
+  @override
+  Future<void> write(String key, String value) async => data[key] = value;
+
+  @override
+  Future<String?> read(String key) async => data[key];
+
+  @override
+  Future<void> delete(String key) async => data.remove(key);
+
+  @override
+  Future<void> clearAll() async => data.clear();
+}
 
 /// A fake push service that avoids any Firebase / platform calls.
 class _FakePushService extends PushNotificationService {
+  _FakePushService()
+      : super(pushKeys: PushKeyStore(store: _InMemorySecureStore()));
+
   String? token = 'tok-1';
   String? initial;
   final StreamController<String> _refresh =
@@ -41,6 +63,7 @@ class _FakePushService extends PushNotificationService {
   Future<void> showLocalNotification({
     required String title,
     required String body,
+    String? subtitle,
     String? payload,
     String? key,
   }) async {
@@ -99,12 +122,57 @@ void main() {
     expect(sent.single.params, {
       'pushToken': 'tok-1',
       'platform': 'android',
+      // The public half of the phone's push key: every push is sealed to it.
+      'pushKey': await push.pushKeys.publicKeyHex(),
       'preferences': {
         'turnCompleted': true,
         'turnError': true,
         'needsInput': true,
       },
     });
+    expect(sent.single.params!['pushKey'], matches(RegExp(r'^[0-9a-f]{64}$')));
+  });
+
+  test('hears whether the bridge can push in the background, and why not',
+      () async {
+    final reasons = <String?>[];
+    final answers = [
+      const {'registered': false, 'reason': 'noGateway'},
+      const {'registered': true},
+    ];
+    final localPush = _FakePushService();
+    final localPhases = StreamController<ConnectionPhase>.broadcast();
+    final local = PushRegistrar(
+      pushService: localPush,
+      sendRequest: (method, [params]) async =>
+          RpcMessage.response(id: 'r1', result: answers.removeAt(0)),
+      connectionPhases: localPhases.stream,
+      domainEvents: const Stream.empty(),
+      onBackgroundPushOff: reasons.add,
+      isAndroid: true,
+    );
+    localPhases.add(ConnectionPhase.connected);
+    await _settle();
+    localPush
+      ..token = 'tok-2'
+      ..emitTokenRefresh('tok-2');
+    await _settle();
+    expect(reasons, ['noGateway', null]);
+    await local.dispose();
+    await localPush.close();
+    await localPhases.close();
+  });
+
+  test('hands its localized copy to the push service for sealed pushes', () {
+    final copy = PushNotificationStrings(
+      turnCompletedBody: (String agent) => '$agent respondió',
+      turnErrorBody: (String agent) => '$agent falló',
+      approvalNeededBody: (String agent) => '$agent pide aprobación',
+      questionBody: (String agent) => '$agent pregunta',
+      fallbackTitle: 'Uxnan',
+    );
+    registrar.strings = copy;
+    expect(push.strings, same(copy));
   });
 
   test('does not register before connected', () async {
@@ -166,10 +234,10 @@ void main() {
       threadInfo: (id) =>
           id == 'th1' ? (title: 'Cambio de rutina', agent: 'Opencode') : null,
       strings: PushNotificationStrings(
-        turnCompletedBody: (agent) => '$agent te respondió',
-        turnErrorBody: (agent) => '$agent reportó un error',
-        approvalNeededBody: (agent) => '$agent necesita tu aprobación',
-        questionBody: (agent) => '$agent tiene una pregunta para ti',
+        turnCompletedBody: (String agent) => '$agent te respondió',
+        turnErrorBody: (String agent) => '$agent reportó un error',
+        approvalNeededBody: (String agent) => '$agent necesita tu aprobación',
+        questionBody: (String agent) => '$agent tiene una pregunta para ti',
         fallbackTitle: 'Uxnan',
       ),
       isAndroid: true,

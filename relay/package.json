@@ -2,7 +2,7 @@
   "name": "uxnan-relay",
   "version": "0.0.3-alpha.20261003",
   "private": true,
-  "description": "Uxnan Relay — a Cloudflare Worker each user deploys into their own account; pairs a phone with its bridge across networks and forwards opaque E2EE frames.",
+  "description": "Uxnan Relay — a Cloudflare Worker each user deploys into their own account; pairs a phone with its bridge across networks and forwards opaque E2EE frames. Also builds the push gateway, the one Worker the app's publisher deploys to forward sealed pushes.",
   "license": "MPL-2.0",
   "author": "Luis Donaldo Gamas Vazquez",
   "type": "module",
@@ -11,7 +11,11 @@
       "types": "./dist/src/local/start-local-relay.d.ts",
       "default": "./dist/src/local/start-local-relay.js"
     },
-    "./worker-bundle": "./dist/worker/uxnan-relay.js"
+    "./worker-bundle": "./dist/worker/uxnan-relay.js",
+    "./local-push-gateway": {
+      "types": "./dist/src/local/start-local-push-gateway.d.ts",
+      "default": "./dist/src/local/start-local-push-gateway.js"
+    }
   },
   "files": [
     "dist/worker",
@@ -27,8 +31,9 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs && tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.viewer.json && tsc --noEmit -p tsconfig.json",
-    "test": "npm run build && node --test \"dist/test/**/*.test.js\""
+    "typecheck": "tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.push-gateway.json && tsc --noEmit -p tsconfig.viewer.json && tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
+    "deploy:push-gateway": "npm run build && node scripts/deploy-push-gateway.mjs"
   },
   "dependencies": {
     "@uxnan/shared": "*"

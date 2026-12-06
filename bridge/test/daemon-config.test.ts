@@ -100,3 +100,22 @@ test('retired Gemini CLI values are removed from persisted configuration', () =>
   ]);
   assert.equal(resolved.agents.codex?.permissionMode, 'default');
 });
+
+test('pushGatewayUrl is kept only when it is a gateway the bridge may post to', () => {
+  assert.equal(
+    resolveDaemonConfig({ pushGatewayUrl: 'https://uxnan-push-gateway.acme.workers.dev' })
+      .pushGatewayUrl,
+    'https://uxnan-push-gateway.acme.workers.dev',
+  );
+  assert.equal(
+    resolveDaemonConfig({ pushGatewayUrl: 'http://127.0.0.1:8787' }).pushGatewayUrl,
+    'http://127.0.0.1:8787',
+  );
+  for (const bad of ['http://gateway.example.com', 'wss://x.example.com', 'nope', 42]) {
+    assert.equal(
+      resolveDaemonConfig({ pushGatewayUrl: bad as unknown as string }).pushGatewayUrl,
+      undefined,
+      String(bad),
+    );
+  }
+});

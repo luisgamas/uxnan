@@ -8,6 +8,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Added
 
+- **Background push for phones installed from the store, sealed so only the
+  phone can read it.** The bridge no longer needs the app's Firebase
+  credentials: each push goes through the publisher's push gateway, and its
+  content is sealed for the phone's own key (X25519, HKDF-SHA256, AES-256-GCM —
+  the encrypted session's primitives), so the gateway, Firebase and Apple carry
+  ciphertext they cannot open. A notification can therefore say what happened
+  again: the conversation, the agent, the project and the start of the reply,
+  the error, the approval's action or the question. An approval or question
+  answered anywhere sends a push that takes the phone's notification back.
+  Requests to the gateway are signed with the bridge's identity; a gateway clock
+  that disagrees is learned and used, and a token the gateway calls gone is
+  dropped. New config `pushGatewayUrl` points a self-built app at its own
+  gateway; with none configured, background push is off and
+  `notifications/register` answers `registered: false, reason: "noGateway"`
+  (and the bridge logs it at startup) — nothing else changes.
+
+### Changed
+
+- **`notifications/register` requires `pushKey`** (the phone's X25519 push
+  public key, hex) and is validated against the shared schema; its answer adds
+  `reason` when background push is off. `push-state.json` moves to version 2;
+  older entries (no key) are dropped and the phone registers again on its next
+  connection.
+
+### Removed
+
+- **The bridge's direct FCM path**: `createBridgePushSender`, the
+  `firebase-admin` optional dependency (158 packages fewer in a full install),
+  `~/.uxnan/firebase-service-account.json` and `UXNAN_FCM_SERVICE_ACCOUNT`, and
+  the fixed English push texts (`notificationText`) — the phone writes the copy
+  in its own language now.
+
 - **The machine stays awake while a turn runs.** A turn started from the phone
   or the desktop chat ran on a computer nobody was touching, so it could fall
   asleep in the middle of the agent's work. While any turn runs, `uxnan-bridge

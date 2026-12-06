@@ -509,11 +509,20 @@ pass.
   `GitScreen` and the file browser are the folder's own routes
   (`AppRoutes.workspaceGit` / `workspaceFiles`), opened from a conversation or
   straight from a folder row in the threads list; git state is kept per `cwd`.
-- **FCM push** (gated) — Android LIVE; deep-link to conversation; **personalized
-  copy** + foreground suppression; per-channel notification preferences (Replies /
-  Needs you / Errors). An approval or question raises one local notification
-  (keyed by its id, removed once it is answered anywhere) unless its
-  conversation is on screen.
+- **FCM push** (gated on the publisher's push gateway, `FOR-HUMAN.md`) — every
+  background push is **sealed for this phone** (an X25519 push key in secure
+  storage, its public half sent as `pushKey`; `PushSealCrypto` opens it,
+  pinned to the bridge by the shared vector) and the app writes the copy in its
+  own language: the conversation as title, the project as subtitle, the reply
+  or the request as an expandable preview; a `resolved` push takes a "needs
+  you" notification back; anything that does not open is dropped silently, and
+  each push shows once. Deep-link to conversation; foreground suppression;
+  per-channel preferences (Replies / Needs you / Errors); Settings →
+  Notifications says when the connected PC cannot push in the background. An
+  approval or question raises one local notification (keyed by its id, removed
+  once it is answered anywhere) unless its conversation is on screen.
+  **Needs a device check** once the gateway is deployed (Android background
+  isolate: open, show, take back).
 - **Settings** — theme mode (System/Light/Dark) + a **custom-theme library** with a
   dedicated Theme Manager (single/dual-brightness themes, live-preview grid,
   multi-select bulk delete/export, JSON import/export); language (EN/ES, follows
@@ -830,6 +839,25 @@ The following are pending and tracked as assets in `FOR-HUMAN.md`:
 - [ ] `NSPhotoLibraryUsageDescription` (+ camera) for image attach.
 - [ ] `NSMicrophoneUsageDescription` + `NSSpeechRecognitionUsageDescription` (voice).
 - [ ] iOS APNs end-to-end (paid Apple account + APNs `.p8` in Firebase).
+- [ ] **Show the sealed content on iOS.** The push gateway sends iOS an alert
+      with fixed generic text ("New activity from your agents") plus the sealed
+      payload and `mutable-content: 1`; until a Notification Service Extension
+      replaces that text, iOS shows it as is (a tap still opens the
+      conversation: `PushNotificationService._handleOpenedAppMessage` opens the
+      seal). Where: a new `NotificationService` extension target in
+      `ios/` that opens the seal with CryptoKit (Curve25519 key agreement,
+      `HKDF<SHA256>`, `AES.GCM` — the construction of architecture/02a §5.9.5,
+      checked against `shared/test/vectors/push-seal-v1.json`), with the push
+      key moved to a keychain access group the app and the extension share
+      (`FlutterSecureStore`'s `IOSOptions(groupId: …)`), localized copy in the
+      extension's own strings. The same native work takes a shown alert back:
+      a `resolved` push reaches iOS as a background push, and removing the
+      alert the system showed needs `UNUserNotificationCenter
+      .removeDeliveredNotifications` (Android already does both in Dart).
+      Inline `FOR-DEV:` beside `firebaseMessagingBackgroundHandler`. Why deferred: the app has no iOS
+      push wiring yet (no Push Notifications capability, no app group, never
+      built on macOS — `FOR-HUMAN.md`), so an extension could be neither built
+      nor tested here.
 
 ## Release / CI-CD
 

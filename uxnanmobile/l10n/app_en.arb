@@ -1185,6 +1185,14 @@
   "@settingsNotificationsHint": {
     "description": "Helper text under the notification preference toggles."
   },
+  "settingsNotificationsBackgroundOffNoGateway": "The connected PC has no push gateway set up, so these notifications arrive only while Uxnan is open.",
+  "@settingsNotificationsBackgroundOffNoGateway": {
+    "description": "Hint shown in notification settings when the connected bridge cannot send background push because no push gateway is configured."
+  },
+  "settingsNotificationsBackgroundOffDisabled": "Background notifications are turned off on the connected PC, so these arrive only while Uxnan is open.",
+  "@settingsNotificationsBackgroundOffDisabled": {
+    "description": "Hint shown in notification settings when the connected bridge has background push switched off."
+  },
   "settingsTurnCompletedTitle": "Replies",
   "@settingsTurnCompletedTitle": {
     "description": "Title of the turn-completed notification toggle."

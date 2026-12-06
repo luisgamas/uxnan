@@ -8,51 +8,7 @@ import 'package:uxnan/domain/enums/connection_phase.dart';
 import 'package:uxnan/domain/value_objects/message_content.dart';
 import 'package:uxnan/domain/value_objects/notification_preferences.dart';
 import 'package:uxnan/infrastructure/notifications/push_notification_service.dart';
-
-/// Localized copy for the local notifications the [PushRegistrar] raises.
-///
-/// Lives in the application layer (a plain data holder, no Flutter/l10n
-/// dependency) so the presentation layer can resolve the strings from
-/// `AppLocalizations` and inject them, keeping the manager layer-clean.
-class PushNotificationStrings {
-  /// Creates a [PushNotificationStrings].
-  const PushNotificationStrings({
-    required this.turnCompletedBody,
-    required this.turnErrorBody,
-    required this.approvalNeededBody,
-    required this.questionBody,
-    required this.fallbackTitle,
-  });
-
-  /// Default English copy (used until the UI provides localized strings).
-  const PushNotificationStrings.fallback()
-      : turnCompletedBody = _fallbackCompleted,
-        turnErrorBody = _fallbackError,
-        approvalNeededBody = _fallbackApproval,
-        questionBody = _fallbackQuestion,
-        fallbackTitle = 'Uxnan';
-
-  /// Body for a completed turn given the agent label, e.g. "Opencode replied".
-  /// The notification's title is the thread's name (or [fallbackTitle]).
-  final String Function(String agent) turnCompletedBody;
-
-  /// Body for a failed turn given the agent label.
-  final String Function(String agent) turnErrorBody;
-
-  /// Body when an agent asks for an approval and waits, given its label.
-  final String Function(String agent) approvalNeededBody;
-
-  /// Body when an agent asks the user a question and waits, given its label.
-  final String Function(String agent) questionBody;
-
-  /// Title used when the thread's name is unknown.
-  final String fallbackTitle;
-}
-
-String _fallbackCompleted(String agent) => '$agent replied';
-String _fallbackError(String agent) => '$agent reported an error';
-String _fallbackApproval(String agent) => '$agent needs your approval';
-String _fallbackQuestion(String agent) => '$agent has a question for you';
+import 'package:uxnan/infrastructure/notifications/push_notification_strings.dart';
 
 /// Registers the phone's FCM token with the bridge and surfaces local
 /// notifications for turn-completed events and for an agent that starts
@@ -61,9 +17,13 @@ String _fallbackQuestion(String agent) => '$agent has a question for you';
 ///
 /// Listens to the connection phase: when the session reaches
 /// [ConnectionPhase.connected] and a token is available it calls
-/// `notifications/register` over the injected [RpcSend]. Re-registers on token
-/// refresh. None of this blocks startup — all work is best-effort and guarded,
-/// so a missing Firebase config (or an offline bridge) is a silent no-op.
+/// `notifications/register` over the injected [RpcSend] with the token and the
+/// public half of the phone's push key, which the bridge seals every
+/// background push to (architecture/02a §5.9.5). Re-registers on token
+/// refresh. The bridge's answer says whether it can deliver background push;
+/// [onBackgroundPushOff] hears why not. None of this blocks startup — all
+/// work is best-effort and guarded, so a missing Firebase config (or an
+/// offline bridge) is a silent no-op.
 class PushRegistrar {
   /// Creates a [PushRegistrar] and starts listening.
   PushRegistrar({
@@ -71,17 +31,20 @@ class PushRegistrar {
     required RpcSend sendRequest,
     required Stream<ConnectionPhase> connectionPhases,
     required Stream<DomainEvent> domainEvents,
-    this.strings = const PushNotificationStrings.fallback(),
+    PushNotificationStrings strings = const PushNotificationStrings.fallback(),
     String? Function()? foregroundThreadId,
     ({String title, String agent})? Function(String threadId)? threadInfo,
     NotificationPreferences Function()? preferences,
+    void Function(String? reason)? onBackgroundPushOff,
     bool? isAndroid,
   })  : _push = pushService,
+        _onBackgroundPushOff = onBackgroundPushOff,
         _sendRequest = sendRequest,
         _foregroundThreadId = foregroundThreadId,
         _threadInfo = threadInfo,
         _preferences = preferences,
         _isAndroid = isAndroid ?? !Platform.isIOS {
+    this.strings = strings;
     _phaseSub = connectionPhases.listen(_onPhase);
     _eventsSub = domainEvents.listen(_onDomainEvent);
     _tokenRefreshSub = _push.onTokenRefresh.listen(_onTokenRefresh);
@@ -106,9 +69,21 @@ class PushRegistrar {
 
   final bool _isAndroid;
 
-  /// The localized notification copy currently in use. The UI assigns this once
-  /// a localized context exists; defaults to English.
-  PushNotificationStrings strings;
+  /// Hears, after each registration, why the connected bridge will not send
+  /// background push (`noGateway`, `disabled`, or a reason a newer bridge
+  /// names), or `null` when it will.
+  final void Function(String? reason)? _onBackgroundPushOff;
+
+  late PushNotificationStrings _strings;
+
+  /// The localized notification copy currently in use — for the notifications
+  /// raised here and for sealed pushes opened while the app runs. The UI
+  /// assigns it once a localized context exists; defaults to English.
+  PushNotificationStrings get strings => _strings;
+  set strings(PushNotificationStrings value) {
+    _strings = value;
+    _push.strings = value;
+  }
 
   StreamSubscription<ConnectionPhase>? _phaseSub;
   StreamSubscription<DomainEvent>? _eventsSub;
@@ -158,12 +133,18 @@ class PushRegistrar {
     if (!_connected) return;
     if (_registeredToken == token) return;
     try {
-      await _sendRequest('notifications/register', {
+      final response = await _sendRequest('notifications/register', {
         'pushToken': token,
         'platform': _platform,
+        'pushKey': await _push.pushKeys.publicKeyHex(),
         'preferences': _prefs.toJson(),
       });
       _registeredToken = token;
+      final result = response.result;
+      final registered = result is Map && result['registered'] == true;
+      final reason = result is Map ? result['reason'] : null;
+      _onBackgroundPushOff
+          ?.call(registered ? null : (reason is String ? reason : 'unknown'));
       AppLogger.info('Registered push token with the bridge');
     } on Object catch (error, stackTrace) {
       AppLogger.warn('Push token registration failed', error, stackTrace);

@@ -1,35 +1,49 @@
 /**
- * Push-notification JSON-RPC handlers. The phone registers its FCM/APNs token so
- * the bridge can forward it to the relay and later deliver turn-completed pushes.
+ * Push-notification JSON-RPC handlers. The phone registers its FCM token and
+ * the public half of its X25519 push key, so the bridge can seal background
+ * pushes that only that phone can open and hand them to the push gateway
+ * (architecture/02a §5.10.2, src/push/push-service.ts).
  *
- * Delivery is GATED on the relay having Firebase/APNs credentials
- * (relay/FOR-HUMAN.md); without them registration succeeds but nothing is
- * delivered. See architecture/02a §5.10 and bridge/src/push/push-service.ts.
+ * Without a push gateway (or with `pushEnabled` off) registration still
+ * succeeds and is kept, and the answer says why nothing will be delivered.
  */
-import type { NotificationPreferences, PushPlatform } from '@uxnan/shared';
+import {
+  RpcError,
+  validateRegisterNotificationsParams,
+  type NotificationPreferences,
+  type RegisterNotificationsResult,
+} from '@uxnan/shared';
 import type { BridgeContext } from '../bridge-context.js';
 import type { HandlerRouter, RequestSession } from '../handler-router.js';
-import { asObject, optionalBoolean, requireString } from './params.js';
+import { asObject, optionalBoolean } from './params.js';
 
 export function registerNotificationHandlers(router: HandlerRouter): void {
-  router.register('notifications/register', async (p, ctx: BridgeContext, session) => {
-    if (!ctx.pushService) return { registered: false };
-    const sessionId = sessionIdFor(ctx, session);
-    if (!sessionId) {
-      ctx.logger.warn('push register without a known session — ignored');
-      return { registered: false };
-    }
-    const pushToken = requireString(p, 'pushToken');
-    const platform = requirePlatform(p);
-    const preferences = readPreferences(p);
-    return ctx.pushService.register({
-      sessionId,
-      ...(session?.deviceId !== undefined ? { deviceId: session.deviceId } : {}),
-      pushToken,
-      platform,
-      ...(preferences ? { preferences } : {}),
-    });
-  });
+  router.register(
+    'notifications/register',
+    async (p, ctx: BridgeContext, session): Promise<RegisterNotificationsResult> => {
+      const checked = validateRegisterNotificationsParams(p);
+      if (!checked.valid) {
+        const detail = checked.errors.map((e) => `${e.path} ${e.message}`).join('; ');
+        throw RpcError.invalidParams(`invalid notifications/register params: ${detail}`);
+      }
+      if (!ctx.pushService) return { registered: false, reason: 'noGateway' };
+      const sessionId = sessionIdFor(ctx, session);
+      if (!sessionId) {
+        ctx.logger.warn('push register without a known session — ignored');
+        return { registered: false, reason: 'noGateway' };
+      }
+      const { pushToken, platform, pushKey } = checked.data;
+      const preferences = readPreferences(p);
+      return ctx.pushService.register({
+        sessionId,
+        ...(session?.deviceId !== undefined ? { deviceId: session.deviceId } : {}),
+        pushToken,
+        platform,
+        pushKey,
+        ...(preferences ? { preferences } : {}),
+      });
+    },
+  );
 
   router.register('notifications/update', (p, ctx: BridgeContext, session) => {
     const preferences = readPreferences(p);
@@ -55,14 +69,6 @@ export function registerNotificationHandlers(router: HandlerRouter): void {
  */
 function sessionIdFor(ctx: BridgeContext, session?: RequestSession): string | undefined {
   return session?.sessionId ?? ctx.pushService?.activeSessionId;
-}
-
-function requirePlatform(params: unknown): PushPlatform {
-  const platform = requireString(params, 'platform');
-  if (platform !== 'ios' && platform !== 'android') {
-    throw new Error("platform must be 'ios' or 'android'");
-  }
-  return platform;
 }
 
 function readPreferences(params: unknown): NotificationPreferences | undefined {

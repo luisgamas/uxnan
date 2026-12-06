@@ -15,6 +15,10 @@
     "./relay": {
       "types": "./dist/src/relay/protocol.d.ts",
       "default": "./dist/src/relay/protocol.js"
+    },
+    "./push": {
+      "types": "./dist/src/notifications/push-gateway.d.ts",
+      "default": "./dist/src/notifications/push-gateway.js"
     }
   },
   "files": [
