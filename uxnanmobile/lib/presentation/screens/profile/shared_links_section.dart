@@ -11,6 +11,7 @@ import 'package:uxnan/domain/value_objects/rpc_message.dart';
 import 'package:uxnan/domain/value_objects/share_link.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -44,10 +45,13 @@ String shareSubtitle(AppLocalizations l10n, ShareLink link) => [
     ].join(' · ');
 
 /// Opens the system share sheet with [link]'s URL.
-Future<void> sendShareLink(ShareLink link) async {
+///
+/// [origin] is the on-screen rectangle of what asked for it: a tablet shows the
+/// share sheet as a popover pointing there, and refuses to show one without it.
+Future<void> sendShareLink(ShareLink link, {required Rect origin}) async {
   final url = link.url;
   if (url == null) return;
-  await Share.share(url, subject: link.title);
+  await Share.share(url, subject: link.title, sharePositionOrigin: origin);
 }
 
 /// Copies [link]'s URL and says so.
@@ -73,6 +77,7 @@ Future<bool> revokeShareLink(
   final messenger = ScaffoldMessenger.of(context);
   final confirmed = await showDialog<bool>(
     context: context,
+    anchorPoint: context.displayAnchor,
     builder: (context) => AlertDialog(
       title: Text(l10n.shareRevokeConfirmTitle),
       content: Text(l10n.shareRevokeConfirmBody),
@@ -195,6 +200,7 @@ class _SharedLinksSectionState extends ConsumerState<SharedLinksSection> {
 
   Future<void> _openLink(ShareLink link) => showModalBottomSheet<void>(
         context: context,
+        anchorPoint: context.displayAnchor,
         useRootNavigator: true,
         showDragHandle: true,
         builder: (sheetContext) => _LinkActionsSheet(link: link),
@@ -309,8 +315,11 @@ class _LinkActionsSheet extends ConsumerWidget {
                     icon: UxIcons.iosShare,
                     title: l10n.shareSendLink,
                     trailing: const SizedBox.shrink(),
-                    onTap:
-                        hasUrl ? () => unawaited(sendShareLink(link)) : () {},
+                    onTap: hasUrl
+                        ? () => unawaited(
+                              sendShareLink(link, origin: context.shareOrigin),
+                            )
+                        : () {},
                   ),
                 1 => NeNavTile(
                     position: position,

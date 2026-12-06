@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/profile/metrics_backup_io.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 
 /// Export / import of the bridge-sealed stats ledger (`metrics/export` and
 /// `metrics/import`), driven from the profile's overflow menu.
@@ -15,6 +16,8 @@ import 'package:uxnan/presentation/screens/profile/metrics_backup_io.dart';
 Future<void> exportMetricsBackup(BuildContext context, WidgetRef ref) async {
   final l10n = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.of(context);
+  // Where the share sheet points on a tablet; read while [context] is laid out.
+  final origin = context.shareOrigin;
   final passphrase = await _askPassphrase(
     context,
     title: l10n.profileBackupPassphraseOptionalTitle,
@@ -42,6 +45,7 @@ Future<void> exportMetricsBackup(BuildContext context, WidgetRef ref) async {
   final shared = await shareMetricsBackupFile(
     filename: result.filename,
     blob: result.blob,
+    origin: origin,
     subject: l10n.profileBackupShareSubject,
   );
   if (!shared) {
@@ -108,6 +112,7 @@ Future<String?> _askPassphrase(
   final l10n = AppLocalizations.of(context);
   return showDialog<String>(
     context: context,
+    anchorPoint: context.displayAnchor,
     builder: (_) => _PassphraseDialog(
       title: title,
       hint: hint,

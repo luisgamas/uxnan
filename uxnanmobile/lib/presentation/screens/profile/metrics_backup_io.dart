@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Rect;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,9 +11,13 @@ import 'package:uxnan/core/utils/logger.dart';
 /// the native share sheet so the user can save it (Files / Drive / email / …).
 /// Returns true when the sheet was shown; logs + returns false on any I/O or
 /// platform failure so the caller can show a fallback.
+///
+/// [origin] is the on-screen rectangle of what asked for it: a tablet shows the
+/// share sheet as a popover pointing there, and refuses to show one without it.
 Future<bool> shareMetricsBackupFile({
   required String filename,
   required String blob,
+  required Rect origin,
   String? subject,
 }) async {
   try {
@@ -22,6 +27,7 @@ Future<bool> shareMetricsBackupFile({
     await Share.shareXFiles(
       [XFile(file.path, mimeType: 'application/octet-stream')],
       subject: subject ?? filename,
+      sharePositionOrigin: origin,
     );
     return true;
   } on Object catch (error, stackTrace) {

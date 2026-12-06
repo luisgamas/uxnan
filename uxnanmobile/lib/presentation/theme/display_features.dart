@@ -135,10 +135,8 @@ class PaneSplit {
   String toString() => 'PaneSplit(pane: $paneWidth, seam: $seamWidth)';
 }
 
-// FOR-DEV: the dialogs and sheets under `presentation/screens/threads/` do not
-// pass `displayAnchor` yet — they were being rewritten in parallel — and none
-// of this has run on a foldable device (FOR-DEV.md → *run the foldable layout
-// on a foldable*, *anchor the threads screens' dialogs and sheets*).
+// FOR-DEV: none of this has run on a foldable device yet (FOR-DEV.md → *run
+// the foldable layout on a foldable*).
 
 /// Where on screen a widget is, for the surfaces it opens.
 ///

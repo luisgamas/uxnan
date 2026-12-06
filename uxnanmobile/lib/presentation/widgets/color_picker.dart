@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 
 /// A simple HSV-based color picker as a modal sheet.
@@ -39,6 +40,7 @@ class ColorPickerSheet extends StatefulWidget {
   }) {
     return showModalBottomSheet<Color>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,

@@ -41,7 +41,8 @@ class DiffFilesSection extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
+        constraints:
+            const BoxConstraints(maxWidth: UxnanSpacing.maxContentWidth),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             UxnanSpacing.lg,

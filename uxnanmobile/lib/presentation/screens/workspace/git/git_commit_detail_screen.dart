@@ -193,7 +193,8 @@ class _Header extends StatelessWidget {
     final stats = commit.stats;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
+        constraints:
+            const BoxConstraints(maxWidth: UxnanSpacing.maxContentWidth),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             UxnanSpacing.lg,

@@ -399,6 +399,46 @@ collapsing them would either stretch prose or shrink lists.
 | Large | 32 dp | 1040 dp (centered) |
 | Extra-Large | 32 dp | 1200 dp (centered) |
 
+### Folds and hinges (foldables)
+
+A foldable is not a fourth device class: opened flat it is simply a wide
+window, and its width picks its class like any other. What a foldable adds is
+a **seam** — and only a seam that actually divides the screen changes the
+layout. [`presentation/theme/display_features.dart`](../lib/presentation/theme/display_features.dart)
+(`WindowFold`) is the one place that reads `MediaQuery.displayFeatures`, with
+the framework's own rule for what a dialog must not straddle: a physical hinge
+with a width, or a fold that is **half open**. A fold opened flat is ignored
+(the screen is continuous there), and camera cutouts never count.
+
+| Posture | Seam | What uxnan does |
+|:--|:--|:--|
+| Opened flat | none | Nothing special — the window class decides. |
+| Book (half open, vertical seam) | splits left / right | Where a permanent pane already exists (expanded and up), the pane ends at the seam and the detail starts after it — **only** when both sides keep at least 320 dp (`WindowFold.minPaneWidth`). A fold is marked by the usual 1 dp hairline; a hinge is a seam of its own and nothing is drawn on it. Each pane gets a `MediaQuery` with the seam removed. |
+| Tabletop (half open, horizontal seam) | splits top / bottom | The conversation's timeline ends at the fold and the composer keeps the lower half (`WindowFold.tabletopReserve`). With the keyboard up, the keyboard owns the lower half and the composer rides above it as on a phone. |
+
+Rules that keep this from becoming a second layout system:
+
+1. **A seam never changes the window class.** Whether there is a pane at all
+   is still the width's call (`UxnanBreakpoint.usesPermanentPane`), so
+   navigation — which asks the same question — can never disagree with the
+   layout. A medium window with a seam (a smaller book-style foldable, ~673 dp)
+   stays single-pane.
+2. **Only a split that spans the window follows the seam.** Display features
+   are in window coordinates; a split nested inside a pane has its own origin
+   and keeps its own measure (`WindowFold.paneSplitFor`).
+3. **Dialogs and sheets open on the side of what opened them.** The framework
+   already keeps them on one side of a seam, but left alone it picks the
+   leading (top-left) side whatever was tapped. Every `showDialog` and
+   `showModalBottomSheet` passes `anchorPoint: context.displayAnchor` (the
+   centre of the widget whose context it is given). Without a seam the anchor
+   changes nothing, so it is passed unconditionally.
+4. **Folding is a re-layout, never a remount.** The two-pane tree keeps one
+   shape with or without a seam (the pane `MediaQuery` is always there, passed
+   through unchanged when nothing divides the window), and the conversation's
+   tabletop reserve is padding that is 0 elsewhere. Scroll positions, the open
+   conversation and a half-typed draft survive folding, unfolding, rotating and
+   resizing — pinned by `test/widget/presentation/foldable_layout_test.dart`.
+
 ### Layout Diagrams by Breakpoint
 
 ```text

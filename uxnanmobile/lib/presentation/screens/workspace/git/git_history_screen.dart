@@ -7,6 +7,7 @@ import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/workspace/git/git_commit_detail_screen.dart';
 import 'package:uxnan/presentation/screens/workspace/git/widgets/commit_ref_chip.dart';
 import 'package:uxnan/presentation/theme/colors.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -237,6 +238,7 @@ class _GitHistoryScreenState extends ConsumerState<GitHistoryScreen> {
     if (!mounted) return;
     final picked = await showModalBottomSheet<_RefChoice>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,

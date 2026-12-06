@@ -3,6 +3,7 @@ import 'package:uxnan/domain/entities/file_browser.dart';
 import 'package:uxnan/domain/value_objects/message_content.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/screens/workspace/files/widgets/file_tree_tile.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/attachment_chip.dart';
@@ -25,6 +26,7 @@ Future<void> showAttachmentSheet(
 }) async {
   final removed = await showModalBottomSheet<bool>(
     context: context,
+    anchorPoint: context.displayAnchor,
     useRootNavigator: true,
     showDragHandle: true,
     isScrollControlled: true,

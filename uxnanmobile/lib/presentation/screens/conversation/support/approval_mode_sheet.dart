@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uxnan/domain/enums/approval_mode.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/ux_icon.dart';
@@ -39,6 +40,7 @@ class ApprovalModeSheet extends StatelessWidget {
   ) {
     return showModalBottomSheet<ApprovalMode>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       showDragHandle: true,
       builder: (_) => ApprovalModeSheet(current: current, offered: offered),

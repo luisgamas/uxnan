@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/widgets/ux_icon.dart';
 
@@ -11,6 +12,7 @@ class UpdatePromptDialog extends StatelessWidget {
   /// Shows the dialog.
   static Future<void> show(BuildContext context) => showDialog<void>(
         context: context,
+        anchorPoint: context.displayAnchor,
         builder: (_) => const UpdatePromptDialog(),
       );
 

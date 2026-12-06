@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/composer_handoff_provider.dart';
 import 'package:uxnan/presentation/screens/conversation/composer/composer_palette_card.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/ux_icon.dart';
@@ -79,6 +80,7 @@ class RescuedDraftsCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.rescuedDraftsClearAllTitle),
         content: Text(l10n.rescuedDraftsClearAllBody(drafts.length)),

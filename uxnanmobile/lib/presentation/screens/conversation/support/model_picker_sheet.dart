@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uxnan/domain/entities/agent_model.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -30,6 +31,7 @@ class ModelPickerSheet extends ConsumerStatefulWidget {
   }) {
     return showModalBottomSheet<String>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,

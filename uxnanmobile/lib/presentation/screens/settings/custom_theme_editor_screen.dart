@@ -6,6 +6,7 @@ import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/settings/theme_export.dart';
 import 'package:uxnan/presentation/screens/settings/theme_sheets.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/color_picker.dart';
@@ -197,6 +198,8 @@ class _CustomThemeEditorScreenState
 
   Future<void> _exportSheet() async {
     final l10n = AppLocalizations.of(context);
+    // Where the share sheet points on a tablet, read before anything awaits.
+    final origin = context.shareOrigin;
     final text = _working.toJsonString();
     final choice = await showThemeExportSheet(
       context,
@@ -217,6 +220,7 @@ class _CustomThemeEditorScreenState
           fileName: 'uxnan-theme-${_slugify(_working.name)}.json',
           json: text,
           subject: _working.name,
+          origin: origin,
         );
         if (!mounted) return;
         messenger.showSnackBar(

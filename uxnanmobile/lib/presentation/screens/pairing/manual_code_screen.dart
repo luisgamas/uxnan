@@ -143,7 +143,9 @@ class _ManualCodeScreenState extends ConsumerState<ManualCodeScreen> {
                 // the screen opening and the field you came here to type in.
                 child: NeEnterTransition(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
+                    constraints: const BoxConstraints(
+                      maxWidth: UxnanSpacing.maxFormWidth,
+                    ),
                     child: ListView(
                       padding: EdgeInsets.fromLTRB(
                         UxnanSpacing.xl,

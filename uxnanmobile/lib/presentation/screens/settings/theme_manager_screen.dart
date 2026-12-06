@@ -9,6 +9,7 @@ import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/settings/custom_theme_editor_screen.dart';
 import 'package:uxnan/presentation/screens/settings/theme_export.dart';
 import 'package:uxnan/presentation/screens/settings/theme_sheets.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/color_picker.dart';
@@ -170,6 +171,8 @@ class _ThemeManagerScreenState extends ConsumerState<ThemeManagerScreen> {
 
   Future<void> _exportPayload(String payload, String subjectAndTitle) async {
     final l10n = AppLocalizations.of(context);
+    // Where the share sheet points on a tablet, read before anything awaits.
+    final origin = context.shareOrigin;
     final choice = await showThemeExportSheet(
       context,
       title: subjectAndTitle,
@@ -187,6 +190,7 @@ class _ThemeManagerScreenState extends ConsumerState<ThemeManagerScreen> {
           fileName: 'uxnan-theme-${_slugify(subjectAndTitle)}.json',
           json: payload,
           subject: subjectAndTitle,
+          origin: origin,
         );
         if (!mounted) return;
         _snack(
@@ -319,6 +323,7 @@ class _ThemeManagerScreenState extends ConsumerState<ThemeManagerScreen> {
     final l10n = AppLocalizations.of(context);
     return showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (ctx) {
         final colors = Theme.of(ctx).colorScheme;
         return AlertDialog(

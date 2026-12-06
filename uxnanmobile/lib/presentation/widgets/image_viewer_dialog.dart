@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:uxnan/domain/value_objects/message_content.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/expressive_progress.dart';
@@ -21,6 +22,7 @@ Future<void> showImageViewerDialog(
   if (images.isEmpty) return Future<void>.value();
   return showDialog<void>(
     context: context,
+    anchorPoint: context.displayAnchor,
     barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.9),
     builder: (context) => _ImageViewerDialog(
       images: images,

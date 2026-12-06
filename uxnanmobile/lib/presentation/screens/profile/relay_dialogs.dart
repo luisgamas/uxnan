@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/ne_filled_field.dart';
@@ -132,6 +133,7 @@ class RelayTokenDialog extends StatefulWidget {
   static Future<RelayCredential?> show(BuildContext context) =>
       showDialog<RelayCredential>(
         context: context,
+        anchorPoint: context.displayAnchor,
         builder: (_) => const RelayTokenDialog(),
       );
 
@@ -210,6 +212,7 @@ Future<bool> confirmRelayRotate(BuildContext context) async {
   final l10n = AppLocalizations.of(context);
   final confirmed = await showDialog<bool>(
     context: context,
+    anchorPoint: context.displayAnchor,
     builder: (context) => AlertDialog(
       title: Text(l10n.relayRotateConfirmTitle),
       content: Text(l10n.relayRotateConfirmBody),
@@ -245,6 +248,7 @@ class RelayRemoveDialog extends StatefulWidget {
   }) =>
       showDialog<RelayRemoveChoice>(
         context: context,
+        anchorPoint: context.displayAnchor,
         builder: (_) => RelayRemoveDialog(tokenRemembered: tokenRemembered),
       );
 

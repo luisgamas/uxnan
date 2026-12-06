@@ -13,6 +13,7 @@ import 'package:uxnan/presentation/router/pane_navigation.dart';
 import 'package:uxnan/presentation/screens/workspace/git/git_diff_view.dart';
 import 'package:uxnan/presentation/screens/workspace/git/git_history_screen.dart';
 import 'package:uxnan/presentation/theme/colors.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -201,6 +202,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         icon: const UxIcon(UxIcons.undo),
         title: Text(l10n.gitUndoCommitConfirmTitle),
@@ -234,6 +236,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         icon: const UxIcon(UxIcons.history),
         title: Text(l10n.gitRevertConfirmTitle),
@@ -269,6 +272,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         icon: const UxIcon(UxIcons.folderDelete),
         title: Text(l10n.gitRemoveWorktreeConfirmTitle),
@@ -300,6 +304,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
       // The worktree has uncommitted/untracked changes → offer a forced removal.
       final force = await showDialog<bool>(
         context: context,
+        anchorPoint: context.displayAnchor,
         builder: (dialogContext) => AlertDialog(
           icon: const UxIcon(UxIcons.warningAmber),
           title: Text(l10n.gitRemoveWorktreeForceTitle),
@@ -369,6 +374,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
   }) {
     return showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: Text(body),
@@ -401,6 +407,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     if (!mounted) return;
     final target = await showModalBottomSheet<String>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       showDragHandle: true,
       builder: (_) => _BranchPicker(
@@ -439,6 +446,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     final manager = ref.read(gitActionManagerProvider);
     final confirmed = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         icon: const UxIcon(UxIcons.delete),
         title: Text(l10n.gitDeleteBranchConfirmTitle),
@@ -464,6 +472,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
       // git refused — the branch isn't fully merged. Offer a forced delete.
       final force = await showDialog<bool>(
         context: context,
+        anchorPoint: context.displayAnchor,
         builder: (dialogContext) => AlertDialog(
           icon: const UxIcon(UxIcons.warningAmber),
           title: Text(l10n.gitDeleteBranchForceTitle),
@@ -507,6 +516,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     final l10n = AppLocalizations.of(context);
     return showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         icon: const UxIcon(UxIcons.altRoute),
         title: Text(l10n.gitSwitchCarryTitle),
@@ -555,6 +565,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     final colors = Theme.of(context).colorScheme;
     return showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         icon: const UxIcon(UxIcons.warningAmber),
         title: Text(l10n.gitDiscardConfirmTitle),
@@ -592,6 +603,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     final seed = _title.text.trim();
     final result = await showDialog<_PrInput>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useSafeArea: false,
       builder: (_) => _PrDialog(
         initialTitle: seed,
@@ -703,6 +715,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     final controller = TextEditingController();
     return showDialog<String>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: TextField(
@@ -2092,7 +2105,8 @@ class _PrDialogState extends State<_PrDialog> {
           SliverToBoxAdapter(
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
+                constraints:
+                    const BoxConstraints(maxWidth: UxnanSpacing.maxFormWidth),
                 child: Padding(
                   padding: const EdgeInsets.all(UxnanSpacing.lg),
                   child: Column(

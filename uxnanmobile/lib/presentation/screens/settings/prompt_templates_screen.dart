@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uxnan/domain/value_objects/prompt_template.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/expressive_card.dart';
@@ -95,6 +96,7 @@ class PromptTemplatesScreen extends ConsumerWidget {
   }) async {
     final result = await showModalBottomSheet<PromptTemplate>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
@@ -118,6 +120,7 @@ class PromptTemplatesScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final ok = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (_) => AlertDialog(
         title: Text(l10n.promptTemplatesDeleteTitle),
         content: Text(l10n.promptTemplatesDeleteBody(template.label)),
@@ -143,6 +146,7 @@ class PromptTemplatesScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final ok = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (_) => AlertDialog(
         title: Text(l10n.promptTemplatesResetTitle),
         content: Text(l10n.promptTemplatesResetBody),

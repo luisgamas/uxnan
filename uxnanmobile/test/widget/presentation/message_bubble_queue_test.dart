@@ -154,6 +154,37 @@ void main() {
   const longText = 'Also run the whole test suite once the refactor is in, '
       'and tell me which of the flaky ones still fail after the retry.';
 
+  testWidgets('a bubble takes a share of its column, never of the window',
+      (tester) async {
+    // Beside a permanent drawer, or in a pane cut at a fold, the window is
+    // far wider than the conversation: a share of the WINDOW let a bubble run
+    // the whole width of its column.
+    const column = 200.0;
+    await pump(
+      tester,
+      Align(
+        alignment: Alignment.topRight,
+        child: SizedBox(
+          width: column,
+          child: MessageBubble(
+            message: _user(longText, state: MessageDeliveryState.sent),
+          ),
+        ),
+      ),
+      queued: const [],
+      activity: ThreadActivity.idle,
+    );
+
+    final bubble = find.descendant(
+      of: find.byType(MessageBubble),
+      matching: find.byType(AnimatedContainer),
+    );
+    expect(
+      tester.getSize(bubble.first).width,
+      lessThanOrEqualTo(column * 0.82),
+    );
+  });
+
   testWidgets('the text never runs under the three corner actions',
       (tester) async {
     await pump(

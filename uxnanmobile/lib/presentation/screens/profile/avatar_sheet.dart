@@ -4,6 +4,7 @@ import 'package:uxnan/domain/value_objects/profile_avatar.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/providers/infrastructure_providers.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/profile_avatar_view.dart';
@@ -19,6 +20,7 @@ class AvatarSheet extends ConsumerStatefulWidget {
   static Future<void> show(BuildContext context) {
     return showModalBottomSheet<void>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,

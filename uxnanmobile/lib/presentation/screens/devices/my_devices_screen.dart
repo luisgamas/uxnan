@@ -20,6 +20,7 @@ import 'package:uxnan/presentation/screens/devices/remote_access_hint.dart';
 import 'package:uxnan/presentation/screens/profile/pc_details_screen.dart';
 import 'package:uxnan/presentation/theme/breakpoints.dart';
 import 'package:uxnan/presentation/theme/colors.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -111,6 +112,7 @@ class MyDevicesScreen extends ConsumerWidget {
     final colors = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (context) => AlertDialog(
         title: Text(l10n.deviceRemoveTitle(device.displayName)),
         content: Text(l10n.deviceRemoveBody),
