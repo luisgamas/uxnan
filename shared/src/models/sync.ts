@@ -19,7 +19,7 @@
 import type { RelayEndpoint } from './relay.js';
 import type { ShareLifetimeDays } from './share.js';
 import type { Project } from './project.js';
-import type { Thread } from './thread.js';
+import type { AccessMode, Thread } from './thread.js';
 import type { ConnectionRoute, TrustedDevice } from './session.js';
 
 /**
@@ -74,6 +74,16 @@ export interface BridgeSettings {
    * {@link SHARE_LIFETIME_DAYS}; `null` = until revoked. Defaults to 30 days.
    */
   shareLifetimeDays: ShareLifetimeDays;
+  /**
+   * The access mode new agent work starts in, on every surface: a new
+   * conversation from any client (resolved per agent with
+   * `resolveAccessMode`), an agent a Uxnan Desktop terminal launches (its
+   * CLI's own flag for the mode) and a worker a coordinator starts. A
+   * conversation then keeps its own mode, which any client can change. One
+   * of {@link AccessMode}; `DEFAULT_ACCESS_MODE` (`approveForMe`)
+   * until a person picks another — full access is always their choice.
+   */
+  accessMode: AccessMode;
 }
 
 export interface SettingsSetParams {
@@ -87,6 +97,8 @@ export interface SettingsSetParams {
   keepAwakeWhileWorking?: boolean;
   /** The lifetime a new shared link starts from (`null`: until revoked). */
   shareLifetimeDays?: ShareLifetimeDays;
+  /** The access mode new agent work starts in. */
+  accessMode?: AccessMode;
   /**
    * See `ActionAgeMs`: a change made offline and sent now, applied to each
    * setting only if nobody changed that setting later.

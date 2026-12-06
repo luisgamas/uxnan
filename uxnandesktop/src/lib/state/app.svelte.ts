@@ -44,6 +44,10 @@ import { loadMcpLaunch, syncMcpLaunchSettings } from "$lib/mcpLaunch";
 import { ownedSession } from "$lib/agentSessionId";
 import { resumeInvocation, type CapturedAgentSession } from "$lib/agentResume";
 import { modelFromArgs } from "$lib/agentModel";
+import { planLaunchAccess, unattendedMode } from "$lib/agentAccess";
+import { DEFAULT_ACCESS_MODE } from "$lib/bridge/accessMode";
+import type { AccessMode } from "$shared/models/thread";
+import { chatIfAny } from "$lib/bridge/chat.svelte";
 import { currentOS } from "$lib/platform";
 import { hosts } from "$lib/state/hosts.svelte";
 import { agentsFor } from "$lib/agentAvailability";
@@ -738,11 +742,10 @@ class AppStore {
       title?: string;
       target?: string;
       background?: boolean;
-      /** Extra arguments after the profile's own (an unattended launch's mode). */
-      extraArgs?: readonly string[];
-      /** Extra variables on the agent's environment, after the profile's own
-       *  (an unattended launch's mode, for the CLI that reads it from there). */
-      extraEnv?: Readonly<Record<string, string>>;
+      /** Nobody watches this terminal (a worker, `unattended: true` on the
+       *  control surface): it never starts in a mode that waits for a person
+       *  (`launchAccess`). */
+      unattended?: boolean;
       /** `control` when the control surface launches (a collectable tab). */
       origin?: "control";
       /** Reopen this session instead of starting one: a conversation handed
@@ -794,15 +797,17 @@ class AppStore {
       resumed || this.settings.pinAgentSessions === false
         ? null
         : ownedSession(command, agent.args);
+    // The shared access mode, as this CLI's own launch flag (or variable).
+    const access = this.launchAccess(agent, { target: opts.target, unattended: opts.unattended });
     const runCommand = buildRunCommand(
       command,
-      [...agent.args, ...(opts.extraArgs ?? []), ...(resumed?.args ?? owned?.args ?? [])],
+      [...agent.args, ...(access.extraArgs ?? []), ...(resumed?.args ?? owned?.args ?? [])],
       kind,
     );
     // Per-agent env vars → real environment on the spawned shell (inherited by
     // the agent). Blank keys are dropped; the backend prepends them before its
     // own `UXNAN_*` so those always win.
-    const env = [...(agent.env ?? []), ...Object.entries(opts.extraEnv ?? {}).map(([key, value]) => ({ key, value }))]
+    const env = [...(agent.env ?? []), ...Object.entries(access.extraEnv ?? {}).map(([key, value]) => ({ key, value }))]
       .map((e) => [e.key.trim(), e.value] as [string, string])
       .filter(([k]) => k.length > 0);
     const name = agent.name.trim() || command;
@@ -852,11 +857,24 @@ class AppStore {
     });
   }
 
-  /** Whether a worker a coordinator starts with this agent launches in its
-   *  CLI's reviewed automatic mode — the per-agent switch in Settings → Agents,
-   *  on unless the person switched it off. */
-  workersUnattended(agentId: string): boolean {
-    return this.agentProfiles.find((a) => a.id === agentId)?.workersUnattended !== false;
+  /** The access mode new agent work starts in on this machine: its bridge's
+   *  shared setting, or that setting's default while no bridge is known. */
+  get sharedAccessMode(): AccessMode {
+    return chatIfAny(undefined)?.sharedAccessMode ?? DEFAULT_ACCESS_MODE;
+  }
+
+  /** What a launch of `agent` on `target` carries for the access mode new
+   *  agent work starts in — the shared setting of the bridge that owns that
+   *  machine (`BridgeSettings.accessMode`; its default while none is known) —
+   *  as that CLI's own flag (`agentAccess.ts`). `unattended`: nobody watches
+   *  the terminal, so never a mode that waits for a person. Every launch takes
+   *  it; a profile whose own args or env pick a mode is left alone. */
+  launchAccess(
+    agent: Pick<AgentProfile, "command" | "args" | "env">,
+    opts: { target?: string; unattended?: boolean } = {},
+  ): ReturnType<typeof planLaunchAccess> {
+    const shared = chatIfAny(opts.target as TargetId | undefined)?.sharedAccessMode ?? DEFAULT_ACCESS_MODE;
+    return planLaunchAccess(agent, opts.unattended ? unattendedMode(shared) : shared);
   }
 
   /** A launchable agent by what a caller may call it: its profile name, its

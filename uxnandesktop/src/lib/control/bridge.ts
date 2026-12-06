@@ -24,7 +24,7 @@ import { parseTargetId } from "$lib/target";
 import { app } from "$lib/state/app.svelte";
 import { browser } from "$lib/state/browser.svelte";
 import { readInstanceText } from "$lib/terminal/instances";
-import { planUnattended, type UnattendedOutcome } from "$lib/agentUnattended";
+import type { LaunchAccessOutcome } from "$lib/agentAccess";
 import { wakeChannel } from "$lib/orchestration/run";
 import type { EnvVar, WorktreeEntry } from "$lib/types";
 
@@ -64,26 +64,27 @@ function agentFor(
   return { id: agent.id, name: agent.name, command: agent.command.trim(), args: agent.args, env: agent.env };
 }
 
-/** What an unattended launch adds — arguments after the profile's own, or
- *  variables on its environment — and what the receipt says about it:
- *  `applied` (the CLI's reviewed automatic mode), `partial` (its edits-only
- *  tier: shell and MCP still prompt), `configured` (the profile's own args or
- *  env already pick a mode — left alone) or `unsupported` (no tier known for
- *  that CLI — launched as configured). Nothing when not wanted.
+/** Whether a launch is unattended, and what the receipt says about it.
+ *  Every launch carries the shared access mode as its CLI's own flag
+ *  (`app.launchAccess`); an unattended one never starts in a mode that waits
+ *  for a person (Request approval becomes Approve for me). The receipt's
+ *  `unattended` — present only for an unattended launch — is that plan's
+ *  outcome: `applied`, `partial` (a more cautious mode, or an edits-only
+ *  tier), `configured` (the profile's own args or env pick a mode) or
+ *  `unsupported` (no flag for it on that CLI: launched as configured).
  *
  *  `wanted` is the caller's explicit `unattended` (`true`/`false`); anything
- *  else falls back to `byDefault` — `false` for a terminal or a worktree an
- *  agent opens, the per-agent Settings switch for a worker a coordinator
- *  starts (`worker/start` marks its launch with `worker: true`). */
+ *  else falls back to `byDefault` — `true` for a worker a coordinator starts
+ *  (`worker/start` marks its launch with `worker: true`), `false` otherwise. */
 function unattended(
-  agent: { id: string; command: string; args: string[]; env?: EnvVar[] },
+  agent: { command: string; args: string[]; env?: EnvVar[] },
+  target: string | undefined,
   wanted: unknown,
   byDefault = false,
-): { extraArgs?: readonly string[]; extraEnv?: Readonly<Record<string, string>>; unattended?: UnattendedOutcome } {
+): { unattended: boolean; outcome?: LaunchAccessOutcome } {
   const on = wanted === true || wanted === false ? wanted : byDefault;
-  if (!on) return {};
-  const plan = planUnattended(agent);
-  return { extraArgs: plan.extraArgs, extraEnv: plan.extraEnv, unattended: plan.outcome };
+  if (!on) return { unattended: false };
+  return { unattended: true, outcome: app.launchAccess(agent, { target, unattended: true }).outcome };
 }
 
 /** The launch budget: an agent started through the surface — a terminal with
@@ -215,7 +216,7 @@ export const handlers: Record<string, (params: Record<string, unknown>) => unkno
     const projectId = String(p.projectId ?? "");
     const worktree = p.worktree as WorktreeEntry;
     const agent = agentFor(p.agent);
-    const mode = agent ? unattended(agent, p.unattended) : {};
+    const mode = agent ? unattended(agent, undefined, p.unattended) : { unattended: false };
     // In the background: the sidebar lists it and the agent runs, the person's
     // focus stays where it is (`terminal/reveal` is the entry that moves it).
     const tabId = await projects.adoptWorktree(
@@ -223,12 +224,12 @@ export const handlers: Record<string, (params: Record<string, unknown>) => unkno
       worktree,
       agent ? agent.id : null,
       true,
-      { extraArgs: mode.extraArgs, extraEnv: mode.extraEnv, origin: "control" },
+      { unattended: mode.unattended, origin: "control" },
     );
     if (tabId) queuePrompt(tabId, p.prompt);
     return {
       terminal: tabId ? { id: tabId, agent: agent?.name } : null,
-      ...(mode.unattended ? { unattended: mode.unattended } : {}),
+      ...(mode.outcome ? { unattended: mode.outcome } : {}),
     };
   },
   "terminal/create": (p) => {
@@ -240,12 +241,10 @@ export const handlers: Record<string, (params: Record<string, unknown>) => unkno
       if (!admitted.ok) return admitted;
     }
     // A worker's launch (the backend's `worker/start`) is unattended unless the
-    // caller or the agent's Settings switch says otherwise; any other launch
-    // only on request.
-    const byDefault = p.worker === true && agent ? app.workersUnattended(agent.id) : false;
-    const mode = agent ? unattended(agent, p.unattended, byDefault) : {};
+    // caller says otherwise; any other launch only on request.
     const title = typeof p.title === "string" && p.title.trim() ? p.title.trim() : undefined;
     const targetOpt = target === "local" ? undefined : target;
+    const mode = agent ? unattended(agent, targetOpt, p.unattended, p.worker === true) : { unattended: false };
     let tabId: string | null;
     if (agent) {
       const profile = app.findLaunchableAgent(agent.id)!;
@@ -255,8 +254,7 @@ export const handlers: Record<string, (params: Record<string, unknown>) => unkno
         title,
         target: targetOpt,
         background: true,
-        extraArgs: mode.extraArgs,
-        extraEnv: mode.extraEnv,
+        unattended: mode.unattended,
         origin: "control",
       });
     } else {
@@ -273,7 +271,7 @@ export const handlers: Record<string, (params: Record<string, unknown>) => unkno
     if (tabId && agent) queuePrompt(tabId, p.prompt);
     return {
       terminal: { id: tabId, agent: agent?.name },
-      ...(mode.unattended ? { unattended: mode.unattended } : {}),
+      ...(mode.outcome ? { unattended: mode.outcome } : {}),
     };
   },
   // Close a tab: one whose shell has exited (a dead agent's, kept open for the

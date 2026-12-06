@@ -106,7 +106,7 @@ import { OpenCodeAdapter } from './adapters/opencode-adapter.js';
 import { ClaudeCodeAdapter } from './adapters/claude-adapter.js';
 import { CodexAdapter } from './adapters/codex-adapter.js';
 import { PiAdapter } from './adapters/pi-adapter.js';
-import { AntigravityAdapter, antigravityPermissionMode } from './adapters/antigravity-adapter.js';
+import { AntigravityAdapter } from './adapters/antigravity-adapter.js';
 import { ZeroAdapter } from './adapters/zero-adapter.js';
 import { GrokAdapter } from './adapters/grok-adapter.js';
 import { ProjectRegistry } from './projects/project-registry.js';
@@ -499,6 +499,8 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     now,
     logger,
     defaultAgent: config.defaultAgent,
+    // One owner for the mode new agent work starts in: the shared setting.
+    accessMode: () => settings.get().accessMode,
     mcpServers: [
       {
         name: BRIDGE_MCP_SERVER_NAME,
@@ -703,7 +705,6 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       new PiAdapter({
         binaryPath: located.binaryPath,
         prependArgs: located.prependArgs,
-        permissionMode: piSettings.permissionMode ?? 'acceptEdits',
         ...(piSettings.model !== undefined ? { defaultModel: piSettings.model } : {}),
       }),
   });
@@ -729,7 +730,6 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       new AntigravityAdapter({
         binaryPath: located.binaryPath,
         prependArgs: located.prependArgs,
-        permissionMode: antigravityPermissionMode(antigravitySettings.permissionMode),
         ...(antigravitySettings.model !== undefined
           ? { defaultModel: antigravitySettings.model }
           : {}),

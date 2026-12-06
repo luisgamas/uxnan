@@ -85,7 +85,6 @@ export type { SpawnFn, SpawnedProcess } from './spawn.js';
 
 const OPENCODE_CAPABILITIES: AgentCapabilities = {
   accessModes: ['requestApproval', 'approveForMe', 'fullAccess', 'plan'],
-  defaultAccessMode: 'fullAccess',
   streaming: true,
   // The server surfaces a permission request before a gated tool runs, so the
   // bridge can request the user's approval (unlike the old one-shot `run`).

@@ -64,7 +64,7 @@ Each agent profile has:
 | **Arguments** | Space-separated args (e.g. `--model opus`). Quoted automatically — see [quoting](#argument-quoting). |
 | **Launch in** | The shell this agent runs in. *Default agent shell* = the global setting below; or pin a specific terminal profile. |
 | **Environment variables** | Extra env set on the agent's shell — see [below](#per-agent-environment-variables). |
-| **Automatic mode when launched by an agent** | Whether a worker a coordinator starts with this agent runs in the CLI's reviewed automatic mode — see [below](#automatic-mode-when-launched-by-an-agent). On by default. |
+| **Access when launched** | Read-only: what a launch of this agent carries for the shared access mode — see [below](#access-for-new-agents). |
 | **Logo** | Optional custom image; otherwise the catalog logo resolves from the command. |
 
 Launch an agent from the **Bot menu** on any project or worktree header in the
@@ -102,41 +102,72 @@ Notes:
 
 ---
 
-## Automatic mode when launched by an agent
+## Access for new agents
 
-A worker a coordinator starts through the control surface (`worker/start`,
-`uxnan-cli worker start`) has nobody at its terminal to click "Allow", so by
-default it launches in its CLI's **reviewed automatic mode** — the tier where
-tools are auto-approved but a reviewer (a classifier, a reviewer subagent, a
-sandbox) still gates what runs; never the CLI's "skip every check" flag. The
-mode is added to the launch **after** the profile's own arguments (or, for the
-one CLI that reads it from the environment, next to the profile's own
-variables), through the same launch path as everything else here.
+How much a new agent may do before it asks is **one setting**: Settings →
+Agents → **Access for new agents** — *Request approval*, *Approve for me*,
+*Full access* or *Plan only*. It is the bridge's shared setting
+(`BridgeSettings.accessMode`): the phone shows and changes the same value (PC
+details), so does `uxnan-bridge config set accessMode <mode>`, and it reaches
+every way an agent starts:
 
-**Set it:** Settings → Agents → expand an agent → **Automatic mode when launched
-by an agent**. On by default. What the switch promises depends on the CLI, and
-its description says which:
+- a new chat, on this machine or the phone (the bridge resolves it to a mode
+  that agent offers);
+- **every agent launched in a terminal** — the Bot menu, the launcher, the New
+  worktree dialog, a session reopened from a chat, an agent the control surface
+  opens — as that CLI's **own launch flag**, added after the profile's own
+  arguments (or, for the CLI that reads it from the environment, next to the
+  profile's own variables);
+- the workers a coordinator starts (see below).
 
-- a **reviewed** tier — every tool auto-approved under a reviewer;
-- an **edits-only** tier — file edits auto-approved, shell commands and MCP
-  tools still prompt (the coordinator then reads the worker's screen and
-  answers, and its receipt says `partial`);
-- **none** — the row is disabled: *this CLI has no reviewed automatic mode;
-  workers launch as configured*.
+Without a bridge the row is disabled and the launches follow the setting's
+default, *Approve for me*. Full access is never the default: a person turns it
+on. A chat can still change its own mode afterwards, up or down.
+
+What each mode becomes on each CLI's terminal (`src/lib/agentAccess.ts`,
+verified against each installed CLI's `--help` on 2026-12-06):
+
+| CLI | Request approval | Approve for me | Full access | Plan only |
+|---|---|---|---|---|
+| `claude` | `--permission-mode default` | `--permission-mode auto` | `--dangerously-skip-permissions` | `--permission-mode plan` |
+| `codex` | `--sandbox read-only --ask-for-approval on-request` | `--approve-for-me` | `--dangerously-bypass-approvals-and-sandbox` | `--sandbox read-only --ask-for-approval never` |
+| `grok` | `--permission-mode default` | `--permission-mode auto` | `--permission-mode bypassPermissions` | `--permission-mode plan` |
+| `agy` | — | `--mode auto` | `--dangerously-skip-permissions` | `--mode plan` |
+| `opencode` | — | — | `--auto` (OpenCode 2) | — |
+| `zero` | *(its TUI starts asking)* | — | `--skip-permissions-unsafe` | — |
+| `pi` | — | — | `--approve` | `--tools read,grep,find,ls` |
+
+The approve-for-me tier of the other catalog CLIs (`qwen`, `ante`, `kimi`,
+`devin`, `goose` by `GOOSE_MODE`; the edits-only `command-code`, `vibe`, `omp`,
+`autohand`) is kept from their own reference documentation.
+
+A CLI with **no flag for the chosen mode** never gets more access than chosen:
+it starts in the most permissive mode it has a flag for that asks more (Zero
+under *Approve for me* starts asking), or, with none, as it is configured
+(OpenCode under *Approve for me*). Each agent's row in Settings → Agents says
+which — *Access when launched*, with the flag it adds.
 
 Notes:
 
-- **Your own launches are never affected** — the Bot menu, the New worktree
-  dialog, the launcher: only a worker a coordinator starts reads this switch. A
-  terminal or a worktree an agent opens (`terminal/create`, `worktree/create`)
-  is attended unless that call asks with `unattended: true`.
 - A profile whose **arguments or environment already pick a mode** — a plan
-  mode, a bypass, an allow-list, a sandbox — is left alone whatever the switch
-  says: you decided.
-- The coordinator can override the switch per launch (`--unattended` /
-  `--attended` on `uxnan-cli worker start`).
-- The table of modes and what each CLI reaches is in
-  [`control-api.md`](./control-api.md) → *Unattended launches*.
+  mode, a bypass, an allow-list, a sandbox — is left alone whatever the setting
+  says: you decided. That is the per-agent override.
+- A flag applies **at launch**: an agent already running keeps the mode it
+  started in.
+
+### Workers a coordinator starts
+
+A worker a coordinator starts through the control surface (`worker/start`,
+`uxnan-cli worker start`) has nobody at its terminal to click "Allow", so it
+**never starts in a mode that waits for a person**: *Request approval* becomes
+*Approve for me*, the CLI's reviewed automatic tier (or its edits-only tier —
+shell and MCP still prompt, the coordinator reads the screen and answers, and
+its receipt says `partial`). Any other shared mode — Full access included —
+reaches the worker as it is. The coordinator can launch one in the shared mode
+as it is with `--attended` (`unattended: false`); a terminal or a worktree an
+agent opens (`terminal/create`, `worktree/create`) is attended unless that call
+asks with `unattended: true`. The receipt is in
+[`control-api.md`](./control-api.md) → *Unattended launches*.
 
 ---
 

@@ -40,7 +40,12 @@ import type {
   NativeSessionInfo,
   SendTurnOptions,
 } from '@uxnan/shared';
-import { UXNAN_CWD_HEADER, encodeCwdHeader, type AgentMcpServer } from '@uxnan/shared';
+import {
+  DEFAULT_ACCESS_MODE,
+  UXNAN_CWD_HEADER,
+  encodeCwdHeader,
+  type AgentMcpServer,
+} from '@uxnan/shared';
 import { buildTitlePrompt, runTitleOneShot, sanitizeTitle } from '../agents/thread-title.js';
 import { BaseAgentAdapter } from './base-adapter.js';
 import { claudeContent } from './turn-input.js';
@@ -786,7 +791,6 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
     this.capabilities = {
       ...CLAUDE_CAPABILITIES,
       accessModes: ['requestApproval', 'approveForMe', 'fullAccess', 'plan'],
-      defaultAccessMode: 'fullAccess',
     };
     this.#spawn = options.spawnFn ?? defaultSpawn;
     this.#wakeGraceMs = options.wakeGraceMs ?? WAKE_GRACE_MS;
@@ -816,8 +820,9 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
     const sessionId = this.nativeSessionId(threadId);
 
     // The conversation's access mode, one this adapter declared (the bridge
-    // resolves anything else to the default before it gets here).
-    const accessMode: AccessMode = options.accessMode ?? 'fullAccess';
+    // resolves the conversation's mode before it gets here; a caller that
+    // names none gets the shared default).
+    const accessMode: AccessMode = options.accessMode ?? DEFAULT_ACCESS_MODE;
     // The task list TaskCreate / TaskUpdate build lives as long as the CLI session
     // does: a fresh session starts empty (its task ids start again), a resumed
     // one keeps the list it built.

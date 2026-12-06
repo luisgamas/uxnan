@@ -31,7 +31,7 @@
   import ChatAccessMenu from "./ChatAccessMenu.svelte";
   import ChatComposer from "./ChatComposer.svelte";
   import type { AgentCommandInvocation } from "$shared/agents/agent-capabilities";
-  import { effectiveAccessMode } from "$lib/bridge/accessMode";
+  import { resolveAccessMode } from "$lib/bridge/accessMode";
   import type { TurnAttachment } from "$shared/models/workspace";
   import type { Turn } from "$shared/models/thread";
   import ModelPicker, { type PickerAgent } from "$lib/components/ModelPicker.svelte";
@@ -328,11 +328,15 @@
   });
 
   // What the conversation runs in is its agent's say: the stored mode when the
-  // agent offers it, else its default — the rule the bridge applies before a
-  // turn (`effectiveAccessMode`). An agent that offers none shows no selector.
+  // agent offers it, else the most permissive one it offers that asks more —
+  // the rule the bridge applies before a turn (`resolveAccessMode`). A
+  // conversation with no mode of its own runs in the shared one. An agent that
+  // offers none shows no selector.
   const agentCaps = $derived(agent?.capabilities);
   const accessModes = $derived<AccessMode[]>(agentCaps?.accessModes ?? []);
-  const accessMode = $derived(agentCaps ? effectiveAccessMode(agentCaps, thread?.accessMode) : undefined);
+  const accessMode = $derived(
+    resolveAccessMode(agentCaps?.accessModes, thread?.accessMode ?? chat.sharedAccessMode),
+  );
   /** A mode the conversation kept that its agent no longer offers. */
   const retiredMode = $derived(
     accessMode !== undefined && thread?.accessMode !== undefined && !accessModes.includes(thread.accessMode)

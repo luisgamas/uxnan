@@ -72,7 +72,7 @@ function changes(extra: Partial<SyncChanges> = {}): SyncChanges {
     storeId: 's1',
     rev: 10,
     reset: true,
-    settings: { home: '/Users/me', name: 'Studio', relay: null, hosts: [], agentSharing: false, keepAwakeWhileWorking: true, shareLifetimeDays: 30 },
+    settings: { home: '/Users/me', name: 'Studio', relay: null, hosts: [], agentSharing: false, keepAwakeWhileWorking: true, shareLifetimeDays: 30, accessMode: 'approveForMe' },
     projects: [],
     removedProjectIds: [],
     threads: [],
@@ -595,11 +595,28 @@ describe('helpers', () => {
       agentSharing: false,
       keepAwakeWhileWorking: false,
       shareLifetimeDays: 30,
+      accessMode: 'approveForMe',
     };
     expect(store.keepAwakeWhileWorking).toBe(false);
   });
 
-  it('asks the bridge to change keep-awake and the link lifetime, and takes its answer', async () => {
+  it('starts new agent work in approve for me until the bridge says otherwise', () => {
+    const store = new ChatStore(new BridgeClientStore());
+    expect(store.sharedAccessMode).toBe('approveForMe');
+    store.settings = {
+      home: '/h',
+      name: 'pc',
+      relay: null,
+      hosts: [],
+      agentSharing: false,
+      keepAwakeWhileWorking: true,
+      shareLifetimeDays: 30,
+      accessMode: 'fullAccess',
+    };
+    expect(store.sharedAccessMode).toBe('fullAccess');
+  });
+
+  it('asks the bridge to change keep-awake, the link lifetime and the access mode, and takes its answer', async () => {
     const client = new BridgeClientStore();
     const calls: { method: string; params: unknown }[] = [];
     const answer = {
@@ -610,6 +627,7 @@ describe('helpers', () => {
       agentSharing: false,
       keepAwakeWhileWorking: false,
       shareLifetimeDays: null,
+      accessMode: 'approveForMe',
     };
     client.call = vi.fn(async (method: string, params?: unknown) => {
       calls.push({ method, params });
@@ -618,9 +636,11 @@ describe('helpers', () => {
     const store = new ChatStore(client);
     await store.setKeepAwake(false);
     await store.setShareLifetime(null);
+    await store.setSharedAccessMode('fullAccess');
     expect(calls).toEqual([
       { method: 'settings/set', params: { keepAwakeWhileWorking: false } },
       { method: 'settings/set', params: { shareLifetimeDays: null } },
+      { method: 'settings/set', params: { accessMode: 'fullAccess' } },
     ]);
     expect(store.settings?.shareLifetimeDays).toBeNull();
   });

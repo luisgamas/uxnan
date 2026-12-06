@@ -295,3 +295,63 @@ test('over the router: settings/set carries keep-awake and the link lifetime; sy
     }
   });
 });
+
+test('new agent work starts in approve for me until a person picks another mode', async () => {
+  await withState(async (state) => {
+    const ledger = await SyncLedger.load(state);
+    const store = new BridgeSettingsStore({ state, ledger, config: DEFAULT_DAEMON_CONFIG });
+    await store.load();
+    assert.equal(store.get().accessMode, 'approveForMe');
+    const heard: string[] = [];
+    store.onChange(({ settings }) => heard.push(settings.accessMode));
+
+    await store.set({ accessMode: 'fullAccess' }, 100);
+    assert.equal(store.get().accessMode, 'fullAccess');
+    assert.equal((await state.readConfig()).accessMode, 'fullAccess');
+    assert.deepEqual(heard, ['fullAccess']);
+    // An older decision made offline does not undo it.
+    await store.set({ accessMode: 'plan' }, 50);
+    assert.equal(store.get().accessMode, 'fullAccess');
+    // Back to the default: nothing is kept for it.
+    await store.set({ accessMode: 'approveForMe' }, 200);
+    assert.equal('accessMode' in (await state.readConfig()), false);
+    await assert.rejects(
+      store.set({ accessMode: 'bypassPermissions' as never }, 300),
+      /accessMode must be requestApproval, approveForMe, fullAccess or plan/,
+    );
+
+    await state.writeConfig({ ...(await state.readConfig()), accessMode: 'requestApproval' });
+    const again = new BridgeSettingsStore({
+      state,
+      ledger,
+      config: await state.readConfig(),
+    });
+    assert.equal(again.get().accessMode, 'requestApproval');
+  });
+});
+
+test('over the router: settings/set carries the access mode; sync has it; a bad one is refused', async () => {
+  await withState(async (_state, dir) => {
+    const bridge = await startBridge({
+      baseDir: dir,
+      secretStore: new InMemorySecretStore(),
+      logLevel: 'error',
+    });
+    try {
+      const set = await bridge.router.dispatch(
+        makeRequest('1', 'settings/set', { accessMode: 'fullAccess' }),
+      );
+      assert.ok('result' in set);
+      const sync = await bridge.router.dispatch(makeRequest('2', 'sync/changes', {}));
+      assert.ok('result' in sync);
+      assert.equal((sync.result as { settings: BridgeSettings }).settings.accessMode, 'fullAccess');
+      const bad = await bridge.router.dispatch(
+        makeRequest('3', 'settings/set', { accessMode: 'yolo' }),
+      );
+      assert.ok('error' in bad);
+      assert.match(bad.error.message, /'accessMode' must be one of/);
+    } finally {
+      await bridge.stop();
+    }
+  });
+});

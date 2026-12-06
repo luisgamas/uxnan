@@ -40,6 +40,9 @@
   import { diagnostics } from "$lib/state/diagnostics.svelte";
   import { usage } from "$lib/state/usage.svelte";
   import { chat } from "$lib/bridge/chat.svelte";
+  import { ACCESS_MODES } from "$lib/bridge/accessMode";
+  import ChatAccessMenu from "$lib/components/chat/ChatAccessMenu.svelte";
+  import type { AccessMode } from "$shared/models/thread";
   import { bridge, bridgeErrorText } from "$lib/bridge/client.svelte";
   import { toast } from "$lib/toast";
   import type { UsageProvider } from "$lib/types";
@@ -144,6 +147,18 @@
   }
   // Keep-awake is the bridge's: a change goes to it, and comes back as the
   // setting every client shows.
+  let accessModeSaving = $state(false);
+  async function setSharedAccessMode(mode: AccessMode): Promise<void> {
+    accessModeSaving = true;
+    try {
+      await chat.setSharedAccessMode(mode);
+    } catch (err) {
+      toast.error(bridgeErrorText(err));
+    } finally {
+      accessModeSaving = false;
+    }
+  }
+
   let keepAwakeSaving = $state(false);
   async function setKeepAwake(on: boolean): Promise<void> {
     keepAwakeSaving = true;
@@ -1080,6 +1095,27 @@
                     <Switch
                       checked={app.settings.agentNotifications !== false}
                       onCheckedChange={(c) => { app.settings.agentNotifications = c; persistNow(); }}
+                    />
+                  {/snippet}
+                </SettingsRow>
+
+                <!-- The one place an access mode is chosen (architecture/02a
+                     §5.8.17, the bridge's shared setting the phone shows too):
+                     new chats, this window's terminal launches and workers. Each
+                     agent row below says what it becomes on that CLI. -->
+                <SettingsRow
+                  label={i18n.t("settings.accessMode")}
+                  description={bridge.connected
+                    ? i18n.t("settings.accessModeDesc")
+                    : `${i18n.t("settings.accessModeDesc")} ${i18n.t("settings.accessModeNoBridge")}`}
+                >
+                  {#snippet control()}
+                    <ChatAccessMenu
+                      value={chat.sharedAccessMode}
+                      modes={ACCESS_MODES}
+                      side="bottom"
+                      disabled={!bridge.connected || accessModeSaving}
+                      onChange={(mode) => void setSharedAccessMode(mode)}
                     />
                   {/snippet}
                 </SettingsRow>

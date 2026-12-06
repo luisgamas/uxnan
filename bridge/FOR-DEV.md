@@ -14,14 +14,25 @@ only a human can provide.)
 ## Status
 
 The bridge is **alpha-functional** on its primary path (LAN/Tailscale-direct,
-standalone). It builds clean and the suite is green (bridge 1488, shared 140, relay
-29). The **npm releases shipped** — `uxnan-bridge` is published to npm; releases
+standalone). It builds clean and the suite is green (bridge 1505, shared 152, relay
+49). The **npm releases shipped** — `uxnan-bridge` is published to npm; releases
 publish to the **`latest`** dist-tag (`@uxnan/shared` pinned to the same version by
 the release workflow). Nothing below blocks LAN/Tailscale-direct use; the remaining
 release follow-ups are the post-publish *Packaging* hardening items and real-device
 push validation (FOR-HUMAN).
 
 **Implemented (DONE):**
+
+- **One access mode for new agent work, 2026-12-06** (architecture/02a
+  §5.8.17, 02b `settings/set`; `docs/agents.md` → *Access modes*): the shared
+  setting `accessMode` (default `approveForMe`) is the one place a mode is
+  chosen — new conversations start in it, resolved per agent with
+  `resolveAccessMode` (never more access than chosen), and Uxnan Desktop puts it
+  on every terminal launch as the CLI's own flag. `defaultAccessMode` and the
+  per-agent `permissionMode` config are gone; pi and Antigravity offer *Full
+  access* and *Plan only*. Full access re-driven live on Claude Code, Codex,
+  OpenCode, pi and Antigravity; Grok (rate limited) and Zero (provider auth
+  failing under `zero acp`) were not re-run that day.
 
 - **Reversible turns and usage limits, 2026-12-05** (architecture/02a §5.8.7,
   §5.8.14; `docs/agents.md` → *What a turn changed*, *Usage limits*): the bridge
@@ -741,6 +752,23 @@ measured and did **not** finish. Each is open work, not a defect of what shipped
       `prompt.delivery: "queue"` + the session inbox and
       `session.retry.scheduled`; pi `get_session_stats`, `compact`, `follow_up`,
       `abort` instead of killing the process.
+
+## Access modes — follow-ups (2026-12-06)
+
+- [ ] **Grok and Zero were not re-driven after the shared `accessMode` landed.**
+      Their mode mapping did not change (`permissionFor` in
+      `src/adapters/grok-adapter.ts`, `ZERO_MODES` in
+      `src/adapters/zero-adapter.ts`), but the one-turn probe of
+      `docs/agents.md` → *Access modes* (a file inside the project, one outside)
+      could not run: Grok's free tier answered *Rate limited*, and `zero acp`
+      answered *auth error: your API key is missing or invalid* for its
+      configured provider. Re-run both once Grok's allowance resets and Zero's
+      provider answers; record the result in that section.
+- [ ] **Zero's model picker shows only the configured model** on this machine:
+      `zero providers models openrouter --json` fails inside Zero (*decode
+      models response: cannot unmarshal object into … reasoning of type bool*),
+      so `listModels` falls back to the provider's own model. A Zero bug, not
+      the adapter's; re-check on the next Zero release.
 
 ## Turn checkpoints and usage limits — follow-ups (2026-12-05)
 

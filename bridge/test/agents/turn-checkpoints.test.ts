@@ -183,7 +183,6 @@ test('a turn in plan mode takes no snapshot: the agent cannot write', async () =
   (env.adapter as { capabilities: AgentCapabilities }).capabilities = {
     ...CAPS,
     accessModes: ['approveForMe', 'plan'],
-    defaultAccessMode: 'approveForMe',
   };
   const thread = await env.store.startThread({ projectId: 'p', cwd: repo }, 1);
   env.adapter.work = async () => undefined;

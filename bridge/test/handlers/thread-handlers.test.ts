@@ -727,7 +727,6 @@ class TwoModeAdapter extends ControlledAdapter {
     forking: false,
     images: false,
     accessModes: ['approveForMe', 'fullAccess'],
-    defaultAccessMode: 'approveForMe',
   };
   readonly modes: (string | undefined)[] = [];
   override sendTurn(options: SendTurnOptions): Promise<void> {
@@ -736,7 +735,7 @@ class TwoModeAdapter extends ControlledAdapter {
   }
 }
 
-test('a conversation starts in its agent default mode, keeps to the modes it offers, and runs a retired one as the default', async () => {
+test('a conversation starts in the shared mode, keeps to the modes it offers, and runs a retired one as the most cautious it offers', async () => {
   const { bridge, baseDir } = await boot();
   const adapter = new TwoModeAdapter();
   bridge.context.agentManager.register(adapter);
@@ -744,13 +743,31 @@ test('a conversation starts in its agent default mode, keeps to the modes it off
   assert.ok('result' in projectsRes);
   const projectId = (projectsRes.result as Project[])[0]!.id;
 
-  // The bridge sets the starting mode — no client has to.
+  // The bridge sets the starting mode — no client has to — from the one
+  // shared setting (approve for me until someone picks another).
   const startRes = await bridge.router.dispatch(
     makeRequest('1', 'thread/start', { projectId, agentId: 'echo' }),
   );
   assert.ok('result' in startRes);
   const thread = startRes.result as { id: string; accessMode?: string };
   assert.equal(thread.accessMode, 'approveForMe');
+
+  // Turned up once, every new conversation starts there…
+  await bridge.router.dispatch(makeRequest('1a', 'settings/set', { accessMode: 'fullAccess' }));
+  const full = await bridge.router.dispatch(
+    makeRequest('1b', 'thread/start', { projectId, agentId: 'echo' }),
+  );
+  assert.ok('result' in full);
+  assert.equal((full.result as { accessMode?: string }).accessMode, 'fullAccess');
+  // …and a mode this agent lacks resolves to what it offers, never above it.
+  await bridge.router.dispatch(
+    makeRequest('1c', 'settings/set', { accessMode: 'requestApproval' }),
+  );
+  const asks = await bridge.router.dispatch(
+    makeRequest('1d', 'thread/start', { projectId, agentId: 'echo' }),
+  );
+  assert.ok('result' in asks);
+  assert.equal((asks.result as { accessMode?: string }).accessMode, 'approveForMe');
 
   // A mode the agent cannot keep is refused, not stored.
   const refused = await bridge.router.dispatch(
@@ -763,7 +780,8 @@ test('a conversation starts in its agent default mode, keeps to the modes it off
   );
   assert.ok('result' in taken);
 
-  // A mode stored before the agent stopped offering it runs as its default.
+  // A mode stored before the agent stopped offering it runs as the most
+  // cautious mode the agent offers.
   await bridge.context.threadStore.setAccessMode(thread.id, 'plan');
   const sendRes = await bridge.router.dispatch(
     makeRequest('4', 'turn/send', { threadId: thread.id, text: 'go' }),

@@ -60,6 +60,7 @@ import type {
   NativeSessionInfo,
   SendTurnOptions,
 } from '@uxnan/shared';
+import { DEFAULT_ACCESS_MODE } from '@uxnan/shared';
 import type { ApprovalRequester } from './user-input.js';
 import { BaseAgentAdapter } from './base-adapter.js';
 import { acpPrompt } from './turn-input.js';
@@ -81,7 +82,6 @@ import {
 
 const ZERO_CAPABILITIES: AgentCapabilities = {
   accessModes: ['requestApproval', 'approveForMe', 'plan'],
-  defaultAccessMode: 'approveForMe',
   streaming: true,
   // ACP `session/request_permission` gives real per-action approvals.
   approvals: true,
@@ -175,7 +175,13 @@ function readTextFile(path: string): string | undefined {
 /** Zero's ACP session modes (from `session/new`'s `availableModes`). */
 type ZeroMode = 'ask' | 'auto' | 'plan';
 
-/** The Zero mode each access mode it offers runs in. */
+/**
+ * The Zero mode each access mode it offers runs in.
+ *
+ * FOR-DEV: not re-driven live after the shared `accessMode` setting landed
+ * (`zero acp` refused the configured provider's key) — bridge/FOR-DEV.md →
+ * *Access modes — follow-ups*.
+ */
 const ZERO_MODES: Record<'requestApproval' | 'approveForMe' | 'plan', ZeroMode> = {
   requestApproval: 'ask',
   approveForMe: 'auto',
@@ -460,7 +466,7 @@ export class ZeroAdapter extends BaseAgentAdapter {
       options = await this.withRecoveredHistory(options);
     }
 
-    const accessMode = options.accessMode ?? 'approveForMe';
+    const accessMode = options.accessMode ?? DEFAULT_ACCESS_MODE;
     const mode =
       accessMode in ZERO_MODES ? ZERO_MODES[accessMode as keyof typeof ZERO_MODES] : 'auto';
     try {

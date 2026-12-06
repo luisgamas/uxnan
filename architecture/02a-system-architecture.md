@@ -1,10 +1,23 @@
 # Uxnan — Arquitectura del Sistema y Modulos
 
-> **Version:** 1.15.0
+> **Version:** 1.16.0
 > **Fecha:** 2026-12-06
 > **Estado:** Definicion inicial — documento de arquitectura tecnica, sincronizado con codigo ALPHA
 > **Plataformas objetivo:** Android (principal), iOS (principal)
 > **Stack:** Flutter / Dart, Clean Architecture, Riverpod
+
+> **Executive summary (1.16.0):** one setting chooses how much new agent work
+> may do, on every surface (§5.8.17): `BridgeSettings.accessMode`
+> (`approveForMe` by default; full access is always a person's choice). A new
+> conversation from any client starts in it, Uxnan Desktop puts it on every
+> agent it launches in a terminal as that CLI's own flag, and a worker a
+> coordinator starts gets it (never a mode that waits for a person). Every mode
+> is resolved per agent with one rule, `resolveAccessMode`: the mode itself
+> when offered, else the most permissive offered mode that asks more — never
+> more access than chosen. `AgentCapabilities.defaultAccessMode`, the bridge's
+> per-agent `permissionMode` config and the desktop's per-agent *automatic
+> mode* switch are gone; pi and Antigravity now offer *Full access* and *Plan
+> only* like the other agents offer theirs.
 
 > **Executive summary (1.15.0):** two more settings every client shares
 > (§5.8.17). `keepAwakeWhileWorking` (on by default) is the one switch for
@@ -658,8 +671,7 @@ interface IAgentAdapter {
 
 interface AgentCapabilities {
   // Fuente de verdad: shared/src/agents/agent-capabilities.ts (TypeScript).
-  accessModes?: AccessMode[];      // modos de acceso que el agente puede cumplir (02b thread/setAccessMode)
-  defaultAccessMode?: AccessMode;  // modo de un hilo nuevo o con un modo que el agente ya no ofrece
+  accessModes?: AccessMode[];      // modos de acceso que el agente puede cumplir (02b thread/setAccessMode); el modo de un hilo es resolveAccessMode(accessModes, thread.accessMode ?? BridgeSettings.accessMode)
   streaming: boolean;              // emite deltas de tokens en streaming
   approvals: boolean;              // emite content blocks `approval` (gating de tools, opt-in por agente)
   forking: boolean;                // soporta forking / reanudar threads
@@ -3871,6 +3883,30 @@ interruptor deshabilitado con el motivo (como el acceso remoto) y sigue el
 ultimo valor que el bridge le dio en esta sesion, o el valor por defecto del
 ajuste; el telefono solo los muestra con su PC conectado. Un bridge anterior
 que no los envia no los ofrece en el telefono.
+
+**El modo de acceso de los agentes nuevos (2026-12).** `accessMode`
+(`requestApproval | approveForMe | fullAccess | plan`, **`approveForMe` por
+defecto**: el acceso total siempre lo elige una persona) es el **unico** lugar
+donde se elige cuanto puede hacer un agente nuevo antes de preguntar, en toda
+superficie: el modo en que empieza una conversacion nueva desde cualquier
+cliente (el bridge lo resuelve contra los modos del agente y lo guarda en el
+hilo), el que el desktop pone en cada agente que lanza en una terminal (la
+bandera propia de ese CLI, `uxnandesktop/src/lib/agentAccess.ts`; un perfil
+cuyos args o entorno ya eligen un modo se respeta) y el de los workers que
+arranca un coordinador (que nunca empiezan en un modo que espera a una
+persona: *Pedir aprobacion* pasa a *Aprobar por mi*). Una conversacion guarda
+luego su propio modo, que cualquier cliente cambia (`thread/setAccessMode`).
+La regla de resolucion es una sola, `resolveAccessMode` en `@uxnan/shared` (y
+su copia en el desktop y el telefono): el modo pedido si el agente lo ofrece;
+si no, el mas permisivo de los que ofrece que **pregunta mas** — nunca mas
+acceso del elegido —; si no hay ninguno, el mas cauto de los que actuan; *Solo
+planificar* nunca se alcanza por descarte. Edicion: `settings/set`,
+`uxnan-bridge config set accessMode <modo>`, desktop (Settings → Agents →
+*Access for new agents*) y telefono (detalle del PC). Sustituye al
+`defaultAccessMode` de cada agente, al `permissionMode` por agente de
+`daemon-config.json` (pi y Antigravity) y al interruptor por agente del
+desktop para los workers. Mapeo por CLI y verificacion en vivo:
+`bridge/docs/agents.md` → *Access modes*.
 
 **Nombres compartidos.** El PC y cada telefono tienen un nombre que ven todos
 los clientes. El del PC es el ajuste `name` (`settings/set`; por defecto el

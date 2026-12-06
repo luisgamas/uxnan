@@ -14,6 +14,7 @@
  * this: sessions, turns, the neutral {@link OpenCodeEvent}s, and normalized
  * history. Nothing above this line knows which version it is talking to.
  */
+import { DEFAULT_ACCESS_MODE } from '@uxnan/shared';
 import type { AccessMode, QuestionItem, TurnInputPart } from '@uxnan/shared';
 import type { PlanStepBlock } from './content-blocks.js';
 
@@ -299,7 +300,7 @@ export interface IOpenCodeServer {
 
 /** The session's permission policy for a thread's access mode. */
 export function permissionPolicyFor(accessMode: AccessMode | undefined): OpenCodePermissionPolicy {
-  switch (accessMode) {
+  switch (accessMode ?? DEFAULT_ACCESS_MODE) {
     case 'requestApproval':
     case 'plan':
       // Every action with a side effect waits for the person — for "plan
@@ -311,7 +312,6 @@ export function permissionPolicyFor(accessMode: AccessMode | undefined): OpenCod
       // names: OpenCode gates `external_directory` on its file tools.)
       return { edit: 'allow', shell: 'allow', webfetch: 'ask', external_directory: 'ask' };
     case 'fullAccess':
-    case undefined:
       return { edit: 'allow', shell: 'allow', webfetch: 'allow', external_directory: 'allow' };
   }
 }

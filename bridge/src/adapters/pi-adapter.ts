@@ -88,6 +88,7 @@ import { onLines } from '../json-lines.js';
 import { fileURLToPath } from 'node:url';
 import {
   encodeCwdHeader,
+  type AccessMode,
   type AgentCapabilities,
   type AgentCommand,
   type AgentConfig,
@@ -155,16 +156,16 @@ const COMMANDS_TTL_MS = 60_000;
 const COMMANDS_TIMEOUT_MS = 10_000;
 
 /**
- * The tool posture as `pi` flags: read-only tools, pi's defaults, or pi's
- * defaults plus `--approve` — which also decides whether pi trusts the
- * project's own files (its `.pi` prompts, `.agents/skills`, settings and
- * extensions; see `docs/security.md` → *Project Trust*). A turn and a command
- * listing take the same flags, so what is listed is what a turn can run.
+ * The access mode as `pi` flags. pi has no approval channel, so it honors the
+ * two modes that need none: `plan` reads only (`--tools read,grep,find,ls`: no
+ * bash, edit or write), and `fullAccess` runs pi's built-in tools and trusts
+ * the project's own files (`--approve`: its `.pi` prompts, `.agents/skills`,
+ * settings and extensions — see pi's `docs/security.md` → *Project Trust*), so
+ * nothing stops to ask. A turn and a command listing take the same flags, so
+ * what is listed is what a turn can run.
  */
-export function piPostureArgs(permissionMode: PiPermissionMode): string[] {
-  if (permissionMode === 'default') return ['--tools', 'read,grep,find,ls'];
-  if (permissionMode === 'bypassPermissions') return ['--approve'];
-  return [];
+export function piAccessArgs(mode: AccessMode | undefined): string[] {
+  return mode === 'plan' ? ['--tools', 'read,grep,find,ls'] : ['--approve'];
 }
 
 /** One command as pi's `get_commands` reports it. */
@@ -230,8 +231,9 @@ export function piAgentCommands(reported: PiReportedCommand[]): AgentCommand[] {
 }
 
 const PI_CAPABILITIES: AgentCapabilities = {
-  // No access modes: pi has no approval system (plan mode is an extension,
-  // not core), so it runs in its configured posture and shows no selector.
+  // pi cannot ask before a tool runs, so it offers the two modes that need no
+  // asking: full access, and plan (read-only tools). See `piAccessArgs`.
+  accessModes: ['fullAccess', 'plan'],
   streaming: true,
   // pi runs its tools autonomously in `-p` mode (no per-turn approval RPC).
   approvals: false,
@@ -311,14 +313,6 @@ function piReasoningOption(levels: string[], defaultLevel: string): AgentModelOp
   return reasoningOption(effortValues(levels), defaultLevel);
 }
 
-/**
- * Tool posture passed to pi:
- *  - `default`           → `--tools read,grep,find,ls` (read-only; no bash/edit/write);
- *  - `acceptEdits`       → pi's default built-in tools (read/bash/edit/write);
- *  - `bypassPermissions` → default tools + `--approve` (trust project-local files).
- */
-export type PiPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
-
 export interface PiAdapterOptions {
   /** pi's own folder, where its sessions are listed from (tests); {@link piAgentDir} by default. */
   agentDir?: string;
@@ -328,8 +322,6 @@ export interface PiAdapterOptions {
   prependArgs?: string[];
   /** Default model (`provider/model`) when the thread/turn doesn't pick one. */
   defaultModel?: string;
-  /** Tool posture (default `acceptEdits`). */
-  permissionMode?: PiPermissionMode;
   /** Injected spawn function (tests). */
   spawnFn?: SpawnFn;
   /**
@@ -376,7 +368,8 @@ interface ActiveSession {
   cwd: string;
   model?: string;
   effort?: string;
-  permissionMode: PiPermissionMode;
+  /** The access mode the process was spawned in (its tools and trust flags). */
+  accessMode: AccessMode | undefined;
   /** Which MCP server list the process was started with (`piMcpLaunch`). */
   mcpKey: string;
   idleTimer?: NodeJS.Timeout;
@@ -768,7 +761,6 @@ export class PiAdapter extends BaseAgentAdapter {
   readonly #binaryPath: string;
   readonly #prependArgs: string[];
   readonly #defaultModel: string | undefined;
-  readonly #permissionMode: PiPermissionMode;
   readonly #spawn: SpawnFn;
   readonly #idleTimeoutMs: number;
   readonly #agentDir: string;
@@ -823,7 +815,6 @@ export class PiAdapter extends BaseAgentAdapter {
     this.#prependArgs = options.prependArgs ?? [];
     this.#agentDir = options.agentDir ?? piAgentDir();
     this.#defaultModel = options.defaultModel;
-    this.#permissionMode = options.permissionMode ?? 'acceptEdits';
     this.#spawn = options.spawnFn ?? defaultSpawn;
     this.#idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_PI_IDLE_TIMEOUT_MS;
   }
@@ -902,7 +893,7 @@ export class PiAdapter extends BaseAgentAdapter {
     cwd: string,
     model: string | undefined,
     effort: string | undefined,
-    permissionMode: PiPermissionMode,
+    accessMode: AccessMode | undefined,
     mcpServers: AgentMcpServer[] | undefined,
   ): ActiveSession {
     const mcpLaunch = piMcpLaunch(mcpServers, cwd);
@@ -915,7 +906,7 @@ export class PiAdapter extends BaseAgentAdapter {
       // default is not (nothing names it), so that starts a new process.
       (model !== undefined || existing.model === undefined) &&
       (effort !== undefined || existing.effort === undefined) &&
-      existing.permissionMode === permissionMode &&
+      existing.accessMode === accessMode &&
       existing.mcpKey === mcpLaunch.key
     ) {
       if (existing.idleTimer) {
@@ -930,7 +921,7 @@ export class PiAdapter extends BaseAgentAdapter {
     // Resume the session pi announced on this thread's first `get_state`; on the
     // very first spawn there is none yet and pi creates one.
     const sessionId = this.nativeSessionId(threadId);
-    const args = ['--mode', 'rpc', ...piPostureArgs(permissionMode)];
+    const args = ['--mode', 'rpc', ...piAccessArgs(accessMode)];
     if (model) args.push('--model', model);
     // Reasoning effort → pi's `--thinking <off|minimal|low|medium|high|xhigh|max>`.
     if (effort) args.push('--thinking', effort);
@@ -960,7 +951,7 @@ export class PiAdapter extends BaseAgentAdapter {
       cwd,
       model,
       effort,
-      permissionMode,
+      accessMode,
       mcpKey: mcpLaunch.key,
       exited: false,
       send,
@@ -1170,7 +1161,6 @@ export class PiAdapter extends BaseAgentAdapter {
     const cwd = options.cwd ?? this.#defaultCwd;
     const model = options.service ?? this.#defaultModel;
     const effort = reasoningValue(options);
-    const permissionMode = this.#permissionMode;
 
     let session: ActiveSession;
     try {
@@ -1179,7 +1169,7 @@ export class PiAdapter extends BaseAgentAdapter {
         cwd,
         model,
         effort,
-        permissionMode,
+        options.accessMode,
         options.mcpServers,
       );
     } catch (err) {
@@ -1458,11 +1448,11 @@ export class PiAdapter extends BaseAgentAdapter {
    * picked one is sent as `/name args` on the `prompt` command, which pi
    * expands itself, so there is no {@link expandCommand}.
    *
-   * Asked of a short-lived `pi --mode rpc --no-session` started with the same
-   * posture flags as a turn ({@link piPostureArgs}): pi loads a project's own
-   * prompts and skills only when it trusts the project (`--approve`, or a
-   * saved decision in its `trust.json`), and a listing that trusted what the
-   * turn does not would advertise commands that do not run. A thread's
+   * Asked of a short-lived `pi --mode rpc --no-session` started with the
+   * flags of a turn in full access ({@link piAccessArgs}): pi loads a
+   * project's own prompts and skills only when it trusts the project
+   * (`--approve`, or a saved decision in its `trust.json`), and a listing that
+   * trusted what the turn does not would advertise commands that do not run. A thread's
    * resident process is not asked: the answer would interleave with its turn's
    * stream. Reused per folder for a minute; an unanswered request yields none.
    */
@@ -1481,7 +1471,9 @@ export class PiAdapter extends BaseAgentAdapter {
   #askCommands(cwd: string): Promise<PiReportedCommand[] | undefined> {
     return this.#askPi(
       cwd,
-      piPostureArgs(this.#permissionMode),
+      // Listed as a turn in full access sees them — the mode pi works in
+      // unless a conversation asks it only to plan.
+      piAccessArgs('fullAccess'),
       { type: 'get_commands' },
       COMMANDS_TIMEOUT_MS,
       parsePiCommands,

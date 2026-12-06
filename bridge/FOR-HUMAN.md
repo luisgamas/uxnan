@@ -51,7 +51,7 @@ These are not pending dev work — they're per-machine setup. Full how-to is in
   + overrides: [`docs/agents.md`](docs/agents.md), [`docs/installation.md`](docs/installation.md).
 - **`browseRoots`** — the folder(s) the phone may browse (e.g. your `Documents`).
   The browse API is root-confined, but the agent process is not OS-sandboxed beyond
-  its `permissionMode`, so pick a folder you're comfortable giving a coding agent.
+  its access mode (the shared `accessMode`), so pick a folder you're comfortable giving a coding agent.
   Config: [`docs/configuration.md`](docs/configuration.md).
 
 ## Cross-references (assets owned by other components)

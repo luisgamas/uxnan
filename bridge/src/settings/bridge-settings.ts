@@ -17,6 +17,9 @@
  *   turns it off. The bridge's own hold follows it live (`onChange`).
  * - `shareLifetimeDays`, how long a new shared link lives when its publisher
  *   does not say — 30 days until a person picks another.
+ * - `accessMode`, the access mode new agent work starts in on every surface (a
+ *   new conversation, a desktop terminal launch, a worker) — approve for me
+ *   until a person picks another (`DEFAULT_ACCESS_MODE`).
  *
  * All of them but `hosts` live in `daemon-config.json`, so the bridge's own CLI edits the same
  * values the clients do; a change takes a sync revision and is announced to
@@ -28,10 +31,13 @@ import { stat, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import {
+  DEFAULT_ACCESS_MODE,
   DEFAULT_SHARE_LIFETIME_DAYS,
   JsonRpcErrorCode,
   RpcError,
+  isAccessMode,
   isShareLifetimeDays,
+  type AccessMode,
   type BridgeSettings,
   type RelayEndpoint,
   type ShareLifetimeDays,
@@ -73,6 +79,11 @@ export function configuredShareLifetime(
     : DEFAULT_SHARE_LIFETIME_DAYS;
 }
 
+/** The access mode new agent work starts in a config asks for (approve for me when unset). */
+export function configuredAccessMode(config: Pick<DaemonConfig, 'accessMode'>): AccessMode {
+  return isAccessMode(config.accessMode) ? config.accessMode : DEFAULT_ACCESS_MODE;
+}
+
 /** Longest PC name accepted. */
 const MAX_NAME_LENGTH = 80;
 
@@ -94,6 +105,7 @@ export interface SettingsChangeRequest {
   agentSharing?: boolean;
   keepAwakeWhileWorking?: boolean;
   shareLifetimeDays?: ShareLifetimeDays;
+  accessMode?: AccessMode;
 }
 
 type DecidedAt = Partial<Record<keyof BridgeSettings, number>>;
@@ -141,6 +153,7 @@ export class BridgeSettingsStore {
       agentSharing: options.config.agentSharing === true,
       keepAwakeWhileWorking: options.config.keepAwakeWhileWorking !== false,
       shareLifetimeDays: configuredShareLifetime(options.config),
+      accessMode: configuredAccessMode(options.config),
     };
   }
 
@@ -202,7 +215,13 @@ export class BridgeSettingsStore {
       const stored: Partial<
         Pick<
           DaemonConfig,
-          'home' | 'name' | 'relay' | 'agentSharing' | 'keepAwakeWhileWorking' | 'shareLifetimeDays'
+          | 'home'
+          | 'name'
+          | 'relay'
+          | 'agentSharing'
+          | 'keepAwakeWhileWorking'
+          | 'shareLifetimeDays'
+          | 'accessMode'
         >
       > = {};
       if (request.home !== undefined && this.#isLatest('home', at)) {
@@ -242,6 +261,17 @@ export class BridgeSettingsStore {
             ? undefined
             : request.shareLifetimeDays;
       }
+      if (request.accessMode !== undefined && this.#isLatest('accessMode', at)) {
+        if (!isAccessMode(request.accessMode)) {
+          throw RpcError.invalidParams(
+            'accessMode must be requestApproval, approveForMe, fullAccess or plan',
+          );
+        }
+        next.accessMode = request.accessMode;
+        // The default is kept by leaving the key out.
+        stored.accessMode =
+          request.accessMode === DEFAULT_ACCESS_MODE ? undefined : request.accessMode;
+      }
       const decided = Object.keys(next) as (keyof BridgeSettings)[];
       if (decided.length === 0) return this.get();
       for (const key of decided) this.#decidedAt[key] = at;
@@ -260,6 +290,7 @@ export class BridgeSettingsStore {
       if ('shareLifetimeDays' in stored && stored.shareLifetimeDays === undefined) {
         delete written.shareLifetimeDays;
       }
+      if ('accessMode' in stored && stored.accessMode === undefined) delete written.accessMode;
       await this.#state.writeConfig(written);
       this.#settings = { ...this.#settings, ...next };
       const rev = this.#ledger.stamp(SETTINGS_MARK);

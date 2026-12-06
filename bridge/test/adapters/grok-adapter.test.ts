@@ -810,7 +810,8 @@ test('every access mode maps to the permission state Grok is put in', () => {
   assert.equal(permissionFor('plan'), 'ask');
   assert.equal(permissionFor('approveForMe'), 'auto');
   assert.equal(permissionFor('fullAccess'), 'full');
-  assert.equal(permissionFor(undefined), 'full');
+  // A caller that names no mode gets the shared default, approve for me.
+  assert.equal(permissionFor(undefined), 'auto');
   // Asking is explicit: left unset, Grok would apply the user's own configuration.
   assert.deepEqual(permissionMeta('ask'), { autoMode: false, yoloMode: false });
   assert.deepEqual(permissionMeta('auto'), { autoMode: true });

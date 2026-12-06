@@ -67,6 +67,7 @@ import type {
   QuestionItem,
   SendTurnOptions,
 } from '@uxnan/shared';
+import { DEFAULT_ACCESS_MODE } from '@uxnan/shared';
 import { BaseAgentAdapter } from './base-adapter.js';
 import { answersByQuestion, type ApprovalRequester, type QuestionRequester } from './user-input.js';
 import { listGrokSessions } from './native-sessions.js';
@@ -99,7 +100,6 @@ const GROK_CAPABILITIES: AgentCapabilities = {
   // the person); *full access* is always-approve; *plan only* is Grok's plan
   // mode, which refuses every edit but the plan file.
   accessModes: ['requestApproval', 'approveForMe', 'fullAccess', 'plan'],
-  defaultAccessMode: 'fullAccess',
   streaming: true,
   // ACP `session/request_permission` gives real per-action approvals.
   approvals: true,
@@ -1154,10 +1154,18 @@ function effortOption(raw: unknown): ReturnType<typeof reasoningOption> | undefi
   return reasoningOption(values, defaultValue);
 }
 
-/** The permission state a thread's access mode asks of its session. Plan mode asks like request approval. */
+/**
+ * The permission state a thread's access mode asks of its session. Plan mode
+ * asks like request approval.
+ *
+ * FOR-DEV: not re-driven live after the shared `accessMode` setting landed
+ * (Grok's free tier was rate limited) — bridge/FOR-DEV.md → *Access modes —
+ * follow-ups*.
+ */
 export function permissionFor(accessMode: SendTurnOptions['accessMode']): GrokPermission {
-  if (accessMode === 'requestApproval' || accessMode === 'plan') return 'ask';
-  return accessMode === 'approveForMe' ? 'auto' : 'full';
+  const mode = accessMode ?? DEFAULT_ACCESS_MODE;
+  if (mode === 'requestApproval' || mode === 'plan') return 'ask';
+  return mode === 'approveForMe' ? 'auto' : 'full';
 }
 
 /** `session/new`'s `_meta` for a session that starts in [permission]. */

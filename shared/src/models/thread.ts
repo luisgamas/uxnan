@@ -226,18 +226,20 @@ export interface TurnUsageLimit {
 export const CONTINUE_AFTER_LIMIT_TEXT = 'Continue where you left off.';
 
 /**
- * Per-thread access mode: how much the agent may do before it must pause for
- * the user. Persisted on the bridge so a choice made on any device survives a
- * restart and is the source of truth across devices. Each mode means the same
- * on every agent; an agent offers only the modes it can honor
- * (`AgentCapabilities.accessModes`), and the bridge runs a stored mode the
- * agent does not offer as that agent's `defaultAccessMode`.
+ * Access mode: how much an agent may do before it must pause for the person.
+ * Each mode means the same on every agent; an agent offers only the modes it
+ * can honor (`AgentCapabilities.accessModes`).
  * - `requestApproval` — every action with a side effect (writing, running a
  *   command, the network, a path outside the project) waits for the person.
  * - `approveForMe` — the agent works without asking inside the project; what
  *   goes beyond it is decided by the CLI's own reviewer where it has one.
  * - `fullAccess` — no prompts and no sandbox: the CLI's own bypass.
  * - `plan` — the agent reads and plans; it writes and runs nothing.
+ *
+ * One setting owns the mode new agent work starts in, everywhere:
+ * `BridgeSettings.accessMode` — a new conversation on any client, an agent a
+ * desktop terminal launches, a worker a coordinator starts. A conversation
+ * then keeps its own mode (`Thread.accessMode`), which any client can change.
  */
 export type AccessMode = 'requestApproval' | 'approveForMe' | 'fullAccess' | 'plan';
 
@@ -248,6 +250,49 @@ export const ACCESS_MODES: readonly AccessMode[] = [
   'fullAccess',
   'plan',
 ];
+
+/**
+ * What `BridgeSettings.accessMode` is until a person picks another: agents
+ * work inside the project without asking, and only a CLI's own reviewer lets
+ * them beyond it. Full access is never the default — a person turns it on.
+ */
+export const DEFAULT_ACCESS_MODE: AccessMode = 'approveForMe';
+
+/** Whether [value] names an {@link AccessMode}. */
+export function isAccessMode(value: unknown): value is AccessMode {
+  return typeof value === 'string' && (ACCESS_MODES as readonly string[]).includes(value);
+}
+
+/** The modes that let an agent act, from the one that asks most to the one that asks least. */
+const ACCESS_LADDER: readonly AccessMode[] = ['requestApproval', 'approveForMe', 'fullAccess'];
+
+/**
+ * The mode an agent that offers [offered] runs in when [wanted] is asked for —
+ * the one rule the bridge applies before a turn and every client shows:
+ *
+ * - [wanted] itself when the agent offers it;
+ * - otherwise the most permissive offered mode that still asks **more** than
+ *   [wanted] — never more access than the person chose;
+ * - otherwise, for an agent with nothing that cautious, its most cautious
+ *   acting mode (pi has no way to ask: it runs with full access or plans);
+ * - `plan` is never reached by falling back: an agent offering only `plan`
+ *   runs in it, any other agent never lands there unless asked.
+ *
+ * Undefined when the agent offers no mode (it runs as configured).
+ */
+export function resolveAccessMode(
+  offered: readonly AccessMode[] | undefined,
+  wanted: AccessMode,
+): AccessMode | undefined {
+  if (offered === undefined || offered.length === 0) return undefined;
+  if (offered.includes(wanted)) return wanted;
+  const acting = ACCESS_LADDER.filter((mode) => offered.includes(mode));
+  if (acting.length === 0) return offered[0];
+  const rank = ACCESS_LADDER.indexOf(wanted);
+  if (rank < 0) return acting[0];
+  const cautious = acting.filter((mode) => ACCESS_LADDER.indexOf(mode) < rank);
+  return cautious.length > 0 ? cautious[cautious.length - 1] : acting[0];
+}
 
 export interface Thread {
   id: string;

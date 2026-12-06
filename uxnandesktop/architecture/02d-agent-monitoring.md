@@ -1158,26 +1158,30 @@ agentes** corriendo **o** cuando existe alguna corrida):
   puente antes de un worktree con agente); una terminal sin agente y el clic de
   una persona no se presupuestan. Es la mitad determinista del plan 023 aplicada
   en el unico sitio que comparten las tres puertas.
-- **Lanzamiento desatendido.** Un lanzamiento desatendido anade al CLI su
-  **modo automatico revisado** — nunca su bandera de saltarse todo — en dos
-  niveles (`src/lib/agentUnattended.ts`, por *basename* del comando):
-  `reviewed` (toda herramienta se aprueba bajo un revisor: `claude
-  --permission-mode auto`, `codex --approve-for-me`, `qwen --approval-mode
-  auto`, `ante --permission-mode auto`, `kimi --yolo`, `devin --permission-mode
-  smart`, `agy --mode auto` (su sandbox mas la revision de un modelo de lo que
-  saldria de el), `grok --permission-mode auto` (su clasificador Auto-review),
-  `goose` via `GOOSE_MODE=smart_approve` en su entorno) o `editsOnly` (solo las
-  ediciones de archivos; shell y MCP siguen preguntando: `command-code
-  --accept-edits`, `vibe --agent accept-edits`, `omp --approval-mode write`,
-  `autohand --yes`). Un CLI sin nivel — solo bandera de saltarse todo, o un
-  nivel que existe solo en su subcomando `exec` y no en la TUI que Uxnan lanza
-  (`zero`, `droid`) — queda ausente. Lo anadido viaja por la misma ruta que la
-  configuracion del perfil: argumentos tras los suyos, una variable junto a su
-  entorno (`extraArgs` / `extraEnv` en `launchAgent`). **Un worker es
-  desatendido por diseno:** `worker/start` sin `unattended` sigue el ajuste del
-  agente (`AgentProfile.workersUnattended`, Settings → Agents → *Automatic mode
-  when launched by an agent*, encendido salvo que la persona lo apague);
-  `unattended: false` (`--attended`) lo lanza tal como esta configurado.
+- **Modo de acceso de cada lanzamiento.** Todo agente que el ADE lanza en una
+  terminal —el de la persona, el que abre la superficie de control, un worker—
+  lleva el **modo de acceso compartido** (`BridgeSettings.accessMode`, Settings
+  → Agents → *Access for new agents*, el mismo ajuste que muestra el telefono;
+  `approveForMe` por defecto) como la **bandera propia de su CLI**
+  (`src/lib/agentAccess.ts`, por *basename* del comando): `claude`
+  (`--permission-mode default|auto|plan`, `--dangerously-skip-permissions`),
+  `codex` (`--sandbox read-only --ask-for-approval on-request|never`,
+  `--approve-for-me`, `--dangerously-bypass-approvals-and-sandbox`), `grok`
+  (`--permission-mode default|auto|bypassPermissions|plan`), `agy` (`--mode
+  auto|plan`, `--dangerously-skip-permissions`), `opencode` (`--auto`), `zero`
+  (su TUI ya empieza preguntando; `--skip-permissions-unsafe`), `pi`
+  (`--approve`, `--tools read,grep,find,ls`), y el nivel *approve for me* de
+  `qwen`, `ante`, `kimi`, `devin`, `goose` (`GOOSE_MODE=smart_approve` en su
+  entorno) y el de solo ediciones de `command-code`, `vibe`, `omp`, `autohand`.
+  Un CLI sin bandera para el modo elegido nunca recibe mas acceso del elegido:
+  arranca en el mas permisivo que tenga y que pregunte mas, o tal como esta
+  configurado. Lo anadido viaja por la misma ruta que la configuracion del
+  perfil (argumentos tras los suyos, una variable junto a su entorno, en
+  `launchAgent`); un perfil cuyos args o entorno ya eligen un modo se respeta.
+  **Un worker es desatendido por diseno:** `worker/start` sin `unattended`
+  nunca arranca en un modo que espera a una persona (*Pedir aprobacion* pasa a
+  *Aprobar por mi*); `unattended: false` (`--attended`) lo lanza en el modo
+  compartido tal cual.
   `terminal/create` y `worktree/create` con agente siguen siendo opt-in
   (`unattended: true`). Un perfil cuyos args o entorno ya eligen modo se
   respeta siempre. El recibo dice `unattended: applied | partial | configured |

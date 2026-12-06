@@ -34,7 +34,6 @@ void main() {
         'available': true,
         'capabilities': {
           'accessModes': ['requestApproval', 'plan', 'retired'],
-          'defaultAccessMode': 'requestApproval',
           'streaming': true,
           'approvals': false,
           'forking': true,
@@ -49,10 +48,6 @@ void main() {
       expect(
         agent.capabilities.accessModes,
         [ApprovalMode.requestApproval, ApprovalMode.plan],
-      );
-      expect(
-        agent.capabilities.defaultAccessMode,
-        ApprovalMode.requestApproval,
       );
       expect(agent.capabilities.streaming, isTrue);
       expect(agent.capabilities.approvals, isFalse);

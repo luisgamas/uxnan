@@ -34,7 +34,6 @@ export class EchoAgentAdapter extends BaseAgentAdapter {
     // The reference agent offers every mode, so the contract is exercised end
     // to end without a CLI (it enforces none of them).
     accessModes: ['requestApproval', 'approveForMe', 'fullAccess', 'plan'],
-    defaultAccessMode: 'fullAccess',
     streaming: true,
     approvals: true,
     forking: false,

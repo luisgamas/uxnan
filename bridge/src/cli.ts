@@ -22,11 +22,15 @@ import { basename, dirname, resolve as resolvePath } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import {
+  ACCESS_MODES,
+  DEFAULT_ACCESS_MODE,
   DEFAULT_SHARE_LIFETIME_DAYS,
   agentLocation,
   encodePairingQr,
+  isAccessMode,
   isShareLifetimeDays,
   locateAgent,
+  type AccessMode,
   type BridgeSettings,
   type BridgeUpdate,
   type RelayStatus,
@@ -59,6 +63,7 @@ import { enrichProcessPath } from './login-path.js';
 import { runMcpProxy } from './adapters/mcp-proxy.js';
 import { removeGlobalEntry } from './agents/global-mcp-entry.js';
 import {
+  configuredAccessMode,
   configuredHome,
   configuredName,
   configuredShareLifetime,
@@ -91,6 +96,8 @@ Commands:
                              Keep this PC awake while agents work, or let it sleep
   config set shareLifetimeDays 1|7|30|never
                              How long a new shared link lives unless its publisher says
+  config set accessMode requestApproval|approveForMe|fullAccess|plan
+                             The access mode new agent work starts in, on every surface
   relay status               Print the relay's state (JSON)
   relay setup --account <id> [--remember]
                              Deploy your own relay to your Cloudflare account
@@ -493,7 +500,8 @@ async function cmdServiceStart(): Promise<void> {
 
 /**
  * `config get [key]` / `config set <key> <value>` for the shared settings
- * (home, name, agentSharing, keepAwakeWhileWorking, shareLifetimeDays). A running bridge is changed through its local channel, so every
+ * (home, name, agentSharing, keepAwakeWhileWorking, shareLifetimeDays,
+ * accessMode). A running bridge is changed through its local channel, so every
  * client hears it at once; with none running, the config file is written and
  * the next start uses it.
  */
@@ -512,6 +520,7 @@ async function cmdConfig(args: string[]): Promise<void> {
       agentSharing: config.agentSharing === true,
       keepAwakeWhileWorking: config.keepAwakeWhileWorking !== false,
       shareLifetimeDays: configuredShareLifetime(config),
+      accessMode: configuredAccessMode(config),
     };
     if (key === undefined) process.stdout.write(`${JSON.stringify(settings, null, 2)}\n`);
     else if (key === 'home' || key === 'name') process.stdout.write(`${settings[key]}\n`);
@@ -519,6 +528,7 @@ async function cmdConfig(args: string[]): Promise<void> {
       process.stdout.write(`${settings[key] ? 'on' : 'off'}\n`);
     else if (key === 'shareLifetimeDays')
       process.stdout.write(`${settings.shareLifetimeDays ?? 'never'}\n`);
+    else if (key === 'accessMode') process.stdout.write(`${settings.accessMode}\n`);
     else throw new Error(`unknown setting: ${key}`);
     return;
   }
@@ -553,6 +563,24 @@ async function cmdConfig(args: string[]): Promise<void> {
       shareLifetimeDays === DEFAULT_SHARE_LIFETIME_DAYS ? config : { ...config, shareLifetimeDays },
     );
     process.stdout.write(`${label(shareLifetimeDays)} (from the next start)\n`);
+    return;
+  }
+  if (action === 'set' && key === 'accessMode') {
+    if (!isAccessMode(value)) {
+      throw new Error(`accessMode takes ${ACCESS_MODES.join(', ')}`);
+    }
+    const label = (mode: AccessMode): string => `New agent work starts in ${mode}`;
+    const live = await callRunningBridge(state, 'settings/set', { accessMode: value });
+    if (live) {
+      process.stdout.write(`${label((live.result as BridgeSettings).accessMode)}\n`);
+      return;
+    }
+    const { accessMode: _previous, ...config } = await state.readConfig();
+    // The default is kept by leaving the key out.
+    await state.writeConfig(
+      value === DEFAULT_ACCESS_MODE ? config : { ...config, accessMode: value },
+    );
+    process.stdout.write(`${label(value)} (from the next start)\n`);
     return;
   }
   if (action === 'set' && key === 'agentSharing' && (value === 'on' || value === 'off')) {
@@ -593,9 +621,10 @@ async function cmdConfig(args: string[]): Promise<void> {
   }
   throw new Error(
     'usage: uxnan-bridge config get [home|name|agentSharing|keepAwakeWhileWorking|' +
-      'shareLifetimeDays] | config set home <folder> | config set name <name> | ' +
+      'shareLifetimeDays|accessMode] | config set home <folder> | config set name <name> | ' +
       'config set agentSharing|keepAwakeWhileWorking on|off | ' +
-      'config set shareLifetimeDays 1|7|30|never',
+      'config set shareLifetimeDays 1|7|30|never | ' +
+      'config set accessMode requestApproval|approveForMe|fullAccess|plan',
   );
 }
 

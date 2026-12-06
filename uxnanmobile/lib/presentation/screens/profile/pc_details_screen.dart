@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uxnan/core/utils/clock_format.dart';
 import 'package:uxnan/domain/entities/trusted_device.dart';
+import 'package:uxnan/domain/enums/approval_mode.dart';
 import 'package:uxnan/domain/enums/connection_route.dart';
 import 'package:uxnan/domain/enums/relay_reason.dart';
 import 'package:uxnan/domain/value_objects/profile_metrics.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
+import 'package:uxnan/presentation/screens/conversation/support/approval_mode_sheet.dart';
 import 'package:uxnan/presentation/screens/devices/connection_details_screen.dart';
 import 'package:uxnan/presentation/screens/profile/agent_activity_section.dart';
 import 'package:uxnan/presentation/screens/profile/profile_metrics_widgets.dart';
@@ -150,6 +152,8 @@ class PcDetailsScreen extends ConsumerWidget {
               const NeEntranceRow(index: 1, child: _StartFolderCard()),
               const SizedBox(height: UxnanSpacing.sm),
               const NeEntranceRow(index: 1, child: KeepAwakeTile()),
+              const SizedBox(height: UxnanSpacing.sm),
+              const NeEntranceRow(index: 1, child: AccessModeTile()),
             ],
             const SizedBox(height: UxnanSpacing.xl),
             NeEntranceRow(
@@ -234,6 +238,58 @@ class _KeepAwakeTileState extends ConsumerState<KeepAwakeTile> {
       subtitle: l10n.keepAwakeSubtitle,
       value: preferences.keepAwakeWhileWorking,
       onChanged: _saving ? (_) {} : (value) => unawaited(_set(value)),
+    );
+  }
+}
+
+/// The access mode new agent work starts in on the connected PC — new
+/// conversations from any client, agents its desktop launches in terminals and
+/// the workers a coordinator starts. One setting the PC's bridge owns and every
+/// client shows (`accessMode`); each agent turns it into its own flag, and a
+/// conversation can still change its own. Hidden when the bridge predates it.
+class AccessModeTile extends ConsumerStatefulWidget {
+  /// Creates an [AccessModeTile].
+  const AccessModeTile({super.key});
+
+  @override
+  ConsumerState<AccessModeTile> createState() => _AccessModeTileState();
+}
+
+class _AccessModeTileState extends ConsumerState<AccessModeTile> {
+  bool _saving = false;
+
+  Future<void> _pick(ApprovalMode current) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final mode =
+        await ApprovalModeSheet.show(context, current, ApprovalMode.values);
+    if (mode == null || mode == current || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await ref.read(bridgeReplicaProvider).setAccessMode(mode);
+    } on Object {
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(l10n.accessModeFailed)));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final preferences = ref.watch(pcPreferencesProvider).value;
+    if (preferences == null) return const SizedBox.shrink();
+    final mode = preferences.accessMode;
+    return NeNavTile(
+      icon: approvalModeIcon(mode),
+      title: l10n.accessModeTitle,
+      subtitle: l10n.accessModeSubtitle(approvalModeTitle(l10n, mode)),
+      trailing: _saving
+          ? const SizedBox.square(dimension: 20, child: PolygonLoader())
+          : null,
+      onTap: _saving ? () {} : () => unawaited(_pick(mode)),
     );
   }
 }

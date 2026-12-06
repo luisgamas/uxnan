@@ -287,42 +287,34 @@ neither is a person's click: the budget is for the actor that can loop. It is
 the deterministic half of plan 023 applied at the one place all three doors
 share; admission by free memory and process-tree limits remain that plan's.
 
-**Unattended launches.** A worker a coordinator starts has nobody at its
-terminal to click "Allow", so a CLI that stops at every tool for a person's
-approval would stall the run. An unattended launch adds the CLI's **reviewed
-automatic mode** — the tier where tools are auto-approved but a reviewer (a
-classifier model, a reviewer subagent, a sandbox) still gates what runs — and
-never its "skip every check" flag, which stays a deliberate choice for the
-person to put in a profile's args. The table lives in
-`src/lib/agentUnattended.ts`, per command basename, at two levels:
-
-| Level | Meaning | CLIs |
-|---|---|---|
-| `reviewed` | every tool auto-approved under a reviewer | `claude --permission-mode auto`, `codex --approve-for-me`, `qwen --approval-mode auto`, `ante --permission-mode auto`, `kimi --yolo` (that CLI's *ask when needed* tier; its skip-all is `--auto`), `devin --permission-mode smart`, `agy --mode auto` (its sandbox plus a model review of what would leave it), `grok --permission-mode auto` (its Auto-review classifier), `goose` via `GOOSE_MODE=smart_approve` in its environment (it has no flag) |
-| `editsOnly` | file edits auto-approved; shell commands and MCP tools still prompt | `command-code --accept-edits` (and its `cmd`/`cmdc`/`commandcode` bins), `vibe --agent accept-edits`, `omp --approval-mode write`, `autohand --yes` |
-| — | absent: only a skip-all flag or an allow-list, or the tier exists only on the CLI's one-shot `exec` subcommand and not on the TUI Uxnan launches (`zero`, `droid`), or no approval prompt exists at all | everything else |
-
-What is added flows through the same path as the profile's own configuration:
-arguments after the profile's args, an environment variable next to the
-profile's env — one launch, not a second launch path.
+**Unattended launches.** Every agent the control surface launches carries the
+person's **shared access mode** (Settings → Agents → *Access for new agents*,
+`BridgeSettings.accessMode`) as the CLI's own flag, exactly like a launch the
+person makes — one launch path, `app.launchAgent`, with the per-CLI table in
+`src/lib/agentAccess.ts` (see [`agent-launch.md`](./agent-launch.md) → *Access
+for new agents*). A worker a coordinator starts has nobody at its terminal to
+click "Allow", so an **unattended** launch never starts in a mode that waits for
+a person: *Request approval* becomes *Approve for me*, the CLI's reviewed
+automatic tier (`claude --permission-mode auto`, `codex --approve-for-me`,
+`grok --permission-mode auto`, `agy --mode auto`, …; `command-code`, `vibe`,
+`omp` and `autohand` only reach an edits-only tier where shell and MCP tools
+still prompt). Any other shared mode reaches it as it is — Full access only
+when the person chose it.
 
 **Who is unattended.** A **worker is unattended by design**: `worker/start`
-with no `unattended` follows the **agent's own setting** — Settings → Agents →
-expand the agent → *Automatic mode when launched by an agent*, **on** unless the
-person switched it off (a CLI with no tier shows the row disabled, with the
-reason). `unattended: false` (the CLI's `--attended`) launches the worker as
-configured; `unattended: true` (`--unattended`) asks for the mode even with the
-switch off. `terminal/create` and `worktree/create` with an agent stay
-**opt-in** (`unattended: true`, the CLI's `--unattended`): a terminal an agent
-opens is attended unless asked. Either way a profile whose own args or
-environment already pick a mode — any mode: a plan mode, a bypass, an
-allow-list, a sandbox — is left alone: the person decided.
+with no `unattended` is unattended; `unattended: false` (the CLI's
+`--attended`) launches it in the shared mode as it is. `terminal/create` and
+`worktree/create` with an agent are attended unless asked (`unattended: true`,
+the CLI's `--unattended`). Either way a profile whose own args or environment
+already pick a mode — any mode: a plan mode, a bypass, an allow-list, a sandbox
+— is left alone: the person decided.
 
-The receipt says what happened: `unattended: applied` (the reviewed tier went
-on the command line or environment), `partial` (only the edits-only tier — the
+The receipt says what happened, for an unattended launch: `unattended: applied`
+(the mode went on the command line or environment as the CLI's own flag),
+`partial` (a more cautious mode than asked, or only the edits-only tier — the
 worker may still stop at a shell command or an MCP tool, which the caller
 answers through `terminal/read` + `agent/send --force`), `configured` (the
-profile decided) or `unsupported` (no tier known for that CLI, launched as
+profile decided) or `unsupported` (no flag for the mode on that CLI, launched as
 configured). The field is absent when the launch was not unattended.
 
 ### The `converse` group: send, wait, read
@@ -948,18 +940,17 @@ diff <(uxnan-cli skills get control --full) \
   as a chat message; `notify` per run), a worker **stuck** at an approval or
   quiet for ten minutes posted once and not completed by the grace, and a
   finished worker's terminal **closed** a minute later only with the setting
-  on; for unattended
-  launches: the reviewed mode added on request (on the command line, or in the
-  environment for the CLI that reads it there), an edits-only tier reported
-  `partial`, a profile that already picks a mode left `configured`, a CLI with
-  no tier `unsupported`, and a worker's launch unattended by default — the
-  explicit `false` and the agent's Settings switch both turning it off, a
-  terminal an agent opens staying attended. The table itself
-  (`agentUnattended.ts`: every tier, the bypass flags it never carries, the
-  per-CLI detection of `--mode`/`--agent`/`--force`, the environment
-  variables) is pure and tested in `src/lib/agentUnattended.test.ts`; the
-  Settings switch (on by default, disabled with the reason for a CLI with no
-  tier, the edits-only wording, what it writes) in
+  on; for launches: the shared access mode on every launch as each CLI's own
+  flag (default, full access, request approval; on the command line, or in the
+  environment for the CLI that reads it there), a CLI without the flag kept
+  more cautious or launched as configured, a profile that already picks a mode
+  left `configured`, an unattended launch never left in a mode that waits for a
+  person, and a worker's launch unattended by default — the explicit `false`
+  keeping the shared mode as it is, a terminal an agent opens staying attended.
+  The table itself (`agentAccess.ts`: each wired CLI's flag per mode, never more
+  access than chosen, the per-CLI detection of `--mode`/`--agent`/`--force`,
+  the environment variables) is pure and tested in
+  `src/lib/agentAccess.test.ts`; what each agent's row says it carries in
   `src/lib/components/AgentProfileEditor.svelte.test.ts`. The model
   (`dispatchIdFor`, `postInbox`/`ackInbox`, `workerPreamble`, `pendingWake`,
   `wakeNote`, `stuckReason`) is pure and

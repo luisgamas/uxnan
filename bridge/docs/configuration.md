@@ -26,6 +26,7 @@ file is optional; create it to override. Defaults live in
 | `name` | *(the machine's name)* | What **every client calls this PC**: the name the pairing QR carries, the desktop's presence and the origin of its conversations. Change it with `uxnan-bridge config set name <name>`, from the phone or from Uxnan Desktop; empty goes back to the machine's name. |
 | `agentSharing` | *(off)* | Whether **agents may publish shared links** (`share_publish`, see [sharing](sharing.md)). Shared with every client as `BridgeSettings.agentSharing`; change it with `uxnan-bridge config set agentSharing on|off`, from the phone or from Uxnan Desktop. Off is not written to the file. |
 | `shareLifetimeDays` | *(30)* | How long a **new shared link** lives when whoever publishes it does not say: `1`, `7`, `30` or `null` (until revoked). Every publisher starts from it — Uxnan Desktop, the phone, `uxnan-bridge share create` without `--expires`, and an agent's `share_publish` without `expiresInDays`. Shared with every client as `BridgeSettings.shareLifetimeDays`; change it with `uxnan-bridge config set shareLifetimeDays 1|7|30|never`, from the phone or from Uxnan Desktop. 30 is not written to the file. |
+| `accessMode` | *(approveForMe)* | The **access mode new agent work starts in**, on every surface: a new conversation from any client (resolved to a mode its agent offers), an agent Uxnan Desktop launches in a terminal (that CLI's own flag for it) and a worker a coordinator starts. `requestApproval`, `approveForMe`, `fullAccess` or `plan` — full access is never the default. Shared with every client as `BridgeSettings.accessMode`; change it with `uxnan-bridge config set accessMode <mode>`, from the phone (PC details) or from Uxnan Desktop (Settings → Agents). A conversation keeps its own mode afterwards. `approveForMe` is not written to the file. See [agents.md → *Access modes*](./agents.md#access-modes). |
 | `workspaceRoots` | `[]` | Absolute project dirs registered as projects on start (`source: config`). The projects list itself is the persistent registry in `~/.uxnan/projects.json` (below). |
 | `browseRoots` | `[]` | Extra absolute base dirs the phone may **browse** under (`workspace/browseDirs`), after `home` and `workspaceRoots`. |
 | `worktrees` | `{ "location": "managed" }` | Where `git/createWorktree` puts a worktree when the client sends no `path` (see below). |
@@ -109,14 +110,16 @@ absent means the bridge still requires `path`.
 values — note `antigravity-cli` and `pi-agent` (not `antigravity` / `pi`). The
 same id strings are used for `defaultAgent` and `projectAgents[].agentId`.
 An old `gemini-cli` default, settings block or project pin is removed when the
-config is loaded.
+config is loaded, and so is a per-agent `permissionMode` from an older bridge:
+pi and Antigravity now run in access modes like every other agent, chosen by
+the shared `accessMode`. Claude Code's *Request approval* works with the LAN on
+or off: Claude asks over its own stream-json channel.
 
 | Field | Purpose |
 |---|---|
 | `binaryPath` | Absolute path to the agent CLI (else auto-resolved). |
 | `model` | Default model for that agent (an alias like `opus`, or an exact id). |
 | `models` | Extra explicit models to show in the picker, **added after** the ones the agent's CLI reports; an id the CLI already lists keeps the CLI's entry. Each entry is a bare id string or `{ id, displayName?, description? }`. For **Claude Code** this adds an id the account does not list yet but `--model` accepts — its picker is otherwise exactly what `initialize` reports, see [agents.md](./agents.md#claude-code-models-what-initialize-reports). Currently consumed only by the Claude Code adapter; ignored by the agents whose pickers take nothing but their CLI's list (OpenCode, Codex, pi, Antigravity, Zero, Grok). |
-| `permissionMode` | The posture of an agent that offers **no access modes** — pi and Antigravity: `acceptEdits`, `default` (read-only) or `bypassPermissions`. Every other agent runs in the conversation's access mode, chosen in the apps; see [agents.md → *Access modes*](./agents.md#access-modes). Claude Code's "request approval" works with the LAN on or off: Claude asks over its own stream-json channel. |
 
 ### Per-project agent/model pins (`projectAgents`)
 
@@ -145,6 +148,7 @@ reserved and not yet consumed.)
 {
   "browseRoots": ["C:\\Users\\you\\Documents"],
   "defaultAgent": "claude-code",
+  "accessMode": "fullAccess",
   "agents": {
     "claude-code": {
       "model": "opus",
@@ -161,7 +165,7 @@ reserved and not yet consumed.)
         "claude-haiku-4-5"
       ]
     },
-    "pi-agent": { "permissionMode": "acceptEdits" },
+    "pi-agent": { "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free" },
     "opencode": { "model": "provider/model" }
   },
   "projectAgents": [

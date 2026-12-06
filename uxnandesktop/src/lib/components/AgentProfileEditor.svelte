@@ -4,10 +4,8 @@
   import { Button } from "$lib/components/ui/button";
   import { Spinner } from "$lib/components/ui/spinner";
   import * as Select from "$lib/components/ui/select";
-  import { Switch } from "$lib/components/ui/switch";
   import { app } from "$lib/state/app.svelte";
   import { agentLogoKey } from "$lib/agentCatalog";
-  import { unattendedLevel } from "$lib/agentUnattended";
   import { fileToLogoDataUrl, isCustomLogo } from "$lib/logo";
   import { TooltipSimple } from "$lib/components/ui/tooltip";
   import { i18n } from "$lib/i18n";
@@ -54,19 +52,32 @@
     return p?.name.trim() || i18n.t("terminal.unnamedProfile");
   });
 
-  // Workers a coordinator starts with this agent launch in the CLI's reviewed
-  // automatic mode (`worker/start`), unless switched off here. What the switch
-  // can promise depends on the CLI: a reviewed tier, only its edits-only tier,
-  // or nothing — then the row is disabled and says why. It follows the command
-  // as typed, so a custom agent pointing at a known CLI gets the right row.
-  const level = $derived(unattendedLevel(agent.command));
-  const workersUnattendedDesc = $derived(
-    level === "reviewed"
-      ? i18n.t("agentEditor.workersUnattendedReviewed")
-      : level === "editsOnly"
-        ? i18n.t("agentEditor.workersUnattendedEditsOnly")
-        : i18n.t("agentEditor.workersUnattendedNone"),
+  // What a launch of this agent carries for the shared access mode (Settings →
+  // Agents → Access for new agents): this CLI's own flag for it, a more
+  // cautious one it has, or nothing. It follows the command, args and env as
+  // typed, so a custom agent pointing at a known CLI reads right.
+  const access = $derived(app.launchAccess(agent));
+  const accessFlags = $derived(
+    access.extraArgs?.join(" ") ||
+      Object.entries(access.extraEnv ?? {})
+        .map(([k, v]) => `${k}=${v}`)
+        .join(" "),
   );
+  const accessDesc = $derived.by(() => {
+    const wanted = i18n.t(`chat.access.${app.sharedAccessMode}`);
+    switch (access.outcome) {
+      case "configured":
+        return i18n.t("agentEditor.accessConfigured");
+      case "unsupported":
+        return i18n.t("agentEditor.accessUnsupported", { mode: wanted });
+      case "partial":
+        return access.mode === app.sharedAccessMode
+          ? i18n.t("agentEditor.accessEditsOnly", { mode: wanted })
+          : i18n.t("agentEditor.accessLowered", { mode: wanted, carried: i18n.t(`chat.access.${access.mode ?? app.sharedAccessMode}`) });
+      default:
+        return i18n.t("agentEditor.accessApplied", { mode: wanted });
+    }
+  });
 
   // Environment variables: a live list bound to `agent.env`. Rows are mutated in
   // place so deep-reactive persistence fires on every keystroke via `onchange`.
@@ -237,24 +248,14 @@
     </Select.Root>
   </div>
 
-  <!-- Workers a coordinator starts: the CLI's reviewed automatic mode, on by default. -->
-  <div class="flex items-center gap-3">
-    <div class="min-w-0 flex-1">
-      <p class={cn("text-xs font-medium leading-4", level ? "text-foreground" : "text-muted-foreground")}>
-        {i18n.t("agentEditor.workersUnattended")}
-      </p>
-      <p class={text.meta}>{workersUnattendedDesc}</p>
-    </div>
-    <Switch
-      size="sm"
-      checked={level !== null && agent.workersUnattended !== false}
-      disabled={level === null}
-      aria-label={i18n.t("agentEditor.workersUnattended")}
-      onCheckedChange={(c) => {
-        agent.workersUnattended = c;
-        onchange();
-      }}
-    />
+  <!-- What a launch carries for the shared access mode: read-only here, chosen
+       once for every agent above (Access for new agents). -->
+  <div class="flex min-w-0 flex-col gap-0.5">
+    <p class="text-xs font-medium leading-4 text-foreground">{i18n.t("agentEditor.accessTitle")}</p>
+    <p class={text.meta}>{accessDesc}</p>
+    {#if accessFlags}
+      <code class="truncate font-mono text-[11px] leading-4 text-muted-foreground" title={accessFlags}>{accessFlags}</code>
+    {/if}
   </div>
 
   <!-- Environment variables: set on the agent's shell at launch. -->

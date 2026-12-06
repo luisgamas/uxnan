@@ -22,6 +22,7 @@
     value,
     modes,
     disabled = false,
+    side = "top",
     onChange,
   }: {
     /** The mode the conversation runs in (one of `modes`). */
@@ -29,6 +30,8 @@
     /** The modes its agent offers, in the order to list them. */
     modes: readonly AccessMode[];
     disabled?: boolean;
+    /** Where the menu opens: above a composer, below a settings row. */
+    side?: "top" | "bottom";
     onChange: (mode: AccessMode) => void;
   } = $props();
 
@@ -80,7 +83,7 @@
       </Button>
     {/snippet}
   </DropdownMenu.Trigger>
-  <DropdownMenu.Content width="wide" align="start" side="top">
+  <DropdownMenu.Content width="wide" align="start" {side}>
     <DropdownMenu.Label class={text.menuLabel}>{i18n.t("chat.accessLabel")}</DropdownMenu.Label>
     <DropdownMenu.RadioGroup {value} onValueChange={(v) => v && v !== value && onChange(v as AccessMode)}>
       {#each offered as m (m.mode)}

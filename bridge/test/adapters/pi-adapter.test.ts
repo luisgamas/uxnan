@@ -499,17 +499,20 @@ test('PiAdapter omits --thinking when no reasoning is set', async () => {
   assert.equal(last().args.includes('--thinking'), false);
 });
 
-test('PiAdapter maps the permission posture to the right tool flags', async () => {
+test('PiAdapter offers full access and plan, and maps each to its flags', async () => {
+  assert.deepEqual(new PiAdapter({ binaryPath: 'pi' }).capabilities.accessModes, [
+    'fullAccess',
+    'plan',
+  ]);
   const cases = [
-    { mode: 'acceptEdits' as const, hasTools: false, hasApprove: false },
-    { mode: 'default' as const, hasTools: true, hasApprove: false },
-    { mode: 'bypassPermissions' as const, hasTools: false, hasApprove: true },
+    { accessMode: 'fullAccess' as const, hasTools: false, hasApprove: true },
+    { accessMode: 'plan' as const, hasTools: true, hasApprove: false },
   ];
-  for (const { mode, hasTools, hasApprove } of cases) {
+  for (const { accessMode, hasTools, hasApprove } of cases) {
     const { spawnFn, last } = fakeSpawner();
-    const adapter = new PiAdapter({ binaryPath: 'pi', permissionMode: mode, spawnFn });
+    const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn });
     const { done } = collect(adapter);
-    await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'hi' });
+    await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'hi', accessMode });
     last().feed([STATE, assistantEnd('ok'), AGENT_END, AGENT_SETTLED]);
     await done;
     const args = last().args;
@@ -517,6 +520,21 @@ test('PiAdapter maps the permission posture to the right tool flags', async () =
     if (hasTools) assert.equal(args[args.indexOf('--tools') + 1], 'read,grep,find,ls');
     assert.equal(args.includes('--approve'), hasApprove);
   }
+});
+
+test('PiAdapter starts a new process when a conversation changes its access mode', async () => {
+  const { spawnFn, last, count } = fakeSpawner();
+  const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn });
+  for (const [i, accessMode] of (['fullAccess', 'fullAccess', 'plan'] as const).entries()) {
+    const { done } = collect(adapter);
+    await adapter.sendTurn({ threadId: 't1', turnId: `u${i}`, text: 'hi', accessMode });
+    last().feedOpen([...(i === 1 ? [] : [STATE]), assistantEnd('ok'), AGENT_END, AGENT_SETTLED]);
+    await done;
+    await flush();
+  }
+  // The same mode reuses the resident process; plan restarts it read-only.
+  assert.equal(count(), 2);
+  assert.ok(last().args.includes('--tools'));
 });
 
 test('PiAdapter loads the desktop-tools extension while the desktop is attached', async () => {
@@ -1370,23 +1388,18 @@ test('listCommands: prompts and skills as pi lists them; extension commands left
   );
   // A throwaway process in the thread's folder that never makes a session.
   assert.equal(calls[0]!.cwd, '/repo');
-  assert.deepEqual(calls[0]!.args, ['--mode', 'rpc', '--no-session']);
+  assert.deepEqual(calls[0]!.args, ['--mode', 'rpc', '--no-session', '--approve']);
   assert.match(calls[0]!.written.join(''), /"type":"get_commands"/);
   // Reused for the folder within the minute.
   await adapter.listCommands('/repo');
   assert.equal(calls.length, 1);
 });
 
-test('listCommands asks with the posture a turn runs with, so it lists what runs', async () => {
-  for (const [permissionMode, flags] of [
-    ['default', ['--tools', 'read,grep,find,ls']],
-    ['bypassPermissions', ['--approve']],
-  ] as const) {
-    const { spawnFn, calls } = commandsSpawner([]);
-    const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn, permissionMode });
-    await adapter.listCommands('/repo');
-    assert.deepEqual(calls[0]!.args, ['--mode', 'rpc', '--no-session', ...flags]);
-  }
+test('listCommands asks as a turn in full access, so it lists what runs', async () => {
+  const { spawnFn, calls } = commandsSpawner([]);
+  const adapter = new PiAdapter({ binaryPath: 'pi', spawnFn });
+  await adapter.listCommands('/repo');
+  assert.deepEqual(calls[0]!.args, ['--mode', 'rpc', '--no-session', '--approve']);
 });
 
 test('listCommands yields none when pi does not answer', async () => {

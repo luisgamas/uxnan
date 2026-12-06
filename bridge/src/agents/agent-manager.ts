@@ -10,10 +10,11 @@
  * (src/agents/agent-manager.ts).
  */
 import {
+  DEFAULT_ACCESS_MODE,
   JsonRpcErrorCode,
   RpcError,
   StreamNotification,
-  effectiveAccessMode,
+  resolveAccessMode,
   inlineAttachmentsPlainText,
   isStep,
   makeNotification,
@@ -100,15 +101,17 @@ function approvalDetail(input: Record<string, unknown>): string {
 }
 
 /**
- * The access mode a turn runs in on [adapter]: the stored one when the agent
- * offers it, else the agent's default — never a mode its adapter cannot honor.
- * Nothing for an agent that offers no mode (it runs as configured).
+ * The access mode a turn runs in on [adapter]: the conversation's own mode —
+ * or [shared], the mode new work starts in, for one that has none — resolved
+ * to a mode the agent offers (`resolveAccessMode`), so it is never one its
+ * adapter cannot honor. Nothing for an agent that offers no mode.
  */
 function accessModeFor(
   adapter: IAgentAdapter,
   stored: AccessMode | undefined,
+  shared: AccessMode,
 ): { accessMode?: AccessMode } {
-  const mode = effectiveAccessMode(adapter.capabilities, stored);
+  const mode = resolveAccessMode(adapter.capabilities.accessModes, stored ?? shared);
   return mode !== undefined ? { accessMode: mode } : {};
 }
 
@@ -156,6 +159,12 @@ export interface AgentManagerOptions {
   now: () => number;
   logger: Logger;
   defaultAgent: AgentId;
+  /**
+   * The mode new agent work starts in (`BridgeSettings.accessMode`), read when
+   * a conversation starts and for a turn whose conversation has no mode of
+   * its own. Absent: `DEFAULT_ACCESS_MODE`.
+   */
+  accessMode?: () => AccessMode;
   mcpServers?: AgentMcpServer[];
   viewStore?: ViewStore;
   /** Optional hook fired when a turn completes or errors (e.g. push notifications). */
@@ -502,10 +511,21 @@ export class AgentManager {
     return [...(this.#adapters.get(agentId)?.capabilities.accessModes ?? [])];
   }
 
-  /** The mode a new conversation with this agent starts in, if it offers any. */
-  defaultAccessModeOf(agentId: AgentId): AccessMode | undefined {
+  /**
+   * The mode a new conversation with this agent starts in: the shared
+   * `accessMode` setting, resolved to one the agent offers. Undefined for an
+   * agent that offers none.
+   */
+  startingAccessModeOf(agentId: AgentId): AccessMode | undefined {
     const adapter = this.#adapters.get(agentId);
-    return adapter ? effectiveAccessMode(adapter.capabilities, undefined) : undefined;
+    return adapter
+      ? resolveAccessMode(adapter.capabilities.accessModes, this.#sharedAccessMode())
+      : undefined;
+  }
+
+  /** The shared mode new agent work starts in. */
+  #sharedAccessMode(): AccessMode {
+    return this.#options.accessMode?.() ?? DEFAULT_ACCESS_MODE;
   }
 
   /** The bridge's configured default agent. */
@@ -1163,7 +1183,7 @@ export class AgentManager {
     // attachments are written into it, too. Taken before the turn is
     // dispatched, never beside it (an early write would escape Undo); a turn
     // in a mode that cannot write takes none.
-    const access = accessModeFor(adapter, options.accessMode);
+    const access = accessModeFor(adapter, options.accessMode, this.#sharedAccessMode());
     await this.#options.turnCheckpoints?.before(threadId, turnId, cwd, access.accessMode);
 
     const resolved = await this.#resolveTurnText(adapter, turn, turnId);

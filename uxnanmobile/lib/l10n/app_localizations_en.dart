@@ -1433,6 +1433,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bridgeHomeFailed => 'Couldn\'t change the start folder';
 
   @override
+  String get accessModeTitle => 'Access for new agents';
+
+  @override
+  String accessModeSubtitle(String mode) {
+    return '$mode — new chats from any device, agents Uxnan Desktop launches in terminals and the workers it starts. Each agent uses its own flag for it; a chat can still change its own.';
+  }
+
+  @override
+  String get accessModeFailed => 'Couldn\'t change it on the PC';
+
+  @override
   String get keepAwakeTitle => 'Keep awake while agents work';
 
   @override

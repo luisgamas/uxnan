@@ -635,8 +635,8 @@ so a format change there is a **two-app** fix.
 | **OpenCode** (default) | `opencode serve` (local HTTP + SSE), 1.x or 2.x | persisted server session id | per-session permission rules + its `plan` agent — see *Access modes*; the rules are re-applied before a turn whose mode changed (`PATCH /session/:id` on 1.x, `PATCH /api/session/:id` on 2.x) | `opencode models` (1.x) / `GET /api/model` (2.x) |
 | **Claude Code** | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages` (prompt and uuid-tagged follow-ups on stdin) | `--resume <session_id>` | per-turn flags — see *Access modes* | `initialize` `models`: aliases (latest), what each runs, older ids **+ `agents.claude-code.models`** |
 | **Codex** | `codex app-server` (JSON-RPC over stdio), **one process per turn** | persisted app-server thread id: `thread/start` once, `thread/resume` on every later turn | `approvalPolicy` + `approvalsReviewer` + sandbox on `thread/start`, every `thread/resume` and every `turn/start` — see *Access modes*; approval requests route to the phone | `model/list` (account-aware; every page, following `nextCursor`) → `~/.codex/config.toml` fallback |
-| **pi** | `pi --mode rpc` — one resident process per thread; prompt + follow-ups as RPC commands on stdin; a changed model or reasoning effort is switched in place (`set_model`, then `set_thinking_level`, each confirmed by pi's own answer before the prompt) | `--session-id <id>`, the id read from `get_state` on the first process, passed on every later spawn for the thread (pi opens an id it does not find as an empty session: `messageCount: 0` on the first `get_state` is how a lost session shows) | no access modes: `permissionMode` → built-in read/bash/edit/write / `--tools read,grep,find,ls` / `--approve` | RPC `get_available_models` on a short-lived `pi --mode rpc --no-session` (since pi 0.74): exact `contextWindow`, `name`, and the reasoning levels pi itself allows per model (`thinkingLevelMap`: `xhigh`/`max` only when mapped, a level mapped to `null` is unsupported, a model that does not reason has none) |
-| **Antigravity** | `agy [--conversation <id>] --add-dir <cwd> (--dangerously-skip-permissions \| --mode plan) --input-format stream-json --output-format stream-json --print-timeout 2h` — one resident process per thread; the turn is a `user` message on stdin | `--conversation <id>`, the id `agy` announced on the first process's `init`, passed on every later spawn for the thread (never client-minted: an unknown id is refused — 1.5.20+ exits non-zero, `conversation "<id>" not found`) | no access modes (headless `agy` cannot ask): `permissionMode` → `--dangerously-skip-permissions` (default) / `--mode plan` | `agy models` (real list; the Gemini family + hosted others), read as `<id>⟨TAB⟩<label>` — the id routes, the label is shown |
+| **pi** | `pi --mode rpc` — one resident process per thread; prompt + follow-ups as RPC commands on stdin; a changed model or reasoning effort is switched in place (`set_model`, then `set_thinking_level`, each confirmed by pi's own answer before the prompt) | `--session-id <id>`, the id read from `get_state` on the first process, passed on every later spawn for the thread (pi opens an id it does not find as an empty session: `messageCount: 0` on the first `get_state` is how a lost session shows) | full access (`--approve`: its built-in tools, trusting the project's own files) or plan (`--tools read,grep,find,ls`) — see *Access modes*; a changed mode starts a new process | RPC `get_available_models` on a short-lived `pi --mode rpc --no-session` (since pi 0.74): exact `contextWindow`, `name`, and the reasoning levels pi itself allows per model (`thinkingLevelMap`: `xhigh`/`max` only when mapped, a level mapped to `null` is unsupported, a model that does not reason has none) |
+| **Antigravity** | `agy [--conversation <id>] --add-dir <cwd> (--dangerously-skip-permissions \| --mode plan) --input-format stream-json --output-format stream-json --print-timeout 2h` — one resident process per thread; the turn is a `user` message on stdin | `--conversation <id>`, the id `agy` announced on the first process's `init`, passed on every later spawn for the thread (never client-minted: an unknown id is refused — 1.5.20+ exits non-zero, `conversation "<id>" not found`) | full access (`--dangerously-skip-permissions`) or plan (`--mode plan`) — headless `agy` cannot ask; see *Access modes*; a changed mode starts a new process | `agy models` (real list; the Gemini family + hosted others), read as `<id>⟨TAB⟩<label>` — the id routes, the label is shown |
 | **Zero** | `zero acp` (ACP JSON-RPC over stdio) | persisted ACP session id (`session/load`) | ACP session mode `ask`/`auto`/`plan` — see *Access modes* | `zero models list` (real list; `contextWindow` from `ctx=`) |
 | **Grok** | `grok agent stdio` (ACP JSON-RPC over stdio) | persisted ACP session id (`session/load`) | all four access modes, set **on the session** (see *Access modes*): `_meta.autoMode` / `_meta.yoloMode` on `session/new` / `session/load` and `session/set_mode` `plan` / `default`; each ACP `session/request_permission` that still arrives goes to the phone, or is allowed under full access | `initialize` `_meta.modelState` (context window + reasoning-effort knob per model); the chosen effort is set with `session/set_config_option` on the session's `thought_level` option (`reasoning_effort`) |
 
@@ -644,23 +644,63 @@ so a format change there is a **two-app** fix.
 ### Access modes
 
 A conversation's access mode means the same on every agent; each adapter
-declares the modes it can honor (`capabilities.accessModes`) and its default
-(`defaultAccessMode`), and the apps offer only those. The bridge runs a stored
-mode the agent does not offer as its default (the apps say so), refuses a
-`thread/setAccessMode` the agent cannot keep, and starts a new conversation in
-the agent's default. Verified live on 2026-10-02 (claude 2.1.287, codex-cli
-0.157.1, opencode 2.0.19 and 1.18.34, zero 0.9.0) with the same probe: write a
-file in the project, touch one outside it; Grok re-measured on 1.0.104 on
-2026-12-05 (below).
+declares the modes it can honor (`capabilities.accessModes`) and the apps offer
+only those. **One setting chooses the mode new agent work starts in:** the
+bridge's shared `accessMode` (`BridgeSettings.accessMode`, architecture/02a
+§5.8.17) — *Approve for me* until a person picks another, from Uxnan Desktop
+(Settings → Agents → *Access for new agents*), the phone (PC details → *Access
+for new agents*) or `uxnan-bridge config set accessMode <mode>`. It is what a
+new conversation starts in on every client, what Uxnan Desktop puts on an
+agent it launches in a terminal (that CLI's own flag, `agentAccess.ts`) and
+what a worker a coordinator starts gets. A conversation then keeps its own mode,
+which any client can change (`thread/setAccessMode`).
 
-| Agent | Request approval | Approve for me | Full access | Plan only | Default |
-|---|---|---|---|---|---|
-| **Claude Code** | `--permission-mode default`: every gated tool arrives as a stream-json `can_use_tool` control request (`--permission-prompt-tool stdio`) and goes to the person | `--permission-mode auto` (Claude's own reviewer). Not every model has it: **Haiku 4.5** starts in `default` (its `initialize` entry carries no `supportsAutoMode`), so what needs approval goes to the person as in *Request approval* — the turn says so (`system/init` reports the mode). Every other model, Haiku 5.5 included, reports `supportsAutoMode: true` | `--dangerously-skip-permissions` | `--permission-mode plan` | full access |
-| **Codex** | `untrusted` + reviewer `user` + `workspace-write` | `on-request` + reviewer `auto_review` + `workspace-write` (its own reviewer decides sandbox escapes; measured: a write outside the workspace was approved without asking) | `never` + `danger-full-access` | `never` + `read-only` | full access |
-| **OpenCode** | every gated action `ask` | `edit`/`shell` allow, `webfetch`/`external_directory` ask — OpenCode checks paths on its file tools, not on shell commands, so a command can still reach outside | everything `allow` | its `plan` agent (v1 `agent` on the prompt, v2 `POST /api/session/:id/agent`) + every action `ask` as a backstop. Not `deny` rules: OpenCode's free models refuse a session that denies tools ("free tier can only be used from within OpenCode") | full access |
-| **Zero** | ACP mode `ask` | ACP mode `auto` (runs safe tools, asks before risky ones — those questions go to the person) | **not offered**: `zero acp` cannot run outside its sandbox (no ACP mode, no flag; only the user's global config) | ACP mode `plan` | approve for me |
-| **Grok** | session state **ask**: `_meta { autoMode: false, yoloMode: false }` — each gated tool arrives as `session/request_permission` and goes to the person, whatever the user's own Grok configuration says (see below) | state **auto**: `_meta { autoMode: true }` — Grok's reviewer (its Auto-review classifier) decides; what it will not allow reaches the person as a permission request | state **full**: `_meta { yoloMode: true }` (always-approve: no request at all; Grok's own `deny` rules and hooks still apply) | `session/set_mode` `plan` (refuses every edit but its plan file; shell commands still go to the person as in *Request approval*; leaving it is `set_mode` `default`) | full access |
-| **pi**, **Antigravity** | — | — | — | — | no modes: run as configured (`permissionMode`) |
+Every mode is resolved against what the agent offers with one rule,
+`resolveAccessMode` (`@uxnan/shared`): the mode itself when offered; else the
+most permissive mode the agent offers that still **asks more** — never more
+access than the person chose; else, for an agent with nothing that cautious,
+its most cautious acting mode; *Plan only* is never reached by falling back.
+The bridge applies it when a conversation starts (and stores the result), before
+every turn (a stored mode the agent stopped offering runs as the resolved one,
+and the apps say so), and refuses a `thread/setAccessMode` the agent cannot
+keep. Verified live on 2026-10-02 (claude 2.1.287, codex-cli 0.157.1, opencode
+2.0.19 and 1.18.34, zero 0.9.0) with the same probe: write a file in the
+project, touch one outside it; Grok re-measured on 1.0.104 on 2026-12-05
+(below); full access re-driven on 2026-12-06 (below).
+
+| Agent | Request approval | Approve for me | Full access | Plan only |
+|---|---|---|---|---|
+| **Claude Code** | `--permission-mode default`: every gated tool arrives as a stream-json `can_use_tool` control request (`--permission-prompt-tool stdio`) and goes to the person | `--permission-mode auto` (Claude's own reviewer). Not every model has it: **Haiku 4.5** starts in `default` (its `initialize` entry carries no `supportsAutoMode`), so what needs approval goes to the person as in *Request approval* — the turn says so (`system/init` reports the mode). Every other model, Haiku 5.5 included, reports `supportsAutoMode: true` | `--dangerously-skip-permissions` | `--permission-mode plan` |
+| **Codex** | `untrusted` + reviewer `user` + `workspace-write` | `on-request` + reviewer `auto_review` + `workspace-write` (its own reviewer decides sandbox escapes) | `never` + `danger-full-access` | `never` + `read-only` |
+| **OpenCode** | every gated action `ask` | `edit`/`shell` allow, `webfetch`/`external_directory` ask — OpenCode checks paths on its file tools, not on shell commands, so a command can still reach outside | everything `allow` | its `plan` agent (v1 `agent` on the prompt, v2 `POST /api/session/:id/agent`) + every action `ask` as a backstop. Not `deny` rules: OpenCode's free models refuse a session that denies tools ("free tier can only be used from within OpenCode") |
+| **Zero** | ACP mode `ask` | ACP mode `auto` (runs safe tools, asks before risky ones — those questions go to the person) | **not offered**: `zero acp` cannot run outside its sandbox (no ACP mode, no flag; only the user's global config) — a full-access setting runs Zero in *Approve for me* | ACP mode `plan` |
+| **Grok** | session state **ask**: `_meta { autoMode: false, yoloMode: false }` — each gated tool arrives as `session/request_permission` and goes to the person, whatever the user's own Grok configuration says (see below) | state **auto**: `_meta { autoMode: true }` — Grok's reviewer (its Auto-review classifier) decides; what it will not allow reaches the person as a permission request | state **full**: `_meta { yoloMode: true }` (always-approve: no request at all; Grok's own `deny` rules and hooks still apply) | `session/set_mode` `plan` (refuses every edit but its plan file; shell commands still go to the person as in *Request approval*; leaving it is `set_mode` `default`) |
+| **pi** | **not offered** (pi has no approval channel) | **not offered** | its built-in tools + `--approve` (trusts the project's own files, so nothing stops to ask) — what pi runs in under any shared mode but *Plan only* | `--tools read,grep,find,ls` (no bash, edit or write) |
+| **Antigravity** | **not offered** (headless `agy` cannot ask) | **not offered**: `--mode accept-edits` declines every write with nobody to ask, and `--mode auto` is not offered to every account (`agy` 1.5.25: *--mode auto is not available for this account*) | `--dangerously-skip-permissions` — what it runs in under any shared mode but *Plan only* | `--mode plan` |
+
+pi and Antigravity fix their flags when the process starts, so a conversation
+whose mode changed gets a new resident process (resuming the same session /
+conversation). Asked to write in *Plan only*, `agy` 1.5.25 ended the turn with no
+output at all (the adapter reports *Antigravity produced no output*) and wrote
+nothing; a planning question in the same mode answered normally.
+
+A caller that drives an adapter without a mode (a test, a direct use) gets
+`DEFAULT_ACCESS_MODE`, never full access.
+
+**Full access re-driven on 2026-12-06** through the real adapters on their
+driven surfaces, scratch folders under `~/.uxnan-dev`, one turn each asking for
+a file inside the project and one outside it (`~/.uxnan-dev/fu-access`):
+Claude Code 2.1.336 (`haiku`), Codex 0.172.0 (`gpt-6-luna`), OpenCode 2.4.3
+(`opencode/deepseek-v4.1-flash-free`), pi 1.7.0
+(`openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`) and Antigravity 1.5.25
+(`gemini-4-hydrogen-low`) each wrote both files with no question asked. pi in
+*Plan only* wrote nothing ("the available tools are read-only"). Codex in
+*Request approval* asked before its first command (`untrusted` still accepted
+by 0.172's app-server); in *Approve for me* it wrote inside the project and its
+sandbox refused the outside file. Claude Code in *Approve for me* (`sonnet`)
+wrote both: its classifier allowed the outside write. Not measured that day:
+Grok (its free tier answered *Rate limited*) and Zero (`zero acp` answered
+*auth error: your API key is missing or invalid* for the configured provider).
 
 **Grok decides by itself whether to ask** unless told otherwise per session: its
 `[ui] permission_mode`, the `defaultMode` of the Claude settings it also reads

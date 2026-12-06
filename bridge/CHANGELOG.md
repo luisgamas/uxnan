@@ -8,6 +8,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Added
 
+- One place chooses how much new agent work may do: the shared setting
+  `accessMode` (`settings/set`, `uxnan-bridge config set accessMode <mode>`,
+  default `approveForMe`). A new conversation starts in it, resolved to a mode
+  its agent offers; a conversation without a mode of its own runs in it.
+- pi and Antigravity offer access modes like every other agent: *Full access*
+  (pi: `--approve`; `agy`: `--dangerously-skip-permissions`) and *Plan only*
+  (pi: read-only tools; `agy`: `--mode plan`). A changed mode starts a new
+  resident process on the same session.
 - **Background push for phones installed from the store, sealed so only the
   phone can read it.** The bridge no longer needs the app's Firebase
   credentials: each push goes through the publisher's push gateway, and its
@@ -26,6 +34,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Changed
 
+- A new conversation no longer starts in full access by default: it starts in
+  the shared `accessMode` (approve for me until a person picks another). A stored
+  mode the agent stopped offering runs as the most permissive mode it offers that
+  asks more — never more access than was kept — instead of the agent's default.
+- An adapter driven without a mode runs in `DEFAULT_ACCESS_MODE`, never full
+  access (Claude Code, Codex, Grok, OpenCode, Zero).
 - **`notifications/register` requires `pushKey`** (the phone's X25519 push
   public key, hex) and is validated against the shared schema; its answer adds
   `reason` when background push is off. `push-state.json` moves to version 2;
@@ -59,6 +73,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Removed
 
+- The per-agent `agents.<id>.permissionMode` config (pi and Antigravity's posture
+  beside every other agent's access mode); an older config's value is dropped on
+  load. The shared `accessMode` setting is the one place a mode is chosen.
 - **The bridge's direct FCM path**: `createBridgePushSender`, the
   `firebase-admin` optional dependency (158 packages fewer in a full install),
   `~/.uxnan/firebase-service-account.json` and `UXNAN_FCM_SERVICE_ACCOUNT`, and

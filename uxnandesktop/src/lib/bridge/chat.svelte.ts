@@ -83,6 +83,7 @@ import { isLocalTarget, type TargetId } from '$lib/target';
 import { Conversation, isTimelineMethod, threadIdOf } from './conversation.svelte';
 import { isUserFacingAgent } from './agents';
 import { requestIdOf } from './timeline';
+import { DEFAULT_ACCESS_MODE } from './accessMode';
 import { outboxKey, writeOutbox, type SendRequest } from './outbox';
 import { hostSeenStore, ThreadActivity, type ChatActivity, type SeenStore } from './activity.svelte';
 
@@ -441,6 +442,23 @@ export class ChatStore {
    */
   get keepAwakeWhileWorking(): boolean {
     return this.settings?.keepAwakeWhileWorking ?? true;
+  }
+
+  /** The access mode new agent work starts in, for every client: new
+   *  conversations, this window's terminal launches and the workers a
+   *  coordinator starts (`BridgeSettings.accessMode`). */
+  async setSharedAccessMode(accessMode: AccessMode): Promise<void> {
+    this.settings = await this.#client.call<BridgeSettings>('settings/set', { accessMode });
+  }
+
+  /**
+   * The access mode new agent work starts in: the bridge's shared setting
+   * (`BridgeSettings.accessMode`). With no bridge known — standalone, or not
+   * connected yet — the setting's own default, approve for me: the owner
+   * decides, and its default is what a standalone app follows.
+   */
+  get sharedAccessMode(): AccessMode {
+    return this.settings?.accessMode ?? DEFAULT_ACCESS_MODE;
   }
 
   /** Name a paired phone for every client; empty restores its own name. */

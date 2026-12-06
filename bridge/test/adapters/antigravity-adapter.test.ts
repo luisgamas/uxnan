@@ -7,8 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   AntigravityAdapter,
-  antigravityPermissionMode,
-  antigravityPermissionArgs,
+  antigravityAccessArgs,
   normalizeAntigravityModel,
   parseAntigravityModelList,
   parseAntigravityLine,
@@ -373,19 +372,9 @@ test('normalizeAntigravityModel recovers a selection stored as the whole list li
   assert.equal(normalizeAntigravityModel('  '), undefined);
 });
 
-test('antigravityPermissionArgs maps posture to the right flags', () => {
-  assert.deepEqual(antigravityPermissionArgs('plan'), ['--mode', 'plan']);
-  assert.deepEqual(antigravityPermissionArgs('acceptEdits'), ['--dangerously-skip-permissions']);
-  assert.deepEqual(antigravityPermissionArgs('bypassPermissions'), [
-    '--dangerously-skip-permissions',
-  ]);
-});
-
-test('antigravityPermissionMode maps the config posture, defaulting to autonomous', () => {
-  assert.equal(antigravityPermissionMode('acceptEdits'), 'acceptEdits');
-  assert.equal(antigravityPermissionMode('bypassPermissions'), 'bypassPermissions');
-  assert.equal(antigravityPermissionMode('default'), 'bypassPermissions');
-  assert.equal(antigravityPermissionMode(undefined), 'bypassPermissions');
+test('antigravityAccessArgs maps the two modes headless agy can honor', () => {
+  assert.deepEqual(antigravityAccessArgs('plan'), ['--mode', 'plan']);
+  assert.deepEqual(antigravityAccessArgs('fullAccess'), ['--dangerously-skip-permissions']);
 });
 
 test('AntigravityAdapter streams stdout as deltas and completes with the full text', async () => {
@@ -797,22 +786,23 @@ test('AntigravityAdapter repairs a model stored as the whole `agy models` line',
   assert.equal(args[args.indexOf('--model') + 1], 'gemini-3.1-pro-high');
 });
 
-test('Antigravity offers no access mode and runs in its configured posture', async () => {
-  const adapter = new AntigravityAdapter({ binaryPath: 'agy' });
-  assert.equal(adapter.capabilities.accessModes, undefined);
+test('Antigravity offers full access and plan, and each turn runs in its own', async () => {
+  const { spawnFn, last, spawns } = fakeSpawner();
+  const adapter = new AntigravityAdapter({ binaryPath: 'agy', spawnFn });
+  assert.deepEqual(adapter.capabilities.accessModes, ['fullAccess', 'plan']);
   const cases = [
-    { permissionMode: 'bypassPermissions' as const, flag: '--dangerously-skip-permissions' },
-    { permissionMode: 'plan' as const, flag: '--mode' },
+    { accessMode: 'fullAccess' as const, flag: '--dangerously-skip-permissions' },
+    { accessMode: 'plan' as const, flag: '--mode' },
   ];
-  for (const { permissionMode, flag } of cases) {
-    const { spawnFn, last } = fakeSpawner();
-    const configured = new AntigravityAdapter({ binaryPath: 'agy', spawnFn, permissionMode });
-    const { done } = collect(configured);
-    await configured.sendTurn({ threadId: 't1', turnId: 'u1', text: 'hi', cwd: '/p' });
+  for (const [i, { accessMode, flag }] of cases.entries()) {
+    const { done } = collect(adapter);
+    await adapter.sendTurn({ threadId: 't1', turnId: `u${i}`, text: 'hi', cwd: '/p', accessMode });
     last().feed([resultEvent('ok')]);
     await done;
-    assert.ok(last().args.includes(flag), `${permissionMode} passes ${flag}`);
+    assert.ok(last().args.includes(flag), `${accessMode} passes ${flag}`);
   }
+  // A changed mode is a new process: the flags are fixed at spawn.
+  assert.equal(spawns.length, 2);
 });
 
 test('AntigravityAdapter surfaces the stderr diagnostic when stdout is empty', async () => {

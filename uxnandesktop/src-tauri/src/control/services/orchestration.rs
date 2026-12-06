@@ -305,9 +305,10 @@ pub async fn task_update<R: tauri::Runtime>(
 /// task to that terminal, mints the dispatch and queues the preamble + prompt.
 ///
 /// The terminal is opened as a worker's (`worker: true`): with no `unattended`
-/// from the caller, the window applies the agent's own default — the per-agent
-/// switch in Settings → Agents, on unless the person turned it off — where a
-/// terminal or a worktree an agent opens stays attended unless asked.
+/// from the caller, the window launches it unattended — never in an access
+/// mode that waits for a person — where a terminal or a worktree an agent
+/// opens stays attended unless asked. Either way it carries the shared access
+/// mode as the CLI's own flag.
 pub async fn worker_start<R: tauri::Runtime>(
     app: &AppHandle<R>,
     caller: &Caller,
