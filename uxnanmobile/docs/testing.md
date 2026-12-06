@@ -59,6 +59,10 @@ Convention: every public function gets a test (AGENTS.md, ALPHA rule). Mirror th
   answers to see progress) and an in-memory action store. Relay screen tests
   run the **real** `RelayManager` over it rather than overriding its status,
   so what is asserted is what the bridge's answer does to the screen.
+- **The share fake bridge.** `test/support/share_fakes.dart` holds
+  `shareRecordJson(...)` / `shareListJson(...)` (the `shared/` shapes) and a
+  `FakeShareBridge` answering `share/*` and `settings/set`; the shared-links
+  section and the view's share sheet run the **real** `ShareManager` over it.
 - **`ProviderContainer` overrides.** Provider tests build a `ProviderContainer`
   with `overrides:` (e.g. override `agentsProvider`), `await` the future, then
   read the derived provider.

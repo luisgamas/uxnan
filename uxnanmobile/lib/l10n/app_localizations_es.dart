@@ -4196,4 +4196,123 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get attachmentRemoveFromMessage => 'Quitar del mensaje';
+
+  @override
+  String get shareAction => 'Compartir';
+
+  @override
+  String get shareTitle => 'Compartir como enlace';
+
+  @override
+  String get sharePrivacy =>
+      'Cifrado de extremo a extremo en tu propio relay. Cualquiera con el enlace puede abrirlo.';
+
+  @override
+  String get shareExpiryLabel => 'El enlace funciona durante';
+
+  @override
+  String shareExpiryDays(int days) {
+    return '$days d';
+  }
+
+  @override
+  String get shareExpiryNever => 'Siempre';
+
+  @override
+  String get shareCreate => 'Crear enlace';
+
+  @override
+  String get shareCreating => 'Cifrando y subiendo…';
+
+  @override
+  String get shareSendLink => 'Compartir enlace';
+
+  @override
+  String get shareCopy => 'Copiar enlace';
+
+  @override
+  String get shareCopied => 'Enlace copiado';
+
+  @override
+  String get shareRevoke => 'Revocar';
+
+  @override
+  String get shareRevoked => 'Enlace revocado: ya no abre.';
+
+  @override
+  String get shareRevokeConfirmTitle => '¿Revocar este enlace?';
+
+  @override
+  String get shareRevokeConfirmBody =>
+      'Deja de abrir para todos los que lo tienen. No se puede deshacer.';
+
+  @override
+  String get shareNeedsRelay =>
+      'Los enlaces compartidos viven en el relay de tu PC. Configúralo primero en Acceso remoto del PC.';
+
+  @override
+  String get shareNeedsUpdate =>
+      'El relay de tu PC es anterior a los enlaces compartidos. Actualízalo en Acceso remoto del PC.';
+
+  @override
+  String get shareUnavailable => 'Conéctate al PC para compartir enlaces.';
+
+  @override
+  String get shareExport => 'Exportar como archivo HTML';
+
+  @override
+  String get shareExportHint =>
+      'Un solo archivo autocontenido que abre en cualquier navegador, sin relay.';
+
+  @override
+  String get shareExportFailed => 'No se pudo exportar el archivo.';
+
+  @override
+  String get shareNoAnswer => 'El PC no respondió. Inténtalo de nuevo.';
+
+  @override
+  String get shareLinkLost => 'El PC ya no puede mostrar este enlace.';
+
+  @override
+  String get shareNoExpiry => 'Sin vencimiento';
+
+  @override
+  String get shareExpiresSoon => 'Vence en menos de una hora';
+
+  @override
+  String shareExpiresHours(int hours) {
+    return 'Vence en $hours h';
+  }
+
+  @override
+  String shareExpiresDays(int days) {
+    return 'Vence en $days días';
+  }
+
+  @override
+  String get sharedLinksTitle => 'Enlaces compartidos';
+
+  @override
+  String get sharedLinksEmpty =>
+      'No hay enlaces compartidos. Usa Compartir en una vista de agente.';
+
+  @override
+  String get sharedLinksAgentTitle =>
+      'Permitir que los agentes publiquen enlaces';
+
+  @override
+  String get sharedLinksAgentSubtitle =>
+      'Así un agente puede publicar una página como enlace cuando se lo pidas. Desactivado por defecto.';
+
+  @override
+  String get shareByAgent => 'por un agente';
+
+  @override
+  String get shareKindView => 'Vista de agente';
+
+  @override
+  String get shareKindHtml => 'HTML';
+
+  @override
+  String get shareKindMarkdown => 'Markdown';
 }

@@ -24,6 +24,7 @@ file is optional; create it to override. Defaults live in
 | `checkpointTtlDays` | `0` | Delete workspace checkpoints older than N days on capture. `0` = no TTL. |
 | `home` | *(your home directory)* | The **start folder** shared with every client: where exploring for a new project begins and the boundary a phone may register projects under — **whatever directory `start` ran in**. Change it with `uxnan-bridge config set home <folder>`, from the phone or from Uxnan Desktop; every client hears the change (`stream/settings/updated`). |
 | `name` | *(the machine's name)* | What **every client calls this PC**: the name the pairing QR carries, the desktop's presence and the origin of its conversations. Change it with `uxnan-bridge config set name <name>`, from the phone or from Uxnan Desktop; empty goes back to the machine's name. |
+| `agentSharing` | *(off)* | Whether **agents may publish shared links** (`share_publish`, see [sharing](sharing.md)). Shared with every client as `BridgeSettings.agentSharing`; change it with `uxnan-bridge config set agentSharing on|off`, from the phone or from Uxnan Desktop. Off is not written to the file. |
 | `workspaceRoots` | `[]` | Absolute project dirs registered as projects on start (`source: config`). The projects list itself is the persistent registry in `~/.uxnan/projects.json` (below). |
 | `browseRoots` | `[]` | Extra absolute base dirs the phone may **browse** under (`workspace/browseDirs`), after `home` and `workspaceRoots`. |
 | `worktrees` | `{ "location": "managed" }` | Where `git/createWorktree` puts a worktree when the client sends no `path` (see below). |
@@ -178,7 +179,9 @@ only write-bounded by the conversation's access mode — see
 
 `daemon-config.json`, `pairing-session.json`, `trusted-phones.json`,
 `threads/<threadId>/` (see below), `metrics.json`, `checkpoints.json`,
-`bridge.lock`, `agent-processes.json`, `logs/bridge-YYYY-MM-DD.log`. The Ed25519 identity and
+`bridge.lock`, `agent-processes.json`, `shares.json` (the shared links this
+bridge published — ids, titles, sources, times; never a key: see
+[sharing](sharing.md)), `logs/bridge-YYYY-MM-DD.log`. The Ed25519 identity and
 the metrics sealing key live in the OS keychain, not on disk — for the bridge
 the CLI starts (`uxnan-bridge start`, `qr`). A bridge started from code
 (`startBridge()` in a test or a scratch run) keeps them in memory unless it

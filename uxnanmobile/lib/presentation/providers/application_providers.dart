@@ -13,6 +13,7 @@ import 'package:uxnan/application/managers/git_action_manager.dart';
 import 'package:uxnan/application/managers/phone_name_manager.dart';
 import 'package:uxnan/application/managers/push_registrar.dart';
 import 'package:uxnan/application/managers/relay_manager.dart';
+import 'package:uxnan/application/managers/share_manager.dart';
 import 'package:uxnan/application/managers/thread_manager.dart';
 import 'package:uxnan/application/managers/workspace_browser.dart';
 import 'package:uxnan/application/processors/incoming_message_processor.dart';
@@ -62,6 +63,7 @@ import 'package:uxnan/domain/value_objects/prompt_template.dart';
 import 'package:uxnan/domain/value_objects/provider_usage.dart';
 import 'package:uxnan/domain/value_objects/relay_status.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
+import 'package:uxnan/domain/value_objects/share_link.dart';
 import 'package:uxnan/domain/value_objects/thread_queue_state.dart';
 import 'package:uxnan/domain/value_objects/turn_timeline_snapshot.dart';
 import 'package:uxnan/domain/value_objects/usage_summary.dart';
@@ -970,6 +972,30 @@ final relayManagerProvider = Provider<RelayManager>((ref) {
   ref.onDispose(manager.dispose);
   return manager;
 });
+
+/// The connected PC's shared links and the `share/*` actions the phone can
+/// ask for (architecture/02a §5.10.4).
+final shareManagerProvider = Provider<ShareManager>((ref) {
+  final coordinator = ref.watch(sessionCoordinatorProvider);
+  final processor = ref.watch(incomingMessageProcessorProvider);
+  final manager = ShareManager(
+    sendRequest: coordinator.sendRequest,
+    sendUploadRequest: (method, [params]) => coordinator.sendRequest(
+      method,
+      params,
+      ShareManager.uploadTimeout,
+    ),
+    domainEvents: processor.bind(coordinator.incomingMessages),
+    connectionPhases: coordinator.connectionPhaseStream,
+  );
+  ref.onDispose(manager.dispose);
+  return manager;
+});
+
+/// The connected PC's shared links (`null` while unknown).
+final shareListProvider = StreamProvider<ShareList?>(
+  (ref) => ref.watch(shareManagerProvider).listStream,
+);
 
 /// The connected PC's relay status (`null` while unknown).
 final relayStatusProvider = StreamProvider<RelayStatus?>(

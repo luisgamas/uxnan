@@ -4,27 +4,90 @@ All notable changes to the bridge daemon are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
-### Security
 
-- **A background push no longer carries what was said.** A push used to put up
-  to 120 characters of the agent's reply — or the command an approval asked
-  for, or the question's text — in the notification FCM delivers, readable by
-  the push services on the way. Its title and body are now fixed sentences per
-  event ("Turn completed", "Approval needed", …) and its data only the opaque
-  ids the phone needs to open the conversation; the words reach the phone only
-  over the encrypted session. Tapping a push still opens its conversation.
-- **Removing a phone cuts its live connection at once.** `bridge/removeTrustedDevice`
-  revoked a phone's trust but left its open LAN or Tailscale connection
-  working — with full access — until it happened to drop. It now closes the
-  connection on every route; `bridge/disconnectPhone` closes it too (and keeps
-  the phone trusted), which it never did.
-- **The LAN port holds strangers to tight limits.** Before completing the
-  encrypted handshake a socket may send frames of at most 64 KiB (it was
-  100 MiB), must finish the handshake within 15 s (it could wait 90 s), and at
-  most 16 such sockets may be open at once (unbounded). A paired phone keeps
-  frames of up to 100 MiB for inline attachments. A socket with more than
-  64 MiB queued unsent is closed and catches up when it reconnects, and a
-  protocol error on a socket can no longer stop the bridge.
+
+### Added
+
+- **The machine stays awake while a turn runs.** A turn started from the phone
+  or the desktop chat ran on a computer nobody was touching, so it could fall
+  asleep in the middle of the agent's work. While any turn runs, `uxnan-bridge
+  start` now holds an idle-sleep inhibitor (`caffeinate` on macOS,
+  `systemd-inhibit` on Linux when installed, `SetThreadExecutionState` on
+  Windows) and lets go as soon as none does, or after 2 hours at most. Turn it
+  off with `keepAwakeWhileWorking: false`. Closing a laptop's lid still sleeps
+  it.
+- **A conversation whose agent lost its session carries its own history into the
+  new one.** When a CLI refuses the session id the bridge stored (deleted from
+  another client, expired, another folder), every adapter started a fresh
+  session on its own and the agent went on as if the conversation had just
+  begun — while the screen still showed all of it. Now the bridge builds the
+  conversation's history from its settled turns (the selection a continuation
+  carries, framed as the conversation itself, within the same byte budget) and
+  the replacement session's first prompt starts with it: Claude Code, Codex,
+  OpenCode, Grok, Zero, Antigravity and pi. Antigravity 1.5.20+ now exits on an
+  unknown `--conversation` (`conversation "<id>" not found`), which used to fail
+  the turn; and pi, which opens an unknown `--session-id` as an *empty* session
+  without saying so, is caught by its `messageCount: 0`. Run for real on each
+  CLI with a planted fact in the history: the answer named it.
+- **Grok: all four access modes, set on the session.** *Request approval*,
+  *Approve for me* (Grok's own reviewer; what it will not allow goes to the
+  person), *Full access* (always-approve) and *Plan only* (Grok's plan mode,
+  which refused the edit when measured). Each is put on the session explicitly,
+  so a user's own Grok mode (`[ui] permission_mode`, Claude settings) can no
+  longer override a thread that asks first — the measured `rm -rf` that ran
+  unasked under `auto`.
+- **Grok images go inline** (`promptCapabilities.image` is true on 1.0.104):
+  each image rides as an ACP `image` block right after its label.
+- **Claude Code shows an API retry.** While the CLI backs off a failed call
+  (`system/api_retry`: a 429, an overloaded API) the turn showed nothing; it now
+  carries one warning line — attempt, wait, HTTP status — replaced by each new
+  attempt.
+- **Prices:** Claude Fable 5.2 and Mythos 5.2 ($8 / $40, cache read 0.025x), and
+  Codex GPT-6.2 Astra and Sol (Standard and Fast), read from the providers'
+  pages on 2026-12-05.
+- **Shared links** (architecture/02a §5.10.4). `share/create`, `share/list`,
+  `share/update` and `share/revoke`, and `stream/share/changed`: an agent view,
+  an HTML file or a Markdown file becomes a link anyone can open in a browser,
+  end-to-end encrypted on the user's own relay Worker. The bridge seals the
+  page with AES-256-GCM under a per-link key (HKDF-SHA256 from a master secret
+  kept in the system keyring as `shares.master-secret`), uploads only the
+  ciphertext with a write signed by its host key, and keeps the record without
+  any key in `~/.uxnan/shares.json`. Markdown is rendered with `marked`
+  (18.4.0, MIT, no dependencies) into a page in the views' design.
+- **`agentSharing`**, a shared setting (default off; `settings/set`,
+  `uxnan-bridge config set agentSharing on|off`): while on, the bridge's MCP
+  server lists **`share_publish`** to the agents it drives; the setting is
+  checked again on every call.
+- **`uxnan-bridge share create --view <id> | --file <path> [--title]
+  [--expires <days>|never]`**, `share list`, `share update <id>`,
+  `share revoke <id>` — asking the running bridge.
+- New guide: `docs/sharing.md`.
+
+### Changed
+
+- **Codex resumes a thread without its history.** `thread/resume` now asks for
+  `excludeTurns`: on a 20-turn thread the answer is 12 540 bytes instead of
+  236 921 (codex-cli 0.172.0). The dead `effort` on `thread/start` (ignored by
+  Codex) is gone; `turn/start` still carries it.
+- **pi switches model and reasoning effort in place** (`set_model`,
+  `set_thinking_level`, each confirmed by pi's answer before the prompt; a
+  refusal fails the turn) instead of restarting the process for each change.
+- GPT-5.6 Sol is priced at its regular rate ($5 / $30, no longer the
+  promotional $4 / $20); the spend cache is read again once so no sum made at
+  the old price is kept.
+- **Deploying the relay adds the `ShareVault` Durable Object** (binding
+  `SHARES`) with the migration `v2`: a first deploy creates both classes, a
+  redeploy only those added since the tag the account reports
+  (`RELAY_MIGRATIONS`, `migrationsFrom`). The same token permission is enough.
+  `relayVersion` reports whether a Worker serves shared links.
+- Removing the relay with `--delete-worker` forgets the shared links that lived
+  on it.
+
+### Removed
+
+- Grok's notice that its own permission mode "will not ask" and the reading of
+  `~/.grok/config.toml` and the Claude settings behind it
+  (`grokPermissionSource`): the thread's mode is set on the session now.
 
 ### Fixed
 
@@ -58,84 +121,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 - **Reading a very long JSON line is linear.** The line reader every agent's
   output goes through re-scanned a growing line on every chunk; a 5 MB line in
   4 KiB chunks took ~620 ms, now ~6 ms.
-
-### Added
-
-- **The machine stays awake while a turn runs.** A turn started from the phone
-  or the desktop chat ran on a computer nobody was touching, so it could fall
-  asleep in the middle of the agent's work. While any turn runs, `uxnan-bridge
-  start` now holds an idle-sleep inhibitor (`caffeinate` on macOS,
-  `systemd-inhibit` on Linux when installed, `SetThreadExecutionState` on
-  Windows) and lets go as soon as none does, or after 2 hours at most. Turn it
-  off with `keepAwakeWhileWorking: false`. Closing a laptop's lid still sleeps
-  it.
-
-### Added
-
-- **A conversation whose agent lost its session carries its own history into the
-  new one.** When a CLI refuses the session id the bridge stored (deleted from
-  another client, expired, another folder), every adapter started a fresh
-  session on its own and the agent went on as if the conversation had just
-  begun — while the screen still showed all of it. Now the bridge builds the
-  conversation's history from its settled turns (the selection a continuation
-  carries, framed as the conversation itself, within the same byte budget) and
-  the replacement session's first prompt starts with it: Claude Code, Codex,
-  OpenCode, Grok, Zero, Antigravity and pi. Antigravity 1.5.20+ now exits on an
-  unknown `--conversation` (`conversation "<id>" not found`), which used to fail
-  the turn; and pi, which opens an unknown `--session-id` as an *empty* session
-  without saying so, is caught by its `messageCount: 0`. Run for real on each
-  CLI with a planted fact in the history: the answer named it.
-- **Grok: all four access modes, set on the session.** *Request approval*,
-  *Approve for me* (Grok's own reviewer; what it will not allow goes to the
-  person), *Full access* (always-approve) and *Plan only* (Grok's plan mode,
-  which refused the edit when measured). Each is put on the session explicitly,
-  so a user's own Grok mode (`[ui] permission_mode`, Claude settings) can no
-  longer override a thread that asks first — the measured `rm -rf` that ran
-  unasked under `auto`.
-- **Grok images go inline** (`promptCapabilities.image` is true on 1.0.104):
-  each image rides as an ACP `image` block right after its label.
-- **Claude Code shows an API retry.** While the CLI backs off a failed call
-  (`system/api_retry`: a 429, an overloaded API) the turn showed nothing; it now
-  carries one warning line — attempt, wait, HTTP status — replaced by each new
-  attempt.
-- **Prices:** Claude Fable 5.2 and Mythos 5.2 ($8 / $40, cache read 0.025x), and
-  Codex GPT-6.2 Astra and Sol (Standard and Fast), read from the providers'
-  pages on 2026-12-05.
-
-### Changed
-
-- **Codex resumes a thread without its history.** `thread/resume` now asks for
-  `excludeTurns`: on a 20-turn thread the answer is 12 540 bytes instead of
-  236 921 (codex-cli 0.172.0). The dead `effort` on `thread/start` (ignored by
-  Codex) is gone; `turn/start` still carries it.
-- **pi switches model and reasoning effort in place** (`set_model`,
-  `set_thinking_level`, each confirmed by pi's answer before the prompt; a
-  refusal fails the turn) instead of restarting the process for each change.
-- GPT-5.6 Sol is priced at its regular rate ($5 / $30, no longer the
-  promotional $4 / $20); the spend cache is read again once so no sum made at
-  the old price is kept.
-
-### Fixed
-
 - A turn still running (or queued) no longer appears in a conversation's digest
   — what a search scans and a continuation selects from: half an exchange is not
   what either means to read.
 - Grok's per-session model and effort are forgotten when its process restarts,
   so a session a new process loads is told them again.
-
-### Removed
-
-- Grok's notice that its own permission mode "will not ask" and the reading of
-  `~/.grok/config.toml` and the Claude settings behind it
-  (`grokPermissionSource`): the thread's mode is set on the session now.
-
-### Fixed
-
 - **Pushing a new branch from the phone now makes it track the remote.**
   `git/push` publishes a branch that tracks nothing with `-u`, so after the
   first push the branch has an upstream and status reports ahead/behind
   against it — the same as the desktop's **Publish branch**. A branch that
   already tracks an upstream keeps it.
+
+### Security
+
+- **A background push no longer carries what was said.** A push used to put up
+  to 120 characters of the agent's reply — or the command an approval asked
+  for, or the question's text — in the notification FCM delivers, readable by
+  the push services on the way. Its title and body are now fixed sentences per
+  event ("Turn completed", "Approval needed", …) and its data only the opaque
+  ids the phone needs to open the conversation; the words reach the phone only
+  over the encrypted session. Tapping a push still opens its conversation.
+- **Removing a phone cuts its live connection at once.** `bridge/removeTrustedDevice`
+  revoked a phone's trust but left its open LAN or Tailscale connection
+  working — with full access — until it happened to drop. It now closes the
+  connection on every route; `bridge/disconnectPhone` closes it too (and keeps
+  the phone trusted), which it never did.
+- **The LAN port holds strangers to tight limits.** Before completing the
+  encrypted handshake a socket may send frames of at most 64 KiB (it was
+  100 MiB), must finish the handshake within 15 s (it could wait 90 s), and at
+  most 16 such sockets may be open at once (unbounded). A paired phone keeps
+  frames of up to 100 MiB for inline attachments. A socket with more than
+  64 MiB queued unsent is closed and catches up when it reconnects, and a
+  protocol error on a socket can no longer stop the bridge.
 
 ## [0.0.56-alpha.20261103] - 20261103
 ### Changed

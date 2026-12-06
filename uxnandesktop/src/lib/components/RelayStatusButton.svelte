@@ -35,7 +35,7 @@
   import { bridge } from "$lib/bridge/client.svelte";
   import { chat } from "$lib/bridge/chat.svelte";
   import { REMOTE_ACCESS_ANCHOR, relay, relayUpdateAvailable } from "$lib/bridge/relay.svelte";
-  import { app } from "$lib/state/app.svelte";
+  import { openSettingsAt } from "$lib/settingsAnchor";
   import { i18n } from "$lib/i18n";
   import { cn } from "$lib/utils";
   import { icon as iconSize, overlay, shell, text } from "$lib/design";
@@ -138,15 +138,7 @@
   async function openRemoteAccess(): Promise<void> {
     closeReason = "navigation";
     open = false;
-    app.openSettings("bridge");
-    for (let frame = 0; frame < 30; frame += 1) {
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const section = document.getElementById(REMOTE_ACCESS_ANCHOR);
-      if (section) {
-        section.scrollIntoView?.({ block: "start", behavior: "smooth" });
-        return;
-      }
-    }
+    await openSettingsAt("bridge", REMOTE_ACCESS_ANCHOR);
   }
 </script>
 

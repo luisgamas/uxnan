@@ -12,6 +12,7 @@ import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/profile/agent_activity_section.dart';
 import 'package:uxnan/presentation/screens/profile/profile_metrics_widgets.dart';
 import 'package:uxnan/presentation/screens/profile/remote_access_section.dart';
+import 'package:uxnan/presentation/screens/profile/shared_links_section.dart';
 import 'package:uxnan/presentation/screens/profile/spend_section.dart';
 import 'package:uxnan/presentation/screens/profile/usage_section.dart';
 import 'package:uxnan/presentation/screens/threads/workspace_browser_sheet.dart';
@@ -143,6 +144,10 @@ class PcDetailsScreen extends ConsumerWidget {
                 isConnected: isConnected,
               ),
             ),
+            if (isConnected) ...[
+              const SizedBox(height: UxnanSpacing.xl),
+              const NeEntranceRow(index: 3, child: SharedLinksSection()),
+            ],
             const SizedBox(height: UxnanSpacing.xl),
             NeEntranceRow(index: 3, child: SpendSection(deviceId: deviceId)),
             if (isConnected) ...[

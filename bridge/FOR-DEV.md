@@ -14,8 +14,8 @@ only a human can provide.)
 ## Status
 
 The bridge is **alpha-functional** on its primary path (LAN/Tailscale-direct,
-standalone). It builds clean and the suite is green (bridge 1384, shared 117, relay
-18). The **npm releases shipped** — `uxnan-bridge` is published to npm; releases
+standalone). It builds clean and the suite is green (bridge 1378, shared 126, relay
+29). The **npm releases shipped** — `uxnan-bridge` is published to npm; releases
 publish to the **`latest`** dist-tag (`@uxnan/shared` pinned to the same version by
 the release workflow). Nothing below blocks LAN/Tailscale-direct use; the remaining
 release follow-ups are the post-publish *Packaging* hardening items and real-device
@@ -34,6 +34,17 @@ push validation (FOR-HUMAN).
   GPT-6.2 Astra / Sol are priced. What was not finished is in *Agent CLI drift —
   follow-ups*.
 
+- **Shared links** (architecture/02a §5.10.4, `src/shares/`,
+  `handlers/share-handler.ts`, [`docs/sharing.md`](docs/sharing.md)):
+  `share/create|list|update|revoke` and `stream/share/changed`; a view, an
+  HTML or a Markdown file (rendered with `marked`) sealed with AES-256-GCM under
+  a per-link HKDF key from a keyring master secret and uploaded as ciphertext
+  only to the user's relay Worker (signed writes over a one-time challenge);
+  records without keys in `~/.uxnan/shares.json`; `agentSharing` (a shared
+  setting, default off) gating the MCP tool `share_publish`, re-checked on
+  every call; `uxnan-bridge share …` and `config set agentSharing`. Verified
+  against the real Worker bundle on the local Workers runtime, every uploaded
+  byte checked for plaintext; opened in headless Chromium (2026-12-05).
 - **Conversations as a catalog** (architecture/02a §5.8.21,
   `handlers/conversation-handler.ts`, `conversation/{transfer-context,
   thread-digest,thread-search}.ts`): `thread/transfer`, `thread/fork` and
@@ -783,6 +794,21 @@ measured and did **not** finish. Each is open work, not a defect of what shipped
       `rename` (EPERM), now retried in `DaemonState.writeJson`. Re-check whether this
       guard is still needed before investigating the stdio path further; it may already
       be fixed.
+
+## Shared links
+
+- [ ] FOR-DEV: **Live check on a deployed Worker** — publish, open in a
+      browser, revoke, and update a `v1` Worker to `v2` against a real
+      Cloudflare account (`src/relay/cloudflare.ts` → `migrationsFrom`, reading
+      `migration_tag` from the account's script list). Run only on the local
+      Workers runtime so far: the dev token was not in the keychain
+      (2026-12-05), and the maintainer's account needs the maintainer. Tracked
+      with the relay's own item in `relay/FOR-DEV.md`.
+- [ ] FOR-DEV: **`share_publish` on every wired agent, live.** The tool is on
+      the same MCP server as `view_show` (unit-tested listing, refusal and
+      arguments), so it reaches the same six agents; a real turn per agent
+      asking it to publish a view has not been run. Zero cannot reach the
+      server at all (above, *views*).
 
 ## Relay
 

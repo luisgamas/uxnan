@@ -20,6 +20,9 @@
   import { TooltipSimple } from "$lib/components/ui/tooltip";
   import { i18n } from "$lib/i18n";
   import FileEditor from "./FileEditor.svelte";
+  import SharePopover from "./SharePopover.svelte";
+  import { sharesFor } from "$lib/bridge/shares.svelte";
+  import { shareableFileSource } from "$lib/filePreview";
   import FilePreview from "./FilePreview.svelte";
   import DiffPane from "./DiffPane.svelte";
   import { Icon } from "$lib/components/ui/icon";
@@ -83,6 +86,14 @@
       : undefined,
   );
 
+  // An HTML or Markdown file can be shared as a link, by the bridge of the
+  // machine it is on (it reads the saved file there).
+  const shareSource = $derived(shareableFileSource(tab.path));
+  const shareStore = $derived(sharesFor(fileState.target));
+  async function saveBeforeSharing(): Promise<void> {
+    if (fileState.dirty) await fileState.save(fileState.content);
+  }
+
   function switchView(v: FileView): void {
     terminals.setFileView(tab.id, v);
   }
@@ -139,6 +150,10 @@
         ]}
         onValueChange={(value) => setStaged(value === "staged")}
       />
+    {/if}
+
+    {#if shareSource}
+      <SharePopover store={shareStore} source={shareSource} beforePublish={saveBeforeSharing} />
     {/if}
 
     <!-- View switch (only when this file offers more than one view). -->

@@ -5,6 +5,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+
+### Added
+
+- **Share a view as a link.** A view's header has a Share button: choose how
+  long the link lives and create it — your PC encrypts the page end-to-end on
+  your own relay — and the system share sheet opens with the link. A view that
+  already has one shows it with Share link, Copy and Revoke. Without a relay
+  the sheet says where to set it up.
+- **Export as HTML file** from the same sheet: the page as one file through the
+  system share sheet, no relay needed.
+- **Shared links** on the connected PC's details: every link its bridge
+  published, with its time left and whether an agent published it, and **Let
+  agents publish links** (off by default).
+
+### Changed
+
+- **Grok offers every access mode.** The picker shows *Approve for me* and
+  *Plan only* for Grok as well (the bridge now sets each on Grok's own session);
+  nothing in the app changed — it draws what the agent says it can keep.
+
 ### Fixed
 
 - **Catching up after the PC's bridge restarts.** The phone remembered how far
@@ -19,12 +40,6 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   and sends the run back on every reconnect
   (`clientHello.resumeState.bridgeInstanceId`). Whatever could not be replayed
   is still brought back by the sync every connection already runs.
-
-### Changed
-
-- **Grok offers every access mode.** The picker shows *Approve for me* and
-  *Plan only* for Grok as well (the bridge now sets each on Grok's own session);
-  nothing in the app changed — it draws what the agent says it can keep.
 
 ## [0.0.48-alpha.20261109+20261109] - 20261109
 ### Fixed

@@ -256,6 +256,7 @@ class PushRegistrar {
             AgentsUpdatedEvent() ||
             BridgeUpdatedEvent() ||
             RelayUpdatedEvent() ||
+            ShareChangedEvent() ||
             AgentSessionHeldEvent() ||
             GitProgressEvent() ||
             UnknownDomainEvent():

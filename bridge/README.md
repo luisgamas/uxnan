@@ -23,7 +23,9 @@ receiving them whether it reached the bridge directly or through a relay.
 Agents can also call `view_show` to place a chart, table, list or comparison in
 the chat — sent as typed blocks that the bridge draws in one design, or as a
 self-contained interactive page. Clients fetch the stored, network-restricted
-page through `view/read`.
+page through `view/read`. A view, an HTML or a Markdown file can be **shared as
+a link** — end-to-end encrypted, on your own relay Worker — or exported as one
+HTML file ([shared links](docs/sharing.md)).
 
 > **Status:** alpha-functional on the primary path (LAN/Tailscale-direct,
 > bridge-direct push), with **seven active real agents wired**. The detailed breakdown of
@@ -197,9 +199,11 @@ uxnan-bridge install-service  # run as your user's service (Task Scheduler / Lau
 uxnan-bridge uninstall-service
 uxnan-bridge service-status   # installed / running, as JSON (Uxnan Desktop reads it)
 uxnan-bridge service-start    # start the installed service
-uxnan-bridge config get       # shared settings; `config set home <folder>` / `config set name <name>`
+uxnan-bridge config get       # shared settings; `config set home <folder>` / `name <name>` / `agentSharing on|off`
 uxnan-bridge relay setup --account <id> [--remember]  # deploy your own relay to Cloudflare (token prompted)
 uxnan-bridge relay status     # also: use <wss-url> · enable · disable · update · rotate · remove [--delete-worker]
+uxnan-bridge share create --view <id> | --file <path> [--title <t>] [--expires <days>|never]  # print an encrypted link
+uxnan-bridge share list       # also: update <shareId> · revoke <shareId>
 uxnan-bridge update           # ask the running bridge to update itself
 uxnan-bridge version          # print the installed version (starts nothing)
 ```
@@ -247,13 +251,14 @@ Task-focused guides live in [`docs/`](docs/):
 [how agents are driven](docs/agents.md) (start at *Drive surface*) ·
 [testing](docs/testing.md) ·
 [packaging & deploy](docs/deploy.md) ·
-[push notifications](docs/push-notifications.md).
+[push notifications](docs/push-notifications.md) ·
+[shared links](docs/sharing.md).
 
 ## Architecture
 
 - **Contracts.** Consumes [`@uxnan/shared`](../shared/README.md) for JSON-RPC and
-  E2EE types and runtime validators. The bridge exposes **108 JSON-RPC methods +
-  26 streaming notifications** (see `shared/src/jsonrpc/`); the mobile app keeps
+  E2EE types and runtime validators. The bridge exposes **112 JSON-RPC methods +
+  27 streaming notifications** (see `shared/src/jsonrpc/`); the mobile app keeps
   manually-synced Dart equivalents of the same shapes.
 - **State.** Non-secret JSON under `~/.uxnan/` (atomic writes; a streaming
   turn's journal is appended) — `daemon-config.json` (incl. the `relay`

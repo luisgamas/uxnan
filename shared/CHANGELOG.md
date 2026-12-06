@@ -4,6 +4,8 @@ All notable changes to the shared contracts package are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+
 ### Added
 
 - **`HandshakeReady.bridgeInstanceId`, `HandshakeReady.gap` and
@@ -18,27 +20,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   desktop's local control channel.
 - **`parseResumeState`**: reads `clientHello.resumeState` defensively (a
   non-negative `seq`, a non-empty instance id of at most 128 characters).
+- **`SendTurnOptions.recoverHistory`**: what the conversation said so far, as the
+  text that goes before the turn's message, for an adapter whose CLI refused the
+  stored native session and starts the turn in a fresh one. The bridge builds it
+  from the conversation's settled turns (not a wire message: the in-process
+  adapter contract).
+- **A GitLab merge-request description is a one-shot prompt too.**
+  `ONE_SHOT_PROMPT_OPENERS` gains the desktop's GitLab opener (`Write a GitLab
+  merge request description in Markdown`), so a session that drafting leaves
+  behind is recognized as Uxnan's own and never listed as a conversation.
+- **Shared links** (architecture/02a §5.10.4, 02b §1.2 and §1.6.1).
+  `share/create`, `share/list`, `share/update`, `share/revoke` and the
+  notification `stream/share/changed` (`StreamNotification.ShareChanged`), with
+  `ShareRecord`, `ShareCreateParams`, `ShareUpdateParams`, `ShareRevokeParams`,
+  `ShareRevokeResult`, `ShareListResult`, `ShareAvailability` and
+  `SHARE_TOOL_NAME` (`src/models/share.ts`). `BridgeSettings.agentSharing` and
+  `SettingsSetParams.agentSharing`. **112 methods, 27 notifications.**
+- `src/relay/share-protocol.ts`, exported from `@uxnan/shared/relay`: the
+  Worker's share routes and their parser, the signed-write message and
+  headers, limits, and the seal/open path (`deriveShareKey`,
+  `sealSharePayload`, `openSharePayload`, `shareLink`, key encoding) on
+  WebCrypto and Compression Streams only, so the bridge and the viewer page in
+  the browser run the same code. 9 tests.
 
 ### Changed
 
 - **`TurnSendParams.clientTurnId` is also the idempotency key of `turn/send`**:
   the bridge keeps it with the turn, and a retry with the same id answers with
   the turn already made instead of running the prompt twice.
-
-### Added
-
-- **`SendTurnOptions.recoverHistory`**: what the conversation said so far, as the
-  text that goes before the turn's message, for an adapter whose CLI refused the
-  stored native session and starts the turn in a fresh one. The bridge builds it
-  from the conversation's settled turns (not a wire message: the in-process
-  adapter contract).
-
-### Added
-
-- **A GitLab merge-request description is a one-shot prompt too.**
-  `ONE_SHOT_PROMPT_OPENERS` gains the desktop's GitLab opener (`Write a GitLab
-  merge request description in Markdown`), so a session that drafting leaves
-  behind is recognized as Uxnan's own and never listed as a conversation.
 
 ## [0.0.37-alpha.20261031] - 20261031
 ### Added

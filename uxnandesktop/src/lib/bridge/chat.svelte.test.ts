@@ -71,7 +71,7 @@ function changes(extra: Partial<SyncChanges> = {}): SyncChanges {
     storeId: 's1',
     rev: 10,
     reset: true,
-    settings: { home: '/Users/me', name: 'Studio', relay: null, hosts: [] },
+    settings: { home: '/Users/me', name: 'Studio', relay: null, hosts: [], agentSharing: false },
     projects: [],
     removedProjectIds: [],
     threads: [],

@@ -10,9 +10,9 @@ Deferred developer work for the relay. (Human-only assets are in `relay/FOR-HUMA
 The relay is a **Cloudflare Worker + SQLite-backed Durable Object** that each
 user's bridge deploys into the user's **own** Cloudflare account
 (`uxnan-bridge relay setup`). It is optional: LAN and Tailscale stay direct and
-need no relay. Alpha-functional, **18 tests green** on the real Workers runtime
-(Miniflare), and the same suite passed against a relay deployed to a free
-Cloudflare account (2026-10-02). The package is private — its bundle ships
+need no relay. Alpha-functional, **29 tests green** on the real Workers runtime
+(Miniflare); the relay part of the suite passed against a relay deployed to a free
+Cloudflare account (2026-10-02), the shared-link part only locally so far. The package is private — its bundle ships
 inside the bridge package — so there is no relay npm release any more.
 
 **Implemented (DONE):**
@@ -36,6 +36,11 @@ inside the bridge package — so there is no relay npm release any more.
   in 3 idle minutes, measured).
 - **Deploy by the bridge** — REST upload, `workers.dev` route, token never
   stored unless remembered (in the bridge: `bridge/src/relay/`).
+- **Shared links** (architecture/02a §5.10.4) — a `ShareVault` Durable Object
+  per link (ciphertext in ≤ 1 MiB rows, expiry alarm, 10 MiB cap), signed
+  writes bound to a one-time in-memory challenge, owner-only replace/delete,
+  and the static viewer page (strict CSP, WebCrypto decrypt, sandboxed frame
+  under the no-network view policy). `/v1/version` reports `shares: 1`.
 - **Tested against the real runtime** — `startLocalRelay` runs the deployed
   bundle on workerd; the bridge's relay e2e and the phone's opt-in integration
   test use it too.
@@ -52,6 +57,14 @@ the bridge reports the deployed relay's version (`relay/status`) and deploys
 the one it ships (`relay/update`).
 
 ## Pending
+
+- [ ] **Shared links against a deployed Worker.** FOR-DEV: run
+      `test/share.test.ts` and a real share opened in a browser against a
+      Worker on Cloudflare, including an **update from a `v1` Worker** (the
+      `v2` migration adding `ShareVault`, `bridge/src/relay/cloudflare.ts` →
+      `migrationsFrom`). Done so far only on the local runtime: the dev token
+      (`uxnan-dev-cloudflare-token`) was not in the keychain on 2026-12-05, and
+      the maintainer's own account needs the maintainer. Unblocks: the token.
 
 - [ ] **Device validation.** The relay passed its suite against a deployed
       relay, and the bridge and phone each passed against the local runtime;

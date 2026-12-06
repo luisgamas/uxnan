@@ -76,6 +76,8 @@ export const DAEMON_FILES = {
   agentProcesses: 'agent-processes.json',
   // The names the bridge gave the agents' own sessions that had none (`agents/session-titles.ts`).
   sessionTitles: 'session-titles.json',
+  // The shared links this bridge published, without keys (`shares/share-service.ts`).
+  shares: 'shares.json',
 } as const;
 
 /**

@@ -407,6 +407,8 @@ export {
   CloudflareError,
   deployRelay,
   isAccountId,
+  migrationsFrom,
+  RELAY_MIGRATIONS,
   relayVersion,
   removeHost,
   type CloudflareTarget,

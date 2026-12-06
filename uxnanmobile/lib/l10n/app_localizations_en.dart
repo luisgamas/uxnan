@@ -4170,4 +4170,121 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get attachmentRemoveFromMessage => 'Remove from message';
+
+  @override
+  String get shareAction => 'Share';
+
+  @override
+  String get shareTitle => 'Share as a link';
+
+  @override
+  String get sharePrivacy =>
+      'End-to-end encrypted on your own relay. Anyone with the link can open it.';
+
+  @override
+  String get shareExpiryLabel => 'Link works for';
+
+  @override
+  String shareExpiryDays(int days) {
+    return '$days d';
+  }
+
+  @override
+  String get shareExpiryNever => 'Always';
+
+  @override
+  String get shareCreate => 'Create link';
+
+  @override
+  String get shareCreating => 'Encrypting and uploading…';
+
+  @override
+  String get shareSendLink => 'Share link';
+
+  @override
+  String get shareCopy => 'Copy link';
+
+  @override
+  String get shareCopied => 'Link copied';
+
+  @override
+  String get shareRevoke => 'Revoke';
+
+  @override
+  String get shareRevoked => 'Link revoked: it no longer opens.';
+
+  @override
+  String get shareRevokeConfirmTitle => 'Revoke this link?';
+
+  @override
+  String get shareRevokeConfirmBody =>
+      'It stops opening for everyone who has it. This cannot be undone.';
+
+  @override
+  String get shareNeedsRelay =>
+      'Shared links live on your PC\'s relay. Set it up in the PC\'s Remote access first.';
+
+  @override
+  String get shareNeedsUpdate =>
+      'Your PC\'s relay predates shared links. Update it in the PC\'s Remote access.';
+
+  @override
+  String get shareUnavailable => 'Connect to the PC to share links.';
+
+  @override
+  String get shareExport => 'Export as HTML file';
+
+  @override
+  String get shareExportHint =>
+      'One self-contained file that opens in any browser, no relay needed.';
+
+  @override
+  String get shareExportFailed => 'The file could not be exported.';
+
+  @override
+  String get shareNoAnswer => 'The PC did not answer. Try again.';
+
+  @override
+  String get shareLinkLost => 'This phone\'s PC can no longer show this link.';
+
+  @override
+  String get shareNoExpiry => 'No expiry';
+
+  @override
+  String get shareExpiresSoon => 'Expires in under an hour';
+
+  @override
+  String shareExpiresHours(int hours) {
+    return 'Expires in $hours h';
+  }
+
+  @override
+  String shareExpiresDays(int days) {
+    return 'Expires in $days days';
+  }
+
+  @override
+  String get sharedLinksTitle => 'Shared links';
+
+  @override
+  String get sharedLinksEmpty => 'No shared links. Use Share on an agent view.';
+
+  @override
+  String get sharedLinksAgentTitle => 'Let agents publish links';
+
+  @override
+  String get sharedLinksAgentSubtitle =>
+      'An agent can then publish a page as a link when you ask it to. Off by default.';
+
+  @override
+  String get shareByAgent => 'by an agent';
+
+  @override
+  String get shareKindView => 'Agent view';
+
+  @override
+  String get shareKindHtml => 'HTML';
+
+  @override
+  String get shareKindMarkdown => 'Markdown';
 }

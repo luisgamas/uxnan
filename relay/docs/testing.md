@@ -13,12 +13,12 @@ npm run typecheck -w uxnan-relay # Worker types + Node-side types
 The suite runs against **the real Workers runtime** (workerd, through
 Miniflare 4) with **the same bundle the bridge deploys** — not a stand-in
 server. `startLocalRelay` (`src/local/start-local-relay.ts`) loads
-`dist/worker/uxnan-relay.js` with a SQLite-backed `RELAY` Durable Object and the
-test's host keys in `UXNAN_HOST_KEYS`. Every test uses its own routing id, so
+`dist/worker/uxnan-relay.js` with the SQLite-backed `RELAY` and `SHARES` Durable
+Objects and the test's host keys in `UXNAN_HOST_KEYS`. Every test uses its own routing id, so
 each gets a fresh room.
 
-**18 tests** (`test/relay.test.ts`, driven by real `ws` clients through
-`test/helpers.ts`):
+**29 tests**: 18 in `test/relay.test.ts` (driven by real `ws` clients through
+`test/helpers.ts`) and 11 in `test/share.test.ts` (shared links, over HTTP):
 
 - `GET /v1/version`; `404` off-route and `426` without an upgrade;
 - a phone and its bridge exchanging frames verbatim both ways; several phones at
@@ -33,7 +33,18 @@ each gets a fresh room.
 - channel auth: signed by the bound host and matching a waiting phone;
 - `ping` → `pong`; a malformed control frame (`badFrame`); a socket that never
   answers the challenge (`authTimeout`); a phone the bridge never dials back
-  (`bridgeTimeout`).
+  (`bridgeTimeout`);
+- shared links: a 2.5 MiB body round-trips across chunks and republishing
+  replaces it; an unknown link is `404` and the viewer page is the same static
+  page for every id (its CSP checked); the viewer script, stylesheet and
+  sandboxed frame with their policies; a spent challenge cannot be replayed; a
+  signature moved to another body or link is refused; a forged signature, a
+  stranger and another bridge are refused; owner delete; the size cap and the
+  sealed shape; an expiry deleted by the alarm; at most 16 open challenges;
+  `/v1/version` reporting `shares: 1`.
+
+The shared-link tests run against the local runtime only for now (the
+deployed-relay variables above drive `relay.test.ts`).
 
 > **Local-runtime quirk, handled in the helpers.** When the local runtime closes
 > a socket from a Durable Object **alarm** (the auth and dial deadlines), it

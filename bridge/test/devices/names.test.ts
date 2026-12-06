@@ -189,3 +189,26 @@ test("the PC's live addresses take a revision only when they change, and never r
     assert.equal('hosts' in (await state.readConfig()), false);
   });
 });
+
+test('agents may publish shared links only once a person turns it on; off keeps nothing', async () => {
+  await withState(async (state) => {
+    const ledger = await SyncLedger.load(state);
+    const store = new BridgeSettingsStore({ state, ledger, config: DEFAULT_DAEMON_CONFIG });
+    await store.load();
+    assert.equal(store.get().agentSharing, false);
+    const heard: boolean[] = [];
+    store.onChange(({ settings }) => heard.push(settings.agentSharing));
+
+    await store.set({ agentSharing: true }, 100);
+    assert.equal(store.get().agentSharing, true);
+    assert.equal((await state.readConfig()).agentSharing, true);
+    // Turned off on a phone that was offline before that: the later decision stands.
+    await store.set({ agentSharing: false }, 50);
+    assert.equal(store.get().agentSharing, true);
+
+    await store.set({ agentSharing: false }, 200);
+    assert.equal(store.get().agentSharing, false);
+    assert.equal((await state.readConfig()).agentSharing, undefined);
+    assert.deepEqual(heard, [true, false]);
+  });
+});

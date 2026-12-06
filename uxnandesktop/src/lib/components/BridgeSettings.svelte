@@ -39,6 +39,7 @@
   import { bridgePanel } from "$lib/bridge/bridgePanel.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import RelaySettings from "$lib/components/RelaySettings.svelte";
+  import ShareSettings from "$lib/components/ShareSettings.svelte";
   import ConnectionRouteLabel, { phoneRoutes } from "$lib/components/ConnectionRouteLabel.svelte";
   import { Input } from "$lib/components/ui/input";
   import PencilIcon from "@hugeicons/core-free-icons/PencilIcon";
@@ -493,6 +494,8 @@
   {/if}
 
   <RelaySettings />
+
+  <ShareSettings />
 
   {#if status.state === "connected"}
     <SettingsSection title={i18n.t("bridge.shared")} description={i18n.t("bridge.sharedDesc")}>

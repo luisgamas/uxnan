@@ -571,6 +571,7 @@ function fakeContext(
     relay: () => {
       throw new Error('no relay in this test');
     },
+    shares: {} as BridgeContext['shares'],
     localControlActive: () => false,
     updater: {} as BridgeContext['updater'],
     pairingPayload: () => {

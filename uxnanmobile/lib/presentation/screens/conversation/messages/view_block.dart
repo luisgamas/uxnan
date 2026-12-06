@@ -14,6 +14,7 @@ import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/providers/composer_handoff_provider.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/view_host_session.dart';
+import 'package:uxnan/presentation/screens/conversation/messages/view_share_sheet.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -376,6 +377,20 @@ class _ViewBlockState extends ConsumerState<ViewBlock> {
     await _sendAnnotations(_controller, _session, _notes.value);
   }
 
+  /// Share the view as a link, or export it as one HTML file.
+  void _share() {
+    final page = _page;
+    if (page == null) return;
+    unawaited(
+      showViewShareSheet(
+        context,
+        viewId: page.viewId,
+        title: page.title,
+        readHtml: () async => page.html,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -434,6 +449,11 @@ class _ViewBlockState extends ConsumerState<ViewBlock> {
                         _annotating ? UxIcons.close : UxIcons.edit,
                         size: 20,
                       ),
+                    ),
+                    IconButton(
+                      tooltip: AppLocalizations.of(context).shareAction,
+                      onPressed: _page == null ? null : _share,
+                      icon: const UxIcon(UxIcons.iosShare, size: 20),
                     ),
                     IconButton(
                       tooltip:

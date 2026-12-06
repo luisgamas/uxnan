@@ -13,10 +13,44 @@ import { RELAY_COMPATIBILITY_DATE, RELAY_WORKER_NAME } from '@uxnan/shared/relay
 
 const API = 'https://api.cloudflare.com/client/v4';
 
-/** Binding names the Worker expects (`relay/src/room.ts`). */
+/** Binding names the Worker expects (`relay/src/room.ts`, `relay/src/share-vault.ts`). */
 const DO_BINDING = 'RELAY';
 const DO_CLASS = 'RelayRoom';
+const SHARES_BINDING = 'SHARES';
+const SHARES_CLASS = 'ShareVault';
 const HOST_KEYS_BINDING = 'UXNAN_HOST_KEYS';
+
+/**
+ * The Worker's Durable Object classes, in the order they were introduced. A
+ * class is created once, by the migration that names it; an upload carries
+ * the steps the deployed Worker has not run yet, from the tag it reports.
+ */
+export const RELAY_MIGRATIONS: readonly { tag: string; newSqliteClasses: string[] }[] = [
+  { tag: 'v1', newSqliteClasses: [DO_CLASS] },
+  { tag: 'v2', newSqliteClasses: [SHARES_CLASS] },
+];
+
+/** Upload `migrations` metadata taking a Worker at [currentTag] to the latest tag. */
+export function migrationsFrom(
+  currentTag: string | undefined,
+): Record<string, unknown> | undefined {
+  const at =
+    currentTag === undefined ? -1 : RELAY_MIGRATIONS.findIndex((m) => m.tag === currentTag);
+  if (currentTag !== undefined && at < 0) {
+    throw new CloudflareError(
+      `The relay Worker in this account was deployed with an unknown migration (${currentTag}). Remove it and set the relay up again.`,
+      409,
+    );
+  }
+  const pending = RELAY_MIGRATIONS.slice(at + 1);
+  const last = pending[pending.length - 1];
+  if (!last) return undefined;
+  return {
+    ...(currentTag !== undefined ? { old_tag: currentTag } : {}),
+    new_tag: last.tag,
+    steps: pending.map((m) => ({ new_sqlite_classes: m.newSqliteClasses })),
+  };
+}
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -116,21 +150,37 @@ async function existingHostKeys(target: CloudflareTarget): Promise<string[] | un
     .filter((k) => /^[0-9a-f]{64}$/.test(k));
 }
 
+/** The migration tag of the deployed Worker (`undefined` when it has none or is absent). */
+async function deployedMigrationTag(target: CloudflareTarget): Promise<string | undefined> {
+  const scripts = await call<{ id?: string; migration_tag?: string }[]>(target, '/workers/scripts');
+  const tag = Array.isArray(scripts)
+    ? scripts.find((s) => s.id === RELAY_WORKER_NAME)?.migration_tag
+    : undefined;
+  return typeof tag === 'string' && tag.length > 0 ? tag : undefined;
+}
+
 async function uploadWorker(
   target: CloudflareTarget,
   bundle: string,
   hostKeys: string[],
   firstDeploy: boolean,
 ): Promise<void> {
+  // Each Durable Object class is created once: a first deploy creates them
+  // all; a redeploy only the ones added since the deployed Worker's tag (the
+  // account's script list reports it). A deployed Worker that reports none
+  // predates tags beyond the first: it has `v1`.
+  const migrations = migrationsFrom(
+    firstDeploy ? undefined : ((await deployedMigrationTag(target)) ?? 'v1'),
+  );
   const metadata = {
     main_module: 'uxnan-relay.js',
     compatibility_date: RELAY_COMPATIBILITY_DATE,
     bindings: [
       { type: 'durable_object_namespace', name: DO_BINDING, class_name: DO_CLASS },
+      { type: 'durable_object_namespace', name: SHARES_BINDING, class_name: SHARES_CLASS },
       { type: 'plain_text', name: HOST_KEYS_BINDING, text: hostKeys.join(',') },
     ],
-    // The Durable Object class is created once; later uploads must not repeat it.
-    ...(firstDeploy ? { migrations: { new_tag: 'v1', new_sqlite_classes: [DO_CLASS] } } : {}),
+    ...(migrations ? { migrations } : {}),
   };
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
@@ -204,11 +254,15 @@ function explain(status: number, errors: { code?: number; message?: string }[]):
     : `Cloudflare answered with an error (${status}).`;
 }
 
-/** Ask a relay what it runs (`GET /v1/version`); `undefined` if it does not answer. */
+/**
+ * Ask a relay what it runs (`GET /v1/version`); `undefined` if it does not
+ * answer. `shares` is the shared-link protocol it serves, absent on a Worker
+ * that predates shared links.
+ */
 export async function relayVersion(
   url: string,
   fetchImpl: FetchLike = (u, o) => fetch(u, o),
-): Promise<{ name: string; protocol: number; version: string } | undefined> {
+): Promise<{ name: string; protocol: number; version: string; shares?: number } | undefined> {
   try {
     const res = await fetchImpl(`${url.replace(/^ws/, 'http')}/v1/version`, {
       signal: AbortSignal.timeout(10_000),
@@ -220,7 +274,12 @@ export async function relayVersion(
       typeof body['protocol'] === 'number' &&
       typeof body['version'] === 'string'
     ) {
-      return { name: body['name'], protocol: body['protocol'], version: body['version'] };
+      return {
+        name: body['name'],
+        protocol: body['protocol'],
+        version: body['version'],
+        ...(typeof body['shares'] === 'number' ? { shares: body['shares'] } : {}),
+      };
     }
     return undefined;
   } catch {

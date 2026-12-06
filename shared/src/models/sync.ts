@@ -51,6 +51,13 @@ export interface BridgeSettings {
    * relay. Empty when the LAN server is off. Read-only for clients.
    */
   hosts: string[];
+  /**
+   * Whether agents may publish shared links (`share_publish`, §5.10.4). Off
+   * until a person turns it on, on any client or with `uxnan-bridge config set
+   * agentSharing on`. The bridge checks it on every publish an agent asks
+   * for; people publish, list and revoke whatever it says.
+   */
+  agentSharing: boolean;
 }
 
 export interface SettingsSetParams {
@@ -58,6 +65,8 @@ export interface SettingsSetParams {
   home?: string;
   /** New name for this PC; empty goes back to the machine's own name. */
   name?: string;
+  /** Let agents publish shared links, or stop them. */
+  agentSharing?: boolean;
   /**
    * See `ActionAgeMs`: a change made offline and sent now, applied to each
    * setting only if nobody changed that setting later.

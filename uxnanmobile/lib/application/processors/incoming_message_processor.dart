@@ -102,6 +102,7 @@ class IncomingMessageProcessor {
       'stream/agents/updated' => const AgentsUpdatedEvent(),
       'stream/bridge/updated' => BridgeUpdatedEvent(update: params['update']),
       'stream/relay/updated' => RelayUpdatedEvent(status: params['status']),
+      'stream/share/changed' => ShareChangedEvent(list: params),
       'stream/agent/held' =>
         params['agentId'] is String && params['sessionId'] is String
             ? AgentSessionHeldEvent(
