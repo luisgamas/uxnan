@@ -215,7 +215,11 @@ test('a cursor from another bridge run replays nothing and reports a gap', async
       resumeState: restarted,
     });
     assert.equal(phone2b.gap, false);
-    const note = await phone2b.receive();
+    // The replay is everything sent since the cursor — which may include the
+    // bridge's own status broadcasts from its start (`stream/bridge/updated`);
+    // the message sent while away must be in it, after those.
+    let note = await phone2b.receive();
+    while (note['method'] === 'stream/bridge/updated') note = await phone2b.receive();
     assert.equal(note['method'], 'stream/turn/completed');
     assert.deepEqual(note['params'], { while: 'away' });
     phone2b.close();
