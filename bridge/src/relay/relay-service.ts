@@ -64,6 +64,8 @@ export interface RelayServiceOptions {
   logger: Logger;
   now(): number;
   onChange(status: RelayStatus): void;
+  /** The Worker at [url] was deleted from the account (`relay/remove { deleteWorker }`). */
+  onWorkerDeleted?(url: string): void;
   /** Override Cloudflare/relay HTTP (tests). */
   fetch?: FetchLike;
   /** Override the control-socket timing (tests). */
@@ -242,7 +244,12 @@ export class RelayService {
       if (params.deleteWorker && this.#record?.provider === 'cloudflare') {
         const target = await this.#cloudflareTarget(params);
         const bundle = await this.#o.bundle.read();
-        await this.#cloudflare(() => removeHost(target, bundle, this.#o.identity.publicKeyHex));
+        const result = await this.#cloudflare(() =>
+          removeHost(target, bundle, this.#o.identity.publicKeyHex),
+        );
+        const url = this.#o.settings.get().relay?.url;
+        // The Worker is gone, and every shared link it held with it.
+        if (result === 'deleted' && url) this.#o.onWorkerDeleted?.(url);
       }
       await this.#o.secrets.delete(TOKEN_KEY).catch(() => undefined);
       this.#tokenRemembered = false;

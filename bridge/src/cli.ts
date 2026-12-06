@@ -18,6 +18,7 @@
  * `update` asks the running bridge to update itself and `self-update` is the
  * helper it hands that over to (`self-update.ts`).
  */
+import { basename, dirname, resolve as resolvePath } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import {
@@ -27,6 +28,7 @@ import {
   type BridgeSettings,
   type BridgeUpdate,
   type RelayStatus,
+  type ShareRecord,
 } from '@uxnan/shared';
 import { startBridge } from './bridge.js';
 import { parseSecretKey, SealedSecretsError } from './sealed-file-secret-store.js';
@@ -79,6 +81,8 @@ Commands:
   config get [key]           Print the shared settings (or one of them)
   config set home <folder>   Set the start folder new projects are explored from
   config set name <name>     Set what every client calls this PC
+  config set agentSharing on|off
+                             Let agents publish shared links, or stop them
   relay status               Print the relay's state (JSON)
   relay setup --account <id> [--remember]
                              Deploy your own relay to your Cloudflare account
@@ -89,6 +93,12 @@ Commands:
   relay rotate               Give this PC a new address on the relay
   relay remove [--delete-worker]
                              Stop using the relay (optionally take it off Cloudflare)
+  share list                 Print the shared links and whether this PC can publish (JSON)
+  share create --view <id> | --file <path> [--title <title>] [--expires <days>|never]
+                             Publish an end-to-end encrypted link and print it
+  share update <shareId> [--title <title>] [--expires <days>|never]
+                             Republish the source's current content under the same link
+  share revoke <shareId>     Take a shared link down
   update             Ask the running bridge to update itself to the published version
   version            Print the installed version (no daemon is started)
   help               Show this help
@@ -491,10 +501,28 @@ async function cmdConfig(args: string[]): Promise<void> {
       name: configuredName(config),
       relay: config.relay ?? null,
       hosts: [],
+      agentSharing: config.agentSharing === true,
     };
     if (key === undefined) process.stdout.write(`${JSON.stringify(settings, null, 2)}\n`);
     else if (key === 'home' || key === 'name') process.stdout.write(`${settings[key]}\n`);
+    else if (key === 'agentSharing')
+      process.stdout.write(`${settings.agentSharing ? 'on' : 'off'}\n`);
     else throw new Error(`unknown setting: ${key}`);
+    return;
+  }
+  if (action === 'set' && key === 'agentSharing' && (value === 'on' || value === 'off')) {
+    const agentSharing = value === 'on';
+    const label = (on: boolean): string => `Agents ${on ? 'may' : 'may not'} publish shared links`;
+    const live = await callRunningBridge(state, 'settings/set', { agentSharing });
+    if (live) {
+      process.stdout.write(`${label((live.result as BridgeSettings).agentSharing)}\n`);
+      return;
+    }
+    const config = await state.readConfig();
+    const { agentSharing: _previous, ...rest } = config;
+    // Off is the default: nothing is kept in the config for it.
+    await state.writeConfig(agentSharing ? { ...rest, agentSharing } : rest);
+    process.stdout.write(`${label(agentSharing)} (from the next start)\n`);
     return;
   }
   if (action === 'set' && (key === 'home' || key === 'name') && rest.length > 0) {
@@ -519,7 +547,8 @@ async function cmdConfig(args: string[]): Promise<void> {
     return;
   }
   throw new Error(
-    'usage: uxnan-bridge config get [home|name] | config set home <folder> | config set name <name>',
+    'usage: uxnan-bridge config get [home|name|agentSharing] | config set home <folder> | ' +
+      'config set name <name> | config set agentSharing on|off',
   );
 }
 
@@ -600,6 +629,108 @@ async function cmdRelay(args: string[]): Promise<void> {
   );
 }
 
+/** How long a share action may take: a 10 MiB upload on a slow uplink. */
+const SHARE_CALL_TIMEOUT_MS = 150_000;
+
+/**
+ * `share …` — asks the running bridge, which owns shared links. Prints the
+ * link (key included) to this terminal only: it is the user's own command,
+ * never the service's log.
+ */
+async function cmdShare(args: string[]): Promise<void> {
+  const [action, ...rest] = args;
+  const option = (name: string): string | undefined => {
+    const at = rest.indexOf(name);
+    return at >= 0 ? rest[at + 1] : undefined;
+  };
+  const state = new DaemonState();
+  const call = async (method: string, params?: unknown): Promise<unknown> => {
+    const live = await callRunningBridge(state, method, params, {
+      timeoutMs: SHARE_CALL_TIMEOUT_MS,
+    });
+    if (!live) {
+      throw new Error("the bridge is not running; start it first ('uxnan-bridge start')");
+    }
+    return live.result;
+  };
+  const printLink = (share: ShareRecord): void => {
+    process.stdout.write(`${share.url ?? '(this PC can no longer rebuild the link)'}\n`);
+    process.stderr.write(
+      `"${share.title}" — anyone with this link can open it ${
+        share.expiresInMs === undefined
+          ? 'until you revoke it'
+          : `for ${Math.round(share.expiresInMs / 86_400_000)} day(s)`
+      } (uxnan-bridge share revoke ${share.shareId}).\n`,
+    );
+  };
+  const title = option('--title');
+  const expires = option('--expires');
+  switch (action) {
+    case 'list':
+      process.stdout.write(`${JSON.stringify(await call('share/list'), null, 2)}\n`);
+      return;
+    case 'create': {
+      const viewId = option('--view');
+      const file = option('--file');
+      if ((viewId === undefined) === (file === undefined)) break;
+      const source = viewId
+        ? { viewId }
+        : { cwd: dirname(resolvePath(file!)), path: basename(resolvePath(file!)) };
+      const expiresInMs = parseExpiry(expires);
+      printLink(
+        (await call('share/create', {
+          source,
+          ...(title !== undefined ? { title } : {}),
+          ...(expiresInMs !== undefined && expiresInMs !== null ? { expiresInMs } : {}),
+        })) as ShareRecord,
+      );
+      return;
+    }
+    case 'update': {
+      const shareId = rest[0];
+      if (!shareId || shareId.startsWith('--')) break;
+      const expiresInMs = parseExpiry(expires);
+      printLink(
+        (await call('share/update', {
+          shareId,
+          ...(title !== undefined ? { title } : {}),
+          ...(expiresInMs !== undefined ? { expiresInMs } : {}),
+        })) as ShareRecord,
+      );
+      return;
+    }
+    case 'revoke': {
+      const shareId = rest[0];
+      if (!shareId) break;
+      const result = (await call('share/revoke', { shareId })) as { deleted: boolean };
+      process.stdout.write(
+        result.deleted
+          ? 'Revoked: the link no longer opens.\n'
+          : 'Removed (it had already expired).\n',
+      );
+      return;
+    }
+    default:
+      break;
+  }
+  throw new Error(
+    'usage: uxnan-bridge share list | create --view <id> | --file <path> [--title <title>] ' +
+      '[--expires <days>|never] | update <shareId> [--title <title>] [--expires <days>|never] | ' +
+      'revoke <shareId>',
+  );
+}
+
+/** `--expires <days>|never`: ms, `null` for never, `undefined` when not given. */
+function parseExpiry(value: string | undefined): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'never') return null;
+  const days = Number(value);
+  if (!Number.isInteger(days) || days < 1 || days > 365) {
+    throw new Error('--expires takes a whole number of days from 1 to 365, or never');
+  }
+  return days * 86_400_000;
+}
+
 /** One line from the terminal. */
 async function readLine(prompt: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
@@ -674,6 +805,9 @@ async function main(): Promise<number> {
       return 0;
     case 'relay':
       await cmdRelay(process.argv.slice(3));
+      return 0;
+    case 'share':
+      await cmdShare(process.argv.slice(3));
       return 0;
     case 'update':
       await cmdUpdate();

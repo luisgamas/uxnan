@@ -4,6 +4,7 @@ import {
   CloudflareError,
   deployRelay,
   isAccountId,
+  migrationsFrom,
   relayVersion,
   removeHost,
   type FetchLike,
@@ -29,10 +30,13 @@ interface Call {
 function fakeCloudflare(options: {
   subdomain?: string | null;
   deployedKeys?: string[];
+  /** The deployed Worker's migration tag, as the account's script list reports it. */
+  migrationTag?: string;
   fail?: { status: number; errors: { code: number; message: string }[] };
 }): { fetch: FetchLike; calls: Call[] } {
   const calls: Call[] = [];
   let deployedKeys = options.deployedKeys;
+  let migrationTag = options.migrationTag;
   const reply = (status: number, body: unknown): Response =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetchFn: FetchLike = async (url, init = {}) => {
@@ -53,6 +57,14 @@ function fakeCloudflare(options: {
         ? reply(404, { success: false, errors: [{ code: 10007, message: 'not found' }] })
         : reply(200, { success: true, result: { subdomain: options.subdomain ?? 'demo' } });
     }
+    if (path === `/accounts/${ACCOUNT}/workers/scripts` && method === 'GET') {
+      return reply(200, {
+        success: true,
+        result: deployedKeys
+          ? [{ id: 'uxnan-relay', ...(migrationTag ? { migration_tag: migrationTag } : {}) }]
+          : [],
+      });
+    }
     if (path === `${SCRIPT}/settings`) {
       if (!deployedKeys)
         return reply(404, { success: false, errors: [{ code: 10007, message: 'x' }] });
@@ -69,6 +81,8 @@ function fakeCloudflare(options: {
     if (path === SCRIPT && method === 'PUT') {
       const bindings = (call.metadata?.['bindings'] ?? []) as { name: string; text?: string }[];
       deployedKeys = (bindings.find((b) => b.name === 'UXNAN_HOST_KEYS')?.text ?? '').split(',');
+      const migrations = call.metadata?.['migrations'] as { new_tag?: string } | undefined;
+      if (migrations?.new_tag) migrationTag = migrations.new_tag;
       return reply(200, { success: true, result: {} });
     }
     if (path === SCRIPT && method === 'DELETE') {
@@ -97,22 +111,51 @@ test('a first deploy creates the Durable Object class and serves this host key',
   assert.equal(result.url, 'wss://uxnan-relay.gamas.workers.dev');
   const upload = cf.calls.find((c) => c.method === 'PUT');
   assert.deepEqual(upload?.metadata?.['migrations'], {
-    new_tag: 'v1',
-    new_sqlite_classes: ['RelayRoom'],
+    new_tag: 'v2',
+    steps: [{ new_sqlite_classes: ['RelayRoom'] }, { new_sqlite_classes: ['ShareVault'] }],
   });
-  const bindings = upload?.metadata?.['bindings'] as { name: string; text?: string }[];
+  const bindings = upload?.metadata?.['bindings'] as {
+    name: string;
+    text?: string;
+    class_name?: string;
+  }[];
   assert.equal(bindings.find((b) => b.name === 'UXNAN_HOST_KEYS')?.text, KEY_A);
+  assert.equal(bindings.find((b) => b.name === 'RELAY')?.class_name, 'RelayRoom');
+  assert.equal(bindings.find((b) => b.name === 'SHARES')?.class_name, 'ShareVault');
   assert.ok(cf.calls.some((c) => c.path === `${SCRIPT}/subdomain` && c.method === 'POST'));
   assert.ok(cf.calls.every((c) => c.auth === `Bearer ${TOKEN}`));
 });
 
 test('a redeploy keeps the other PCs and does not repeat the migration', async () => {
-  const cf = fakeCloudflare({ deployedKeys: [KEY_B] });
+  const cf = fakeCloudflare({ deployedKeys: [KEY_B], migrationTag: 'v2' });
   await deployRelay({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, 'js', KEY_A);
   const upload = cf.calls.find((c) => c.method === 'PUT');
   assert.equal(upload?.metadata?.['migrations'], undefined);
   const bindings = upload?.metadata?.['bindings'] as { name: string; text?: string }[];
   assert.equal(bindings.find((b) => b.name === 'UXNAN_HOST_KEYS')?.text, `${KEY_B},${KEY_A}`);
+});
+
+test('updating a Worker from before shared links adds only the share class', async () => {
+  for (const migrationTag of ['v1', undefined]) {
+    const cf = fakeCloudflare({ deployedKeys: [KEY_A], ...(migrationTag ? { migrationTag } : {}) });
+    await deployRelay({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, 'js', KEY_A);
+    const upload = cf.calls.find((c) => c.method === 'PUT');
+    assert.deepEqual(upload?.metadata?.['migrations'], {
+      old_tag: 'v1',
+      new_tag: 'v2',
+      steps: [{ new_sqlite_classes: ['ShareVault'] }],
+    });
+  }
+});
+
+test('migrationsFrom walks the tags in order and refuses an unknown one', () => {
+  assert.equal(migrationsFrom('v2'), undefined);
+  assert.deepEqual(migrationsFrom('v1'), {
+    old_tag: 'v1',
+    new_tag: 'v2',
+    steps: [{ new_sqlite_classes: ['ShareVault'] }],
+  });
+  assert.throws(() => migrationsFrom('v9'), CloudflareError);
 });
 
 test('an account without a workers.dev subdomain gets an actionable error', async () => {

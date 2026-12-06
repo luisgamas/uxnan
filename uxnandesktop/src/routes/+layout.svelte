@@ -10,6 +10,7 @@
   import { notify } from "$lib/notify";
   import { i18n } from "$lib/i18n";
   import { relay } from "$lib/bridge/relay.svelte";
+  import { shares } from "$lib/bridge/shares.svelte";
   import { terminalSessions } from "$lib/state/terminalSessions.svelte";
   import { projectMirror } from "$lib/bridge/projectMirror.svelte";
   import { bridgeInstall } from "$lib/bridge/install.svelte";
@@ -108,6 +109,8 @@
     void bridges.start();
     // The bridge's relay (Settings → Bridge & mobile → Remote access).
     relay.start();
+    // Shared links the bridge published (Share on views and files, Settings).
+    shares.start();
     // Tell the bridge which agent sessions this window's terminals hold, and
     // hand one over when asked (architecture/02a §5.8.19).
     terminalSessions.start();

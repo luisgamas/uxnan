@@ -5,6 +5,8 @@
   import * as Popover from '$lib/components/ui/popover';
   import { Textarea } from '$lib/components/ui/textarea';
   import ConfirmDialog from '../ConfirmDialog.svelte';
+  import SharePopover from '../SharePopover.svelte';
+  import { sharesForClient } from '$lib/bridge/shares.svelte';
   import { openExternal } from '$lib/api';
   import { i18n } from '$lib/i18n';
   import { chat, text } from '$lib/design';
@@ -48,6 +50,11 @@
   let linkOpen = $state(false);
   let sentTheme = '';
   const frameSlot = Symbol('agent-view-frame');
+  /** Shared links of the bridge this conversation runs on. */
+  const shareStore = $derived(sharesForClient(chatStore.client));
+  /** The prepared page — already self-contained — for "Export as HTML file". */
+  const exportHtml = async (): Promise<string> =>
+    (await cachedView(viewId, (method, params) => chatStore.client.call(method, params))).html;
 
   /** The host context the page applies: the surface it sits on (the chat card
    *  inline, the dialog it opens in when fullscreen), its text, and the app's
@@ -219,6 +226,7 @@
       <Button variant="ghost" size="icon-xs" aria-label={i18n.t('chat.viewDiscardNotes')} title={i18n.t('chat.viewDiscardNotes')} onclick={discardNotes}><Icon icon={CancelIcon} class="size-3.5" /></Button>
     {/if}
     <Button variant={annotating ? 'secondary' : 'ghost'} size="sm" class="h-7 px-2 text-xs" aria-pressed={annotating} title={i18n.t('chat.viewAnnotateHint')} onclick={() => setAnnotating(!annotating)}>{i18n.t('chat.viewAnnotate')}</Button>
+    <SharePopover store={shareStore} source={viewId ? { viewId } : null} {title} {exportHtml} />
     <Button variant="ghost" size="icon-xs" aria-label={i18n.t('chat.viewExpand')} title={i18n.t('chat.viewExpand')} onclick={openExpanded}><Icon icon={MaximizeIcon} class="size-3.5" /></Button>
   </header>
   {#if error}

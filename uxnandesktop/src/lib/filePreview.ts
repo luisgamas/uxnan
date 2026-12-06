@@ -55,3 +55,14 @@ export function opensInPreview(path: string): boolean {
   const kind = filePreviewKind(path);
   return kind === "image" || kind === "pdf";
 }
+
+/** The share source of an HTML or Markdown file — its folder and its name —
+ * or `null` for any other file. The bridge reads the file from that folder
+ * (architecture/02a §5.10.4). */
+export function shareableFileSource(path: string): { path: string; cwd: string } | null {
+  if (!/\.(html?|md|markdown)$/i.test(path)) return null;
+  const cwd = fileParentDirectory(path);
+  if (!cwd) return null;
+  const name = path.replace(/\\/g, "/").slice(path.replace(/\\/g, "/").lastIndexOf("/") + 1);
+  return { path: name, cwd };
+}

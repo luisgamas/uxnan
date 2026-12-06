@@ -18,6 +18,11 @@ byte after that is the documented E2EE handshake and AES-256-GCM envelopes,
 which the relay cannot read. Uxnan Desktop never uses it: it talks to the bridge
 on the same machine over the local control channel.
 
+The same Worker also holds your **shared links**: a page you share from Uxnan
+is encrypted by the bridge before it is uploaded, and the key that opens it
+travels only in the link's `#fragment`, which a browser never sends. The Worker
+stores and serves ciphertext it cannot read (see *Shared links* below).
+
 > **Status:** alpha-functional — the relay, the bridge's deploy and control
 > (`relay/*`, `uxnan-bridge relay …`) and the phone's relay client are built and
 > tested against the real Workers runtime and a relay deployed to Cloudflare.
@@ -92,10 +97,44 @@ sequenceDiagram
   30-second `ping` is answered `pong` by the runtime without waking it. Per-socket
   state lives in hibernation attachments and the room's SQLite storage.
 - **What it stores.** The bound host key, the trusted phone keys, and the
-  SHA-256 of any open ticket — nothing from the traffic.
+  SHA-256 of any open ticket — nothing from the traffic. Plus, for shared
+  links, ciphertext it has no key for (below).
 - **Limits.** Control frames ≤ 64 KiB; ≤ 64 trusted phone keys; ≤ 8 phones
   connected at once; ≤ 32 sockets per room; 10 s to answer the challenge; 10 s
   for the bridge to open a dialled phone's channel.
+
+## Shared links
+
+A shared link is `https://<worker>/s/<shareId>#<key>`. The bridge seals the page
+(AES-256-GCM, a key derived per link from a secret in the PC's keyring) and
+uploads only the sealed bytes; the Worker never sees the key, the title or the
+content.
+
+- **Storage.** One SQLite-backed Durable Object (`ShareVault`) per link: the
+  publishing PC's host key, the revision, the size, when it expires, and the
+  ciphertext in rows of at most 1 MiB. At most 10 MiB of page per link. An
+  expiry alarm deletes it; a read after the expiry refuses it and deletes it.
+  A read never creates storage: the tables are made by the first signed write.
+- **Writes are signed.** `POST /v1/shares/<id>/challenge` hands out a one-time
+  nonce (kept in memory, 60 s); `PUT`/`DELETE /v1/shares/<id>` carry the
+  bridge's host key and its Ed25519 signature over the operation, the Worker's
+  host, the link, that nonce and the SHA-256 of the body — no replay, no
+  moving a signature to another link or other content. Publishing needs a key
+  in `UXNAN_HOST_KEYS`; only the PC that published a link may replace or
+  delete it, even after it stopped hosting.
+- **Reading.** `GET /s/<id>` is a static page, the same for every link, with a
+  strict policy (only the Worker's own script and stylesheet, fetches only to
+  itself). Its script takes the key from the fragment, fetches
+  `GET /v1/shares/<id>`, decrypts in the browser and draws the page in a
+  sandboxed frame (`allow-scripts` only — an opaque origin that cannot read the
+  page around it) under the agent views' no-network policy.
+- **Anyone with the full link can read it.** That is the point of a link; the
+  apps say so when you create one, and every link can be revoked or given an
+  expiry.
+
+The routes, the envelope and the signed message are defined once in
+[`@uxnan/shared/relay`](../shared/src/relay/share-protocol.ts); the spec is
+`architecture/02a` §5.10.4.
 
 The close codes (`RELAY_CLOSE`, 4001–4011), frames and limits are defined once
 in [`@uxnan/shared/relay`](../shared/src/relay/protocol.ts); the
@@ -108,7 +147,7 @@ cross-component spec is
 ```bash
 # from the repository root (npm workspaces)
 npm run build -w uxnan-relay       # esbuild bundle → dist/worker/uxnan-relay.js, + the local launcher
-npm test -w uxnan-relay            # build, then 18 tests on the real Workers runtime (Miniflare)
+npm test -w uxnan-relay            # build, then 29 tests on the real Workers runtime (Miniflare)
 npm run typecheck -w uxnan-relay   # Worker types + Node-side types
 ```
 
@@ -125,7 +164,10 @@ The package is **private** (not published to npm). It exports:
   use it.
 
 Source: [`src/worker.ts`](src/worker.ts) (routing, `/v1/version`),
-[`src/room.ts`](src/room.ts) (the Durable Object),
+[`src/room.ts`](src/room.ts) (the relay's Durable Object),
+[`src/share-vault.ts`](src/share-vault.ts) (one Durable Object per shared link),
+[`src/viewer/`](src/viewer/) (the shared-link viewer page and its script,
+bundled into the Worker), [`src/crypto.ts`](src/crypto.ts),
 [`src/local/start-local-relay.ts`](src/local/start-local-relay.ts),
 [`scripts/build.mjs`](scripts/build.mjs).
 

@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   BRIDGE_MCP_SERVER_NAME,
+  SHARE_TOOL_NAME,
   UXNAN_CWD_HEADER,
   VIEW_BLOCK_TYPES,
   VIEW_CHECK_TOOL_NAME,
@@ -9,6 +10,8 @@ import {
   VIEW_MAX_HEIGHT,
   VIEW_MIN_HEIGHT,
   VIEW_TOOL_NAME,
+  type ShareCreateParams,
+  type ShareRecord,
 } from '@uxnan/shared';
 import type { ViewStore } from './view-store.js';
 import { describeViewLibraries } from './view-libraries.js';
@@ -67,6 +70,15 @@ const BLOCKS_SCHEMA = {
   },
 } as const;
 
+export const SHARE_TOOL_DESCRIPTION = `Publish a page as a link anyone can open in a browser, end-to-end encrypted on the person's own Cloudflare relay. Use it ONLY when the person asks you to share, publish or send a link to something — never on your own initiative. Give exactly one of viewId (a view you showed: the id in the uxnan-view:<id> marker of view_show's answer) or path (an .html or .md file in the working folder, at most 10 MiB), and a short title. expiresInDays makes the link stop working after that many days (default: until revoked). Anyone with the link can read the page, so never publish secrets, credentials or anything the person did not ask to share. The answer carries the link; give it to the person as it is. If this tool says publishing is not allowed, do not try again or work around it.`;
+
+/** What the MCP server needs to offer {@link SHARE_TOOL_NAME}. */
+export interface ShareTool {
+  /** Whether the person allows agents to publish — checked on every list and call. */
+  allowed(): boolean;
+  publish(params: ShareCreateParams): Promise<ShareRecord>;
+}
+
 export interface ViewMcpHandle {
   url: string;
   token: string;
@@ -76,10 +88,12 @@ export async function startViewMcpServer(options: {
   store: ViewStore;
   /** Draws a page for `view_check`; absent or answering undefined: source checks only. */
   renderer?: ViewRenderer;
+  /** Shared links: `share_publish` is listed only while it allows agents. */
+  shares?: ShareTool;
 }): Promise<ViewMcpHandle> {
   const token = randomBytes(32).toString('base64url');
   const server = createServer((req, res) => {
-    void handle(req, res, token, options.store, options.renderer);
+    void handle(req, res, token, options.store, options.renderer, options.shares);
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -100,6 +114,7 @@ async function handle(
   token: string,
   store: ViewStore,
   renderer?: ViewRenderer,
+  shares?: ShareTool,
 ): Promise<void> {
   if (req.method === 'GET' || req.method === 'DELETE') {
     res.writeHead(405, { Allow: 'POST' }).end();
@@ -211,11 +226,14 @@ async function handle(
                 },
               },
             },
+            // Offered only while the person allows agents to publish; the call
+            // checks again, since a list can be older than the setting.
+            ...(shares?.allowed() ? [SHARE_TOOL] : []),
           ],
         };
         break;
       case 'tools/call':
-        result = await callTool(msg.params, req, store, renderer);
+        result = await callTool(msg.params, req, store, renderer, shares);
         break;
       default:
         json(res, 200, rpcError(id, -32601, `Method not found: ${method}`));
@@ -244,11 +262,38 @@ async function handle(
   }
 }
 
+const SHARE_TOOL = {
+  name: SHARE_TOOL_NAME,
+  description: SHARE_TOOL_DESCRIPTION,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      title: { type: 'string', description: 'Short title the page shows.' },
+      viewId: {
+        type: 'string',
+        description: 'The id of a view you showed (32 hex characters, from uxnan-view:<id>).',
+      },
+      path: {
+        type: 'string',
+        description: '.html or .md file path relative to the conversation working folder.',
+      },
+      expiresInDays: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 365,
+        description: 'Days until the link stops working; leave out to keep it until revoked.',
+      },
+    },
+    required: ['title'],
+  },
+} as const;
+
 async function callTool(
   params: unknown,
   req: IncomingMessage,
   store: ViewStore,
   renderer?: ViewRenderer,
+  shares?: ShareTool,
 ): Promise<unknown> {
   if (!params || typeof params !== 'object')
     throw new Error(
@@ -256,6 +301,7 @@ async function callTool(
     );
   const p = params as Record<string, unknown>;
   if (p.name === VIEW_CHECK_TOOL_NAME) return checkView(p.arguments, req, store, renderer);
+  if (p.name === SHARE_TOOL_NAME) return publishShare(p.arguments, req, shares);
   if (p.name !== VIEW_TOOL_NAME) throw new Error(`Unknown tool: ${String(p.name)}`);
   const a = p.arguments;
   if (!a || typeof a !== 'object')
@@ -288,6 +334,58 @@ async function callTool(
     ],
   };
 }
+/** `share_publish`: a view or a file in the conversation's folder, as a link. */
+async function publishShare(
+  args: unknown,
+  req: IncomingMessage,
+  shares: ShareTool | undefined,
+): Promise<unknown> {
+  if (!shares?.allowed()) {
+    throw new Error(
+      'The person has not allowed agents to publish shared links on this PC. Do not try again: tell them they can share it themselves, or allow agents to publish in Uxnan settings.',
+    );
+  }
+  const arg = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const days = arg.expiresInDays;
+  if (
+    typeof arg.title !== 'string' ||
+    (arg.viewId !== undefined && typeof arg.viewId !== 'string') ||
+    (arg.path !== undefined && typeof arg.path !== 'string') ||
+    (days !== undefined &&
+      (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365))
+  )
+    throw new Error(
+      'Invalid arguments: title must be text, viewId/path text, and expiresInDays a whole number from 1 to 365.',
+    );
+  if ((arg.viewId === undefined) === (arg.path === undefined))
+    throw new Error('Provide exactly one of viewId or path.');
+  let source: ShareCreateParams['source'];
+  if (arg.viewId !== undefined) source = { viewId: arg.viewId as string };
+  else {
+    const cwd = requestCwd(req);
+    if (!cwd)
+      throw new Error('A working folder is required to share a file; share a view instead.');
+    source = { path: arg.path as string, cwd };
+  }
+  const share = await shares.publish({
+    source,
+    title: arg.title,
+    ...(days !== undefined ? { expiresInMs: (days as number) * 24 * 60 * 60_000 } : {}),
+  });
+  const until =
+    share.expiresInMs === undefined
+      ? 'until the person revokes it'
+      : `for ${Math.round(share.expiresInMs / (24 * 60 * 60_000))} day(s), or until the person revokes it`;
+  return {
+    content: [
+      {
+        type: 'text',
+        text: `Published "${share.title}": ${share.url ?? '(see Shared links in Uxnan)'}\nAnyone with this link can open it ${until}. The person also finds it, and can revoke it, under Shared links in Uxnan.`,
+      },
+    ],
+  };
+}
+
 /** The conversation's folder, from the request's `x-uxnan-cwd` header. */
 function requestCwd(req: IncomingMessage): string | undefined {
   const value = req.headers[UXNAN_CWD_HEADER];

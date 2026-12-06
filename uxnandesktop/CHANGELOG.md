@@ -4,6 +4,23 @@ All notable changes to the Uxnan Desktop ADE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Share a view or a file as a link.** A chat view's header and an HTML or
+  Markdown file tab get a **Share** button: pick how long the link lives (1, 7
+  or 30 days, or until revoked) and create it — the bridge encrypts the page
+  end-to-end on your own relay and the link is copied. An existing link shows
+  with Copy, Revoke and, for a file, Republish (its current content under the
+  same link; unsaved edits are saved first). Without a relay the popover says
+  so and opens Remote access.
+- **Export as HTML file** on a view: the self-contained page, saved where you
+  choose, no relay needed.
+- **Settings → Bridge & mobile → Shared links**: every link the bridge
+  published (with its time left and whether an agent published it), Copy and
+  Revoke, and **Let agents publish links** (off by default).
+
+### Changed
+- Opening Settings at an anchor (Remote access from the relay popover or a
+  Share popover) is one helper, `src/lib/settingsAnchor.ts`.
 
 
 ### Added

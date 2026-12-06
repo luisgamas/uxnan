@@ -394,6 +394,20 @@ class BridgeUpdatedEvent extends DomainEvent {
   List<Object?> get props => [update];
 }
 
+/// The PC's shared links changed (`stream/share/changed`): published,
+/// republished, revoked, expired, or whether it can publish did. The whole
+/// `share/list` answer, so applying it is idempotent.
+class ShareChangedEvent extends DomainEvent {
+  /// Creates a [ShareChangedEvent].
+  const ShareChangedEvent({required this.list});
+
+  /// The wire `ShareListResult`.
+  final Object? list;
+
+  @override
+  List<Object?> get props => [list];
+}
+
 /// The PC's relay changed (`stream/relay/updated`): set up, connected,
 /// dropped, switched or removed. The whole `RelayStatus`, so applying it is
 /// idempotent.

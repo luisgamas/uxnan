@@ -118,6 +118,14 @@ import type {
   RelayStatus,
   RelayUseParams,
 } from '../models/relay.js';
+import type {
+  ShareCreateParams,
+  ShareListResult,
+  ShareRecord,
+  ShareRevokeParams,
+  ShareRevokeResult,
+  ShareUpdateParams,
+} from '../models/share.js';
 import type { DesktopAttachParams, DesktopAttachResult } from '../local-control/local-control.js';
 
 // --- Param shapes -----------------------------------------------------------
@@ -795,6 +803,15 @@ export interface JsonRpcMethodRegistry {
   // Let another of the user's machines (a host's own bridge) on this relay.
   // Local control channel only.
   'relay/admitHost': { params: RelayAdmitHostParams; result: RelayStatus };
+
+  // Shared links on the user's own relay Worker (architecture/02a §5.10.4).
+  // The bridge seals and uploads; every client asks it. Listing and revoking
+  // always work, whatever `agentSharing` says.
+  'share/create': { params: ShareCreateParams; result: ShareRecord };
+  'share/list': { params: void; result: ShareListResult };
+  // Republish the source's current content under the same link.
+  'share/update': { params: ShareUpdateParams; result: ShareRecord };
+  'share/revoke': { params: ShareRevokeParams; result: ShareRevokeResult };
 
   // Desktop tools for bridge-run agents (local control channel only)
   'desktop/attach': { params: DesktopAttachParams; result: DesktopAttachResult };

@@ -4,6 +4,23 @@ All notable changes to the relay are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Shared links.** The Worker stores end-to-end encrypted pages a bridge
+  publishes and serves them to browsers: a SQLite-backed `ShareVault` Durable
+  Object per link (ciphertext in rows of at most 1 MiB, 10 MiB per link, an
+  alarm that deletes it when it expires), `POST /v1/shares/<id>/challenge`,
+  signed `PUT`/`DELETE /v1/shares/<id>` (Ed25519 host key over operation, host,
+  link, one-time nonce and body hash; only the publishing PC may replace or
+  delete), `GET /v1/shares/<id>`, and the viewer at `GET /s/<id>` with its
+  script, stylesheet and sandboxed frame. The key stays in the link's fragment:
+  the Worker never receives it. `GET /v1/version` adds `shares: 1`.
+- 11 tests (`test/share.test.ts`): round trip across chunks, replay, a
+  signature moved to another body or link, strangers and other bridges, owner
+  delete, size cap, expiry alarm, the viewer's policies. 29 in total.
+
+### Changed
+- The Worker's signature and hashing helpers moved to `src/crypto.ts`, shared by
+  the relay room and the share vault.
 
 ## [0.0.3-alpha.20261003] - 20261003
 ### Changed

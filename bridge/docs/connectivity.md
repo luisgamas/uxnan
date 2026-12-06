@@ -143,8 +143,8 @@ uxnan-bridge relay use wss://<host>        # a relay you deployed yourself (same
 The same actions are JSON-RPC methods every client can call — `relay/status`,
 `relay/setup`, `relay/use`, `relay/set`, `relay/update`, `relay/rotate`,
 `relay/remove` — and every change is announced as `stream/relay/updated`
-(architecture/02a §5.10). The desktop and phone screens for them are not built
-yet; the CLI is the way in today.
+(architecture/02a §5.10). The same Worker also stores your **shared links**,
+encrypted so it cannot read them — see [sharing](sharing.md).
 
 **How it works.** The bridge keeps one control socket open to its room on the
 relay (`/v1/host/<routingId>`), signs the relay's challenge with its Ed25519

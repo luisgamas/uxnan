@@ -324,3 +324,6 @@ function isSig(value: unknown): value is string {
 function onlyKeys(frame: Record<string, unknown>, allowed: string[]): boolean {
   return Object.keys(frame).every((k) => allowed.includes(k));
 }
+
+// Shared links live on the same Worker (architecture/02a §5.10.4).
+export * from './share-protocol.js';

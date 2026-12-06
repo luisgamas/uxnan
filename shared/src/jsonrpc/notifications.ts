@@ -81,6 +81,11 @@ export const StreamNotification = {
   /** The relay's state changed (set up, connected, dropped, removed). */
   RelayUpdated: 'stream/relay/updated',
   /**
+   * The shared links changed (published, republished, revoked, expired) or
+   * whether they can be published did: the whole `share/list` answer.
+   */
+  ShareChanged: 'stream/share/changed',
+  /**
    * A session's hold changed: a desktop terminal took it, its agent started or
    * stopped working, or the terminal let it go (`hold` absent).
    */

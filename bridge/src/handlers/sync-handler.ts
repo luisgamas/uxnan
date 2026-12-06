@@ -12,7 +12,7 @@ import type { BridgeContext } from '../bridge-context.js';
 import type { HandlerRouter, RequestSession } from '../handler-router.js';
 import { decisionTime } from '../conversation/thread-store.js';
 import { MAX_DEVICE_NAME_LENGTH } from '../transport/trust-store.js';
-import { asObject, optionalAge, optionalString, requireString } from './params.js';
+import { asObject, optionalAge, optionalBoolean, optionalString, requireString } from './params.js';
 
 function optionalRevision(params: unknown): number | undefined {
   if (params === undefined || params === null) return undefined;
@@ -63,7 +63,11 @@ export function registerSyncHandlers(router: HandlerRouter): void {
   router.register('settings/set', (p, ctx: BridgeContext) => {
     const now = ctx.now();
     return ctx.settings.set(
-      { home: optionalString(p, 'home'), name: optionalString(p, 'name') },
+      {
+        home: optionalString(p, 'home'),
+        name: optionalString(p, 'name'),
+        agentSharing: optionalBoolean(p, 'agentSharing'),
+      },
       decisionTime(now, optionalAge(p)),
     );
   });

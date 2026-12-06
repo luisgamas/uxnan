@@ -42,7 +42,10 @@ export async function startLocalRelay(options: LocalRelayOptions): Promise<Local
       },
     ],
     compatibilityDate: RELAY_COMPATIBILITY_DATE,
-    durableObjects: { RELAY: { className: 'RelayRoom', useSQLite: true } },
+    durableObjects: {
+      RELAY: { className: 'RelayRoom', useSQLite: true },
+      SHARES: { className: 'ShareVault', useSQLite: true },
+    },
     bindings: { UXNAN_HOST_KEYS: options.hostKeys.join(',') },
   });
   const ready = await mf.ready;

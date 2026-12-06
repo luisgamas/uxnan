@@ -24,6 +24,7 @@ import {
   type AgentsUpdatedParams,
   type BridgeUpdatedParams,
   type RelayUpdatedNotification,
+  type ShareChangedParams,
   type LocatedAgent,
   type BridgeStatus,
   type PairingPayload,
@@ -67,6 +68,7 @@ import {
 import { FileTrustStore, type TrustStore } from './transport/trust-store.js';
 import { handleSecureConnection } from './transport/session-handler.js';
 import { RelayService } from './relay/relay-service.js';
+import { ShareService } from './shares/share-service.js';
 import type { FetchLike } from './relay/cloudflare.js';
 import { bundledRelayVersion, readRelayBundle } from './relay/relay-bundle.js';
 import { startLanServer, type LanServerHandle } from './transport/lan-server.js';
@@ -410,11 +412,37 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     bootstrap: VIEW_BOOTSTRAP,
     now,
   });
+  // Shared links (architecture/02a §5.10.4): sealed here, stored on the
+  // user's own relay Worker. Loaded now (no network); whether the relay
+  // serves them is learned once the relay starts.
+  const shares = new ShareService({
+    state,
+    secrets: secretStore,
+    settings,
+    views: viewStore,
+    bootstrap: VIEW_BOOTSTRAP,
+    signer: {
+      publicKeyHex: deviceState.identity.macIdentityPublicKey,
+      sign: (message) => deviceState.sign(message),
+    },
+    logger,
+    now,
+    onChange: (list) =>
+      sessionRegistry.broadcast(
+        makeNotification(StreamNotification.ShareChanged, list satisfies ShareChangedParams),
+      ),
+    ...(options.relayFetch ? { fetch: options.relayFetch } : {}),
+  });
+  await shares.load();
   // `view_check` draws a page on an attached desktop (its `view_render`); the
   // manager is created just below and read only when a check runs.
   const viewMcp = await startViewMcpServer({
     store: viewStore,
     renderer: desktopRenderer(() => agentManager.desktopMcpServer()),
+    shares: {
+      allowed: () => settings.get().agentSharing,
+      publish: (params) => shares.publishForAgent(params),
+    },
   });
   // While any turn runs, the machine may not idle-sleep under it.
   const keepAwake = new KeepAwake({
@@ -796,6 +824,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       if (!relayService) throw new Error('relay service not started');
       return relayService;
     },
+    shares,
     localControlActive: () => localControl !== undefined,
     updater,
     pairingPayload: () => {
@@ -849,8 +878,11 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     bundle: { read: readRelayBundle, version: bundledRelayVersion() },
     logger,
     now,
-    onChange: (status) =>
-      broadcast(StreamNotification.RelayUpdated, { status } satisfies RelayUpdatedNotification),
+    onChange: (status) => {
+      broadcast(StreamNotification.RelayUpdated, { status } satisfies RelayUpdatedNotification);
+      void shares.relayChanged(status).catch(() => undefined);
+    },
+    onWorkerDeleted: (url) => void shares.forgetOrigin(url).catch(() => undefined),
     pairingWindowMs: PAIRING_WINDOW_MS,
     ...(options.relayFetch ? { fetch: options.relayFetch } : {}),
     ...(options.relayConnect === false ? { connect: false } : {}),
@@ -1050,6 +1082,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     stop: async () => {
       logger.info('bridge stopping');
       relay.stop();
+      shares.stop();
       // Before the agents and the store wind down: no merge starts after this.
       await historyWatcher.stop();
       await viewMcp.close();

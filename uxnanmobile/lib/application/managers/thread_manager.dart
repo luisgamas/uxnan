@@ -2482,6 +2482,7 @@ class ThreadManager {
             AgentsUpdatedEvent() ||
             BridgeUpdatedEvent() ||
             RelayUpdatedEvent() ||
+            ShareChangedEvent() ||
             AgentSessionHeldEvent() ||
             UnknownDomainEvent():
         break;
@@ -2911,6 +2912,7 @@ class ThreadManager {
         AgentsUpdatedEvent() ||
         BridgeUpdatedEvent() ||
         RelayUpdatedEvent() ||
+        ShareChangedEvent() ||
         AgentSessionHeldEvent() ||
         UnknownDomainEvent() =>
           null,

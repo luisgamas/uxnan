@@ -27,7 +27,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs && tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.viewer.json && tsc --noEmit -p tsconfig.json",
     "test": "npm run build && node --test \"dist/test/**/*.test.js\""
   },
   "dependencies": {

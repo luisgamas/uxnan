@@ -10,8 +10,10 @@
  * - `relay`, where a phone reaches this PC from another network — set only by
  *   the relay service (`relay/*`), never by `settings/set`, so a phone paired
  *   on the LAN learns it and can leave home without pairing again.
+ * - `agentSharing`, whether agents may publish shared links (§5.10.4) — off
+ *   until a person turns it on.
  *
- * All three live in `daemon-config.json`, so the bridge's own CLI edits the same
+ * All four live in `daemon-config.json`, so the bridge's own CLI edits the same
  * values the clients do; a change takes a sync revision and is announced to
  * every client. When each was last decided is kept beside them
  * (`settings-decided.json`), so a change a client made offline and sends late
@@ -67,6 +69,7 @@ export interface SettingsChangeRequest {
   name?: string;
   /** Only the relay service sets this (`null` removes the relay). */
   relay?: RelayEndpoint | null;
+  agentSharing?: boolean;
 }
 
 type DecidedAt = Partial<Record<keyof BridgeSettings, number>>;
@@ -111,6 +114,7 @@ export class BridgeSettingsStore {
       name: configuredName(options.config),
       relay: options.config.relay ?? null,
       hosts: [...(options.hosts ?? [])],
+      agentSharing: options.config.agentSharing === true,
     };
   }
 
@@ -169,7 +173,7 @@ export class BridgeSettingsStore {
   set(request: SettingsChangeRequest, at: number): Promise<BridgeSettings> {
     const run = this.#lock.then(async () => {
       const next: Partial<BridgeSettings> = {};
-      const stored: Partial<Pick<DaemonConfig, 'home' | 'name' | 'relay'>> = {};
+      const stored: Partial<Pick<DaemonConfig, 'home' | 'name' | 'relay' | 'agentSharing'>> = {};
       if (request.home !== undefined && this.#isLatest('home', at)) {
         next.home = await validateHome(request.home);
         stored.home = next.home;
@@ -184,6 +188,11 @@ export class BridgeSettingsStore {
         next.relay = request.relay;
         stored.relay = request.relay ?? undefined;
       }
+      if (request.agentSharing !== undefined && this.#isLatest('agentSharing', at)) {
+        next.agentSharing = request.agentSharing;
+        // Off is the default: nothing is kept in the config for it.
+        stored.agentSharing = request.agentSharing ? true : undefined;
+      }
       const decided = Object.keys(next) as (keyof BridgeSettings)[];
       if (decided.length === 0) return this.get();
       for (const key of decided) this.#decidedAt[key] = at;
@@ -196,6 +205,9 @@ export class BridgeSettingsStore {
       const written: DaemonConfig = { ...config, ...stored };
       // `undefined` drops the key: a removed relay leaves nothing behind.
       if ('relay' in stored && stored.relay === undefined) delete written.relay;
+      if ('agentSharing' in stored && stored.agentSharing === undefined) {
+        delete written.agentSharing;
+      }
       await this.#state.writeConfig(written);
       this.#settings = { ...this.#settings, ...next };
       const rev = this.#ledger.stamp(SETTINGS_MARK);

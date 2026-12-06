@@ -29,6 +29,7 @@ import {
   type RelayCloseCode,
   type RelayRoute,
 } from '@uxnan/shared/relay';
+import { parseHostKeys, randomHex, sha256Hex, verifyEd25519 as verify } from './crypto.js';
 
 export interface RelayEnv {
   RELAY: DurableObjectNamespace<RelayRoom>;
@@ -354,46 +355,4 @@ function close(ws: WebSocket, code: RelayCloseCode | number, reason: string): vo
 /** The WebSocket API only lets an endpoint send 1000 or 3000–4999. */
 function isSendableCode(code: number): boolean {
   return code === 1000 || (code >= 3000 && code <= 4999);
-}
-
-function parseHostKeys(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((k) => k.trim().toLowerCase())
-    .filter((k) => /^[0-9a-f]{64}$/.test(k));
-}
-
-async function verify(keyHex: string, sigHex: string, message: string): Promise<boolean> {
-  try {
-    const key = await crypto.subtle.importKey('raw', hexToBytes(keyHex), 'Ed25519', false, [
-      'verify',
-    ]);
-    return await crypto.subtle.verify(
-      'Ed25519',
-      key,
-      hexToBytes(sigHex),
-      new TextEncoder().encode(message),
-    );
-  } catch {
-    return false;
-  }
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return bytesToHex(new Uint8Array(digest));
-}
-
-function randomHex(bytes: number): string {
-  return bytesToHex(crypto.getRandomValues(new Uint8Array(bytes)));
-}
-
-function hexToBytes(hex: string): Uint8Array {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }

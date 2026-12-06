@@ -7165,6 +7165,216 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove from message'**
   String get attachmentRemoveFromMessage;
+
+  /// Tooltip of the Share button on an agent view.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get shareAction;
+
+  /// Title of the share sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Share as a link'**
+  String get shareTitle;
+
+  /// Line under the share sheet title.
+  ///
+  /// In en, this message translates to:
+  /// **'End-to-end encrypted on your own relay. Anyone with the link can open it.'**
+  String get sharePrivacy;
+
+  /// Label over the link lifetime choice.
+  ///
+  /// In en, this message translates to:
+  /// **'Link works for'**
+  String get shareExpiryLabel;
+
+  /// A link lifetime option, in days.
+  ///
+  /// In en, this message translates to:
+  /// **'{days} d'**
+  String shareExpiryDays(int days);
+
+  /// The link lifetime option that never expires (until revoked).
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get shareExpiryNever;
+
+  /// Button that publishes the view as a link.
+  ///
+  /// In en, this message translates to:
+  /// **'Create link'**
+  String get shareCreate;
+
+  /// Button label while the bridge publishes.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypting and uploading…'**
+  String get shareCreating;
+
+  /// Button that opens the system share sheet with the link.
+  ///
+  /// In en, this message translates to:
+  /// **'Share link'**
+  String get shareSendLink;
+
+  /// Button that copies the link.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get shareCopy;
+
+  /// Snackbar after copying a link.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied'**
+  String get shareCopied;
+
+  /// Button that takes a link down.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get shareRevoke;
+
+  /// Snackbar after revoking a link.
+  ///
+  /// In en, this message translates to:
+  /// **'Link revoked: it no longer opens.'**
+  String get shareRevoked;
+
+  /// Title of the revoke confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke this link?'**
+  String get shareRevokeConfirmTitle;
+
+  /// Body of the revoke confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'It stops opening for everyone who has it. This cannot be undone.'**
+  String get shareRevokeConfirmBody;
+
+  /// Shown when the PC has no relay.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared links live on your PC\'s relay. Set it up in the PC\'s Remote access first.'**
+  String get shareNeedsRelay;
+
+  /// Shown when the relay Worker is too old.
+  ///
+  /// In en, this message translates to:
+  /// **'Your PC\'s relay predates shared links. Update it in the PC\'s Remote access.'**
+  String get shareNeedsUpdate;
+
+  /// Shown when the phone is not connected or the bridge cannot share.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to the PC to share links.'**
+  String get shareUnavailable;
+
+  /// Button that shares the page as a single HTML file.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as HTML file'**
+  String get shareExport;
+
+  /// Line under the export button.
+  ///
+  /// In en, this message translates to:
+  /// **'One self-contained file that opens in any browser, no relay needed.'**
+  String get shareExportHint;
+
+  /// Snackbar when exporting fails.
+  ///
+  /// In en, this message translates to:
+  /// **'The file could not be exported.'**
+  String get shareExportFailed;
+
+  /// Snackbar when a share action got no answer.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC did not answer. Try again.'**
+  String get shareNoAnswer;
+
+  /// Shown instead of a link the bridge can no longer rebuild.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone\'s PC can no longer show this link.'**
+  String get shareLinkLost;
+
+  /// A link that never expires.
+  ///
+  /// In en, this message translates to:
+  /// **'No expiry'**
+  String get shareNoExpiry;
+
+  /// Time left on a link.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires in under an hour'**
+  String get shareExpiresSoon;
+
+  /// Time left on a link, in hours.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires in {hours} h'**
+  String shareExpiresHours(int hours);
+
+  /// Time left on a link, in days.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires in {days} days'**
+  String shareExpiresDays(int days);
+
+  /// Section title on the PC's details.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared links'**
+  String get sharedLinksTitle;
+
+  /// Shown when the PC has no shared links.
+  ///
+  /// In en, this message translates to:
+  /// **'No shared links. Use Share on an agent view.'**
+  String get sharedLinksEmpty;
+
+  /// Switch title.
+  ///
+  /// In en, this message translates to:
+  /// **'Let agents publish links'**
+  String get sharedLinksAgentTitle;
+
+  /// Switch subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'An agent can then publish a page as a link when you ask it to. Off by default.'**
+  String get sharedLinksAgentSubtitle;
+
+  /// Marks a link an agent published.
+  ///
+  /// In en, this message translates to:
+  /// **'by an agent'**
+  String get shareByAgent;
+
+  /// Kind of a shared page.
+  ///
+  /// In en, this message translates to:
+  /// **'Agent view'**
+  String get shareKindView;
+
+  /// Kind of a shared page.
+  ///
+  /// In en, this message translates to:
+  /// **'HTML'**
+  String get shareKindHtml;
+
+  /// Kind of a shared page.
+  ///
+  /// In en, this message translates to:
+  /// **'Markdown'**
+  String get shareKindMarkdown;
 }
 
 class _AppLocalizationsDelegate

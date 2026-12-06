@@ -45,10 +45,15 @@ and goes to the **running** bridge over its local control channel
 2. reads the hosts the `uxnan-relay` Worker already serves, if it exists (a
    second PC on the same account);
 3. uploads the Worker it ships (`dist/relay-worker/uxnan-relay.js`) with two
-   bindings — the `RELAY` Durable Object namespace (class `RelayRoom`) and
+   bindings — the `RELAY` Durable Object namespace (class `RelayRoom`), the
+   `SHARES` namespace (class `ShareVault`, shared links) and
    `UXNAN_HOST_KEYS`, a plain-text list of the bridges allowed to host, to which
-   it adds its own Ed25519 public key — plus, on the first deploy only, the
-   migration that creates the SQLite-backed `RelayRoom` class;
+   it adds its own Ed25519 public key — plus the migrations the deployed Worker
+   has not run yet: a first deploy creates both SQLite-backed classes (tag
+   `v2`); updating a Worker deployed before shared links adds only
+   `ShareVault` (`old_tag: v1` → `v2`). The deployed tag is read from the
+   account's script list (`RELAY_MIGRATIONS`, `bridge/src/relay/cloudflare.ts`).
+   No new token permission is needed;
 4. enables the Worker on `workers.dev`, which gives
    `wss://uxnan-relay.<subdomain>.workers.dev`;
 5. waits (up to 60 s) until that address answers `GET /v1/version` — a new
@@ -99,8 +104,8 @@ Upload that file as an ES module Worker with:
 |---|---|
 | Main module | `uxnan-relay.js` (already bundled; upload it as is) |
 | Compatibility date | `RELAY_COMPATIBILITY_DATE` from `shared/src/relay/protocol.ts` (`2026-07-01`) |
-| Durable Object binding | `RELAY` → class `RelayRoom` |
-| Migration (first deploy only) | tag `v1`, `new_sqlite_classes: ["RelayRoom"]` |
+| Durable Object bindings | `RELAY` → class `RelayRoom`; `SHARES` → class `ShareVault` |
+| Migrations | tag `v1`: `new_sqlite_classes: ["RelayRoom"]`; tag `v2`: `new_sqlite_classes: ["ShareVault"]` |
 | Plain-text binding | `UXNAN_HOST_KEYS` = comma-separated Ed25519 public keys (hex) of the bridges allowed to host |
 
 With Cloudflare's own deploy tool, the equivalent configuration is:
@@ -116,9 +121,17 @@ workers_dev = true
 name = "RELAY"
 class_name = "RelayRoom"
 
+[[durable_objects.bindings]]
+name = "SHARES"
+class_name = "ShareVault"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ShareVault"]
 
 [vars]
 UXNAN_HOST_KEYS = "<the bridge's hostKey>"
@@ -159,6 +172,18 @@ Measured on a free account (2026-10-02):
 | E2EE handshake through the relay | ~210 ms |
 | Encrypted request round trip (p50) | ~80 ms |
 
+### Shared links on the free plan
+
+Shared links use Durable Object storage: **5 GB per account** and **100,000 rows
+written per day** on the free plan (Cloudflare, December 2026). A 10 MiB link is
+about ten rows (the Worker stores ciphertext in rows of at most 1 MiB, since
+Cloudflare's documented row/value limits disagree). Past a limit, publishing
+fails until the next day; nothing is charged. Measured on the local runtime
+(2026-12-05): publishing (seal + upload) 100 KB in 26 ms, 1 MB in 89 ms,
+10 MB in 678 ms; opening in a browser decrypts 100 KB in ~2 ms, 1 MB in ~7 ms,
+10 MB in ~66 ms. A deployed Worker adds the network on top; not measured yet
+(`relay/FOR-DEV.md`).
+
 ## Security model
 
 - The relay authenticates every socket with an Ed25519 challenge before it
@@ -167,7 +192,11 @@ Measured on a free account (2026-10-02):
 - After that it forwards frames verbatim and parses none of them: it sees
   public keys, timing and sizes — never content, never keys that could open it.
 - It stores only the bound host key, the trusted phone keys and the SHA-256 of
-  an open pairing ticket.
+  an open pairing ticket — and, for shared links, ciphertext whose key lives
+  only in the link's fragment, plus each link's size, revision, expiry and the
+  public key of the PC that published it.
+- Shared-link writes are signed by a host key over a one-time challenge and the
+  body's hash; only the publishing PC can replace or delete a link.
 - A phone removed from the bridge's trusted devices is cut off at once.
 - TLS is `workers.dev`'s; nothing disables certificate verification.
 

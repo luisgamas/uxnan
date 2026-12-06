@@ -14,6 +14,13 @@ you switch modes.
 | SVG | Yes | Rendered image | Visual/source diff as available |
 | PDF | No | Native system-webview PDF viewer | Binary diff metadata |
 
+An **HTML or Markdown file** also gets a **Share** button in its header: the
+bridge of the machine the file is on publishes the saved file (unsaved edits
+are saved first) as an end-to-end encrypted link, and **Republish** puts its
+current content under the same link — see [agent views → Sharing a
+view](agent-views.md#sharing-a-view) for the popover, and the bridge's
+`docs/sharing.md` for what the link is.
+
 Images and PDFs are read from the machine the file lives on: `fs_read_data_url`
 with that machine's `target` — this one, or a host, whose engine runs the same
 reader there (`readDataUrlOn`, the same router every other file read goes

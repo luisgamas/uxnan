@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   fileParentDirectory,
   filePreviewKind,
+  shareableFileSource,
   opensInPreview,
   resolvePreviewAssetPath,
 } from "./filePreview";
@@ -63,5 +64,18 @@ describe("opensInPreview", () => {
     expect(opensInPreview("diagram.svg")).toBe(true);
     expect(opensInPreview("guide.pdf")).toBe(true);
     expect(opensInPreview("README.md")).toBe(false);
+  });
+});
+
+describe("shareableFileSource", () => {
+  it("names an HTML or Markdown file by its folder and name", () => {
+    expect(shareableFileSource("/repo/docs/notes.md")).toEqual({ path: "notes.md", cwd: "/repo/docs" });
+    expect(shareableFileSource("/repo/index.HTML")).toEqual({ path: "index.HTML", cwd: "/repo" });
+    expect(shareableFileSource("C:\\repo\\page.htm")).toEqual({ path: "page.htm", cwd: "C:/repo" });
+  });
+
+  it("refuses every other file", () => {
+    expect(shareableFileSource("/repo/app.ts")).toBeNull();
+    expect(shareableFileSource("notes.md")).toBeNull();
   });
 });

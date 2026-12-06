@@ -30,7 +30,9 @@ named from the session's **terminal transcript** — the only material every age
 has, since only Claude reports a prompt through the hook; a hand-renamed tab
 always wins), **chat tabs that drive the Uxnan bridge's conversations next to
 the terminals, the same ones the phone shows** (`bridgeclient/` + `src/lib/bridge/`,
-`docs/chat.md`), **a bridge that comes inside the installer** — a private Node
+`docs/chat.md`), **shared links — Share on chat views and on HTML/Markdown file
+tabs, Export as HTML file, and Settings → Shared links with the agent switch,
+asking the bridge's `share/*`** (`docs/agent-views.md` → *Sharing a view*), **a bridge that comes inside the installer** — a private Node
 runtime copied, verified, to a per-user folder and run as the user's service
 from the first launch, updated with the app, switched atomically with rollback
 (`bridgeclient/runtime.rs`, `docs/bridge-runtime.md`) — and **a welcome tour
@@ -1223,6 +1225,21 @@ bridge (`../bridge/`) is already implemented and is the contract reference
       in `npm run tauri dev` with one phone on the LAN and one through the
       relay, checking each label and the indicator follow a phone switching
       networks.
+
+### Shared links (2026-12)
+
+- [ ] FOR-DEV: **Visual review and a live run.** The Share popover on chat views
+      and HTML/Markdown file tabs (`SharePopover.svelte`), Export as HTML file,
+      and Settings → Shared links (`ShareSettings.svelte`) are component-tested
+      only; they need the maintainer's visual review (light/dark, 300–1280 px
+      panes) and a run against a bridge whose relay serves shared links (the
+      deployed-Worker check is owed in `relay/FOR-DEV.md`).
+- [ ] FOR-DEV: **No `uxnan-cli share …`, by design for now.** `uxnan-cli` talks
+      to the desktop app; the owner of shared links is the bridge, whose CLI
+      has `uxnan-bridge share …`. If agents in desktop terminals should publish
+      too, the route is a control-catalog entry that forwards to the bridge's
+      `share/create` behind the same `agentSharing` switch — and the published
+      `uxnan-control` skill must be regenerated with it. Maintainer decision.
 
 ### Terminal-launched sessions
 - [ ] **A live view of a terminal's session on the phone while it runs.** The

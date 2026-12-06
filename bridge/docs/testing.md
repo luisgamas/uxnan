@@ -49,6 +49,13 @@ twice (`agent-manager.test.ts`); **keep-awake** per platform through an
 injected spawner, so no test holds a real machine awake
 (`test/power/keep-awake.test.ts`); git's environment (`git-runner.test.ts`);
 **push content** — fixed text and ids only (`push-service.test.ts`);
+**shared links** (`test/shares/`): a real bridge
+publishing to the real Worker bundle on the Workers runtime — every uploaded
+byte inspected for plaintext (none), the page opened with the viewer's own
+`openSharePayload`, records without keys, the same link after a restart,
+Markdown/HTML rendering, file rules and the size cap, republish, revoke,
+expiry, the agent switch — plus the `share/*` handlers and the `share_publish`
+MCP tool (listed only while allowed, refused when off);
 daemon state, identity (keychain via a
 fake backend), lock file; the **agent-process record and orphan reap**
 (`child-ledger.test.ts`, `orphan-reaper.test.ts` — a real harmless `node` child

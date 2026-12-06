@@ -23,6 +23,20 @@
 > push for store installs are an open direction decision. Bridge git calls
 > never prompt and reads take no optional locks (§5.8.6).
 
+>
+> **Also in 1.14.0:** **shared links** (§5.10.4). A person — or,
+> when they allow it (`BridgeSettings.agentSharing`, off by default), an agent
+> through the bridge's `share_publish` MCP tool — publishes an agent view, an
+> HTML file or a Markdown file as a link anyone can open in a browser. The
+> bridge owns it: it seals the page (AES-256-GCM, a per-link key derived with
+> HKDF-SHA256 from a master secret in the system keyring) and uploads only the
+> ciphertext to the user's own relay Worker, which gains a SQLite-backed
+> `ShareVault` Durable Object (migration `v2`), signed write routes and a
+> static viewer page. The key rides in the link's fragment, so neither the
+> Worker nor Cloudflare can read a share; anyone with the full link can.
+> Desktop, phone and `uxnan-bridge share` ask the bridge (`share/*`,
+> `stream/share/changed`); "Export as HTML file" needs no relay.
+>
 > **Executive summary (1.13.0):** provider usage (§5.8.10) is read for **six
 > providers** — Codex, Claude Code, GitHub Copilot, Grok, Antigravity and
 > OpenCode — and **every one is asked of its own CLI** (Copilot through `gh api`,
@@ -3958,6 +3972,10 @@ tambien: funciona con solo el telefono.
   el `html` del `input` de todo bloque de esa herramienta: la pagina nunca viaja
   en el stream ni en el historial.
 - **`view/read { viewId }`** devuelve la pagina preparada a cualquier cliente.
+- **Compartir (2026-12).** Una vista se puede publicar como enlace cifrado de
+  extremo a extremo (§5.10.4) desde el desktop o el telefono, o exportar como
+  un unico archivo HTML. El mismo servidor MCP ofrece `share_publish` a los
+  agentes **solo** mientras la persona lo permite (`agentSharing`).
 - **Protocolo vista ↔ anfitrion** (`shared/src/views/view-protocol.ts`):
   subconjunto JSON-RPC del protocolo abierto de apps MCP — `ui/initialize`
   (el anfitrion responde con su `hostContext`: tema claro/oscuro y las
@@ -4529,6 +4547,13 @@ Worker "uxnan-relay"  (wss://uxnan-relay.<subdominio>.workers.dev, en la cuenta 
     ├── SQLite: meta (host_key), allowed (claves de telefonos de confianza),
     │   tickets (SHA-256 + expiracion)
     └── alarmas para los plazos de autenticacion y de dial
+Rutas de enlaces compartidos (2026-12, §5.10.4)
+├── GET /s/<shareId>                           → pagina del visor (estatica)
+├── GET /v1/share-viewer.js|.css, /v1/share-frame → visor y marco aislado
+├── GET|PUT|DELETE /v1/shares/<shareId>        → texto cifrado; escrituras firmadas
+├── POST /v1/shares/<shareId>/challenge        → nonce de un solo uso
+└── Durable Object ShareVault — UNO por enlace (idFromName(shareId)), SQLite:
+    share (clave del dueño, revision, tamaño, vence), chunks (≤ 1 MiB c/u), alarma de vencimiento
 ```
 
 `routingId` y `channelId` son 32 hex en minusculas (128 bits aleatorios). El
@@ -4626,7 +4651,9 @@ tamaño de los frames cifrados. **Nunca** el contenido ni claves que lo abran:
 todo despues de su paso de auth es E2EE (§5.9). Guarda solo la clave del host
 ligada a la sala, las claves de los telefonos de confianza y el SHA-256 de un
 ticket abierto — nada del trafico. No tiene push (§5.10.2). TLS lo da
-`workers.dev`.
+`workers.dev`. Los enlaces compartidos (§5.10.4) son la unica otra cosa que
+guarda: texto cifrado cuya clave nunca recibe, el tamaño, la revision, el
+vencimiento y la clave publica del PC que lo publico.
 
 ##### Despliegue por el bridge (el bridge es el dueño)
 
@@ -4640,7 +4667,8 @@ el telefono, el desktop y el CLI le preguntan por `relay/*` (§1 de `02b`):
   bridge trae (`dist/relay-worker/`) con el binding Durable Object `RELAY` →
   `RelayRoom` y el binding de texto `UXNAN_HOST_KEYS` (agrega su clave publica,
   conserva las otras), con la migracion `new_sqlite_classes: ["RelayRoom"]` solo
-  en el primer despliegue; habilita `workers.dev`; espera (hasta 60 s) a que
+  en el primer despliegue (desde 2026-12, la migracion `v2` agrega
+  `ShareVault`, el binding `SHARES`; ver §5.10.4); habilita `workers.dev`; espera (hasta 60 s) a que
   `GET /v1/version` responda; guarda el endpoint y conecta.
 - `relay/use { url }` — un relay desplegado a mano (mismo Worker); comprueba
   `/v1/version`. `ws://` solo para `localhost`/`127.0.0.1`.
@@ -4773,6 +4801,116 @@ class PushNotificationAdapter {
   }
 }
 ```
+
+#### 5.10.4 Enlaces compartidos (2026-12)
+
+Una persona comparte un artefacto — una vista de agente (§5.8.20), un archivo
+HTML o un archivo Markdown — como un **enlace que cualquiera abre en un
+navegador**, gratis, sin servidores de Uxnan y **cifrado de extremo a extremo**:
+
+```
+https://uxnan-relay.<subdominio>.workers.dev/s/<shareId>#<clave>
+```
+
+**Dueño: el bridge** (`bridge/src/shares/`). El desktop, el telefono y
+`uxnan-bridge share` le preguntan por `share/*` (`02b` §1.2); un agente solo
+publica con la herramienta MCP `share_publish` del servidor `uxnan` (§5.8.20),
+que el bridge **lista solo** mientras `BridgeSettings.agentSharing` esta
+encendido (apagado por defecto; lo cambia una persona desde cualquier cliente o
+con `uxnan-bridge config set agentSharing on|off`) y **vuelve a comprobar en
+cada llamada**. Listar y revocar nunca dependen de ese ajuste. Las
+instrucciones de la herramienta dicen: publicar solo cuando la persona lo pide
+y no reintentar si se niega. La respuesta al agente lleva el enlace (la persona
+lo pidio para usarlo), asi que queda en la transcripcion de esa conversacion.
+
+**Donde vive cada cosa.**
+- **El contenido**, solo cifrado, en el Worker del relay que el bridge ya
+  despliega en la cuenta de Cloudflare del usuario (§5.10.1): un Durable Object
+  `ShareVault` respaldado por SQLite **por enlace**, con el texto cifrado en
+  filas de ≤ `SHARE_CHUNK_BYTES` (1 MiB) — los limites de tamaño de un valor
+  SQLite difieren segun la documentacion — y una alarma que lo borra al vencer
+  (y una lectura posterior al vencimiento lo rechaza y lo borra aunque la
+  alarma no haya corrido). Un artefacto tiene a lo sumo
+  `SHARE_MAX_ARTIFACT_BYTES` (10 MiB) de HTML. Las tablas las crea la primera
+  escritura firmada, nunca una lectura: pedir un id cualquiera no deja nada
+  guardado.
+- **El registro** de cada enlace (id, titulo, fuente, tipo, origen del Worker,
+  fechas, vencimiento, revision, tamaño, quien lo publico y la huella del
+  secreto maestro), **sin claves**, en `~/.uxnan/shares.json`.
+- **Un secreto maestro** de 256 bits en el llavero del sistema
+  (`shares.master-secret`). La clave de cada enlace es
+  `HKDF-SHA256(maestro, salt 'uxnan-share-v1', info shareId)` y se deriva cuando
+  hace falta; ninguna clave se escribe en un archivo, log, respuesta del Worker
+  ni notificacion. Si el llavero perdiera el maestro, el registro lo nota (por
+  la huella) y el enlace queda sin `url` en la lista: sigue abriendo para quien
+  lo tenga y se puede revocar.
+
+**Sellar.** El bridge arma la pagina (la vista tal como el bridge la preparo,
+con su CSP sin red; el HTML tal cual; el Markdown renderizado — GFM — dentro de
+la hoja base y el bootstrap de las vistas, para que siga el tema del lector),
+la comprime (gzip) y la cifra con AES-256-GCM, IV aleatorio de 96 bits, el id
+del enlace como dato adicional: `0x01 | IV | texto cifrado y etiqueta`
+(`sealSharePayload` / `openSharePayload`, `shared/src/relay/share-protocol.ts`).
+El titulo va dentro del sobre: el Worker no ve ni el titulo.
+
+**Escribir en el Worker** (sin protocolo nuevo de confianza: la misma clave
+Ed25519 de host que el relay ya admite en `UXNAN_HOST_KEYS`):
+`POST /v1/shares/<id>/challenge` da un nonce que el objeto guarda **en memoria**
+(60 s, ≤ 16 abiertos; un desconocido puede pedir nonces, nunca escribir), y el
+`PUT`/`DELETE` lleva `x-uxnan-key`, `x-uxnan-nonce` y la firma de
+`uxnan-share-v1|<op>|<host>|<id>|<nonce>|<sha256 del cuerpo>|<vence en>`:
+ligada a la operacion, al Worker, al enlace, a ese nonce (de un solo uso) y al
+cuerpo exacto. La primera publicacion liga el enlace a esa clave; solo ella lo
+reemplaza o lo borra despues. Publicar exige que la clave siga en
+`UXNAN_HOST_KEYS`; **borrar no**: un PC siempre puede retirar lo que publico. El
+vencimiento viaja como **edad** (`x-uxnan-expires-in`), nunca como fecha.
+
+**Leer.** `GET /s/<id>` es una pagina estatica igual para todo enlace (CSP:
+`default-src 'none'`, solo el script y la hoja del propio Worker,
+`connect-src 'self'`, marco solo de si mismo, `frame-ancestors 'none'`, sin
+referer). Su script lee la clave del fragmento — que el navegador nunca envia —,
+pide el texto cifrado, lo abre con **la misma funcion** `openSharePayload`
+(empaquetada en el script del visor) y entrega la pagina a un iframe
+`sandbox="allow-scripts"` **sin** `allow-same-origin` que carga
+`/v1/share-frame`: un documento servido con la CSP sin red de las vistas mas
+`sandbox allow-scripts`, que reemplaza su contenido por la pagina
+(`document.write`) y conserva esa politica. Con origen opaco, la pagina no
+puede leer la URL del visor ni su clave, ni hacer peticiones. El visor habla el
+protocolo vista ↔ anfitrion (§5.8.20) lo justo: tema claro/oscuro del lector,
+enlaces en una pestaña nueva; `ui/message` y las notas no se ofrecen.
+
+**Disponibilidad y configuracion.** No hay paso nuevo: es el mismo Worker y
+`uxnan-bridge relay setup` (o `relay/setup` desde una app). El bridge pregunta a
+`GET /v1/version` si el Worker sirve enlaces (`shares: 1`) y lo informa como
+`availability`: `ready`, `no-relay` (sin relay: configurarlo) o
+`update-needed` (un Worker anterior: `relay/update`). Desplegar agrega la clase
+`ShareVault` con la migracion `v2` (`RELAY_MIGRATIONS` en
+`bridge/src/relay/cloudflare.ts`: un primer despliegue crea las dos clases; uno
+posterior, solo las que faltan desde la etiqueta que la cuenta reporta).
+**No pide permisos nuevos al token** ("Edit Cloudflare Workers" ya cubre
+scripts y Durable Objects). Quitar el Worker (`relay/remove { deleteWorker }`)
+borra todos sus enlaces, y el bridge olvida sus registros.
+
+**Exportar** ("Export as HTML file", desktop y telefono) guarda la vista como
+un unico archivo HTML: ya es autocontenida, no necesita relay.
+
+**Limites del plan gratuito** (Cloudflare, dic. 2026): 5 GB de almacenamiento
+de Durable Objects por cuenta, 100.000 filas escritas por dia; un enlace de
+10 MiB son ~10 filas. Superarlos hace fallar la publicacion hasta el dia
+siguiente; nunca cobra.
+
+**Medido (2026-12-05, Worker local sobre workerd, Chromium headless):** abrir
+y descifrar en el navegador 100 KB ≈ 2 ms, 1 MB ≈ 7 ms, 10 MB ≈ 66 ms de
+descifrado (mediana de 5); publicar (sellar + subir a un Worker local) 100 KB
+26 ms, 1 MB 89 ms, 10 MB 678 ms. El servidor recibe **0 bytes en claro**
+(prueba que inspecciona cada byte subido: `bridge/test/shares/`).
+
+**Por que asi.** Un servicio de enlaces operado por el proyecto obligaria a
+hospedar y pagar contenido de todos los usuarios, en claro o con claves en el
+servidor; el Worker del propio usuario no cuesta nada, ya existe para el relay
+y con la clave en el fragmento ni el Worker ni Cloudflare pueden leer lo
+compartido. Lo que se pierde: quien tenga el enlace completo lo lee — la
+interfaz lo dice al crearlo — y no hay modo "sin cifrar" en esta version.
 
 ---
 

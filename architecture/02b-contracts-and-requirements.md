@@ -12,6 +12,18 @@
 > turn it made (02a §5.8.13). The threat model adds a revoked phone on a direct
 > route, strangers on the LAN port and push-service visibility (§5.3).
 >
+> **Also in 1.10.0:** shared links (`02a` §5.10.4). Four methods —
+> `share/create { source: { viewId } | { path, cwd }, title?, expiresInMs? }`,
+> `share/list`, `share/update { shareId, title?, expiresInMs?: number | null }`
+> and `share/revoke { shareId }` — and the notification `stream/share/changed`
+> (the whole `ShareListResult { shares, availability, agentSharing }`).
+> `ShareRecord` carries ages (`createdAgoMs`, `updatedAgoMs`, `expiresInMs?`),
+> never timestamps, and the full link (`url?`, key in the fragment).
+> `BridgeSettings` gains `agentSharing` (default off) and `settings/set` accepts
+> it. The relay Worker's share routes and the sealed envelope live in
+> `@uxnan/shared/relay` (`share-protocol.ts`, §1.6). **112 methods**, 27
+> notifications.
+>
 > **Executive summary (1.9.0):** `UsageProvider` gains `antigravity` and
 > `opencode` (`USAGE_PROVIDERS` lists all six); `UsageSource` is `'cli'` only;
 > `ProviderUsage.credit` becomes `credits: CreditBalance[]` (with
@@ -300,7 +312,7 @@ Toda la comunicacion entre la app movil y el bridge usa **JSON-RPC 2.0** sobre W
 ### 1.2 Metodos JSON-RPC completos
 
 > **Lista canonica:** la fuente de verdad en TypeScript es
-> `../../shared/src/jsonrpc/method-registry.ts` (`METHOD_NAMES`, 108 entradas).
+> `../../shared/src/jsonrpc/method-registry.ts` (`METHOD_NAMES`, 112 entradas).
 > El telefono mantiene una copia Dart sincronizada a mano
 > (`uxnanmobile/lib/domain/value_objects/...`); el bridge consume el paquete
 > compartido directamente y el relay empaqueta solo su subpath
@@ -308,7 +320,7 @@ Toda la comunicacion entre la app movil y el bridge usa **JSON-RPC 2.0** sobre W
 > `domain/action` (lowercase) en singular para acciones discretas
 > (`git/commit`) y plural para lecturas (`git/branches`).
 >
-> **Total: 108 metodos request/response** + 26 notificaciones de streaming
+> **Total: 112 metodos request/response** + 27 notificaciones de streaming
 > (ver §1.4). El bridge tambien expone el endpoint HTTP local
 > `GET /pair/resolve?code=<code>` para manual-code pairing (ver
 > `02a` §5.5.3) — fuera del canal JSON-RPC, vive en su `http.Server`.
@@ -454,8 +466,8 @@ project/rename          -> { projectId, name } (vacio restaura el nombre de la c
 **Sincronizacion, ajustes y dispositivos compartidos (5)** (`02a` §5.8.17):
 ```
 sync/changes            -> { since?, storeId? } -> SyncChanges { storeId, rev, reset, settings, projects, removedProjectIds, threads, removedThreadIds, clients, devices }. `devices`: todos los telefonos emparejados, siempre completos. Lo posterior a la revision `since`, o una instantanea completa (`reset: true`) cuando `storeId` difiere o `since` es anterior al horizonte de lapidas. El cliente la llama al (re)conectar, al reanudar y ante un salto de `rev`
-settings/get            -> BridgeSettings { home, name, relay, hosts }. `hosts`: `host:port` donde escucha el bridge ahora (LAN + Tailscale), de solo lectura, se actualiza al cambiar de red (02a §5.8.17). `relay`: `RelayEndpoint { url, routingId, enabled }` o `null` — de solo lectura aqui: cambia por `relay/*`, nunca por `settings/set` (02a §5.8.17, §5.10)
-settings/set            -> { home?, name?, ageMs? } -> BridgeSettings. `home`: carpeta absoluta existente de donde parte la exploracion (por defecto, la carpeta personal). `name`: como llaman todos los clientes a este PC (por defecto, el nombre de la maquina; vacio lo restaura; 80 caracteres). `ageMs`: un cambio hecho sin conexion; cada ajuste se aplica solo si nadie lo decidio despues
+settings/get            -> BridgeSettings { home, name, relay, hosts, agentSharing }. `agentSharing`: si los agentes pueden publicar enlaces compartidos (`share_publish`, 02a §5.10.4); apagado por defecto. `hosts`: `host:port` donde escucha el bridge ahora (LAN + Tailscale), de solo lectura, se actualiza al cambiar de red (02a §5.8.17). `relay`: `RelayEndpoint { url, routingId, enabled }` o `null` — de solo lectura aqui: cambia por `relay/*`, nunca por `settings/set` (02a §5.8.17, §5.10)
+settings/set            -> { home?, name?, agentSharing?, ageMs? } -> BridgeSettings. `home`: carpeta absoluta existente de donde parte la exploracion (por defecto, la carpeta personal). `name`: como llaman todos los clientes a este PC (por defecto, el nombre de la maquina; vacio lo restaura; 80 caracteres). `ageMs`: un cambio hecho sin conexion; cada ajuste se aplica solo si nadie lo decidio despues
 device/describe         -> DeviceDescribeParams { name, nameAgeMs?, model?, platform?, osVersion?, appVersion? } -> DeviceDescription { device, nameAgeMs? }. Solo un telefono, sobre si mismo, al conectarse: su nombre por defecto (el modelo) aplica mientras nadie lo haya nombrado; uno elegido por su dueño (`nameAgeMs`) gana si es la decision mas reciente. La respuesta trae el nombre vigente y hace cuanto se decidio, para que el telefono adopte uno puesto en otro cliente
 device/rename           -> { deviceId, name, ageMs? } -> TrustedDevice. Cualquier cliente nombra un telefono; vacio vuelve al nombre del telefono. Gana la decision mas reciente
 ```
@@ -553,6 +565,28 @@ relay/remove   { deleteWorker?, apiToken?, remember? } -> RelayStatus   deja de 
                quita la clave de este PC del Worker y lo borra si no queda ninguno
 relay/admitHost { hostKey, apiToken?, remember? } -> RelayStatus   solo canal local; agrega la
                clave de otra maquina del usuario (el bridge de un host remoto) al Worker
+```
+
+**Enlaces compartidos (4)** (`02a` §5.10.4) — abiertos a todos los clientes; el
+bridge sella el artefacto (AES-256-GCM, clave HKDF por enlace desde un secreto
+del llavero) y sube solo el texto cifrado al Worker del relay del usuario.
+Listar y revocar nunca dependen de `agentSharing`. Un fallo del Worker es
+-32000 con el texto para la persona; sin relay (o con un Worker anterior) es
+-32000 con `data.availability` (`no-relay` | `update-needed`):
+```
+share/create { source: { viewId } | { path, cwd }, title?, expiresInMs? } -> ShareRecord
+             una vista del bridge, o un .html/.htm/.md/.markdown dentro de cwd (<= 10 MiB);
+             expiresInMs: una edad, 1 s .. 365 dias; ausente = hasta revocarlo
+share/list   -> ShareListResult { shares: ShareRecord[], availability: 'ready'|'no-relay'|'update-needed',
+                                  agentSharing }
+share/update { shareId, title?, expiresInMs?: number | null } -> ShareRecord
+             vuelve a publicar el contenido actual de la fuente con el mismo enlace (revision + 1);
+             null = sin vencimiento; ausente = conserva el vencimiento
+share/revoke { shareId } -> { shareId, deleted }   deleted=false si el Worker ya no lo tenia
+
+ShareRecord { shareId, title, source: { kind:'view', viewId } | { kind:'file', path, cwd },
+              kind: 'view'|'html'|'markdown', url?, createdAgoMs, updatedAgoMs, expiresInMs?,
+              revision, bytes, publishedBy: 'person'|'agent' }
 ```
 
 **Herramientas del desktop para agentes del bridge (2)** — solo por el canal de
@@ -684,6 +718,7 @@ stream/devices/updated      -> DevicesUpdatedParams { devices }                 
 stream/agents/updated       -> AgentsUpdatedParams  { agents }                              (NUEVO 2026-09; un agente se instalo o desaparecio)
 stream/bridge/updated       -> BridgeUpdatedParams  { update: BridgeUpdate }                (NUEVO 2026-09; la actualizacion del propio bridge: se publico una version, empezo o fallo — 02a §5.8.18)
 stream/relay/updated        -> RelayUpdatedNotification { status: RelayStatus }             (NUEVO 2026-10; el relay se configuro, conecto, cayo o quito — el estado completo, como lo responderia relay/status — 02a §5.10)
+stream/share/changed        -> ShareChangedParams = ShareListResult                         (NUEVO 2026-12; se publico, republico, revoco o vencio un enlace, o cambio si se puede publicar — la lista completa, despues de escribirla en disco — 02a §5.10.4)
 stream/agent/held    -> AgentSessionHeldParams { agentId, sessionId, hold? }        (NUEVO 2026-09; una terminal tomo, actualizo o solto una sesion; `hold` ausente = libre — 02a §5.8.19)
 stream/agent/handoffRequested -> AgentSessionHandoffRequestedParams { agentId, sessionId, requestId, from } (NUEVO 2026-09; solo al desktop que retiene la sesion; responde con agent/handoffAnswer)
 ```
@@ -1271,6 +1306,28 @@ relaySigningMessage = 'uxnan-relay-v1|<host|phone|channel>|<host del relay>|<rou
 Los parsers (`parseRelayClientFrame`, `parseRelayServerFrame`) rechazan
 cualquier frame que no sea exactamente uno de estos (tipo desconocido, campos
 extra, tipos erroneos).
+
+#### 1.6.1 Rutas de enlaces compartidos (2026-12)
+
+> **Fuente de verdad:** `../../shared/src/relay/share-protocol.ts` (reexportado
+> por `@uxnan/shared/relay`). Diseño: `02a` §5.10.4. HTTP, no WebSocket.
+
+```typescript
+SHARE_PROTOCOL_VERSION = 1           // sobre sellado y escrituras firmadas
+GET  /v1/version                      -> { ..., shares: 1 }   // ausente: Worker anterior
+GET  /s/<shareId>                     // pagina del visor, estatica (CSP estricta, sin datos del enlace)
+GET  /v1/share-viewer.js | /v1/share-viewer.css | /v1/share-frame   // visor y marco aislado
+GET  /v1/shares/<shareId>             -> texto cifrado (application/octet-stream) | 404
+POST /v1/shares/<shareId>/challenge   -> { nonce }   // en memoria del objeto, 60 s, ≤ 16 abiertos
+PUT  /v1/shares/<shareId>             // cuerpo sellado ≤ SHARE_MAX_SEALED_BYTES (10 MiB + 64 KiB)
+DELETE /v1/shares/<shareId>
+// Cabeceras de escritura: x-uxnan-key (clave host Ed25519 hex), x-uxnan-nonce, x-uxnan-sig,
+//   x-uxnan-expires-in (PUT, opcional: una edad en ms, 1 s .. 365 dias)
+shareSigningMessage = 'uxnan-share-v1|<put|delete>|<host del Worker>|<shareId>|<nonce>|<sha256 hex del cuerpo o ''>|<expiresInMs o ''>'
+// Sobre sellado: 0x01 | IV (12 bytes) | AES-256-GCM(gzip(JSON { v:1, title, html })), AAD 'uxnan-share-v1|<shareId>'
+// Clave del enlace: HKDF-SHA256(secreto maestro del llavero, salt 'uxnan-share-v1', info shareId), 32 bytes
+// Enlace: https://<worker>/s/<shareId>#<clave base64url, 43 caracteres>
+```
 
 ---
 

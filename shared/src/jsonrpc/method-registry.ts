@@ -125,6 +125,11 @@ export const METHOD_NAMES = [
   'relay/rotate',
   'relay/remove',
   'relay/admitHost',
+  // Shared links (end-to-end encrypted, on the user's own relay Worker)
+  'share/create',
+  'share/list',
+  'share/update',
+  'share/revoke',
   // Desktop tools for bridge-run agents (local control channel only)
   'desktop/attach',
   'desktop/detach',

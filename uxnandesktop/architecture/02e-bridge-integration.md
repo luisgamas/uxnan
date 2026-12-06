@@ -805,6 +805,13 @@ export interface JsonRpcMethodRegistry {
   'relay/update':               { params: RelayCredentialParams; result: RelayStatus };
   'relay/rotate':               { params: void;                  result: RelayStatus };
   'relay/remove':               { params: RelayRemoveParams;     result: RelayStatus };
+
+  // Enlaces compartidos (02a §5.10.4): el bridge sella y sube; el desktop los pide
+  // desde una vista del chat, una pestaña de archivo HTML/Markdown y Ajustes
+  'share/create':               { params: ShareCreateParams;     result: ShareRecord };
+  'share/list':                 { params: void;                  result: ShareListResult };
+  'share/update':               { params: ShareUpdateParams;     result: ShareRecord };
+  'share/revoke':               { params: ShareRevokeParams;     result: ShareRevokeResult };
 }
 ```
 

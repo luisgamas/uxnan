@@ -76,12 +76,28 @@ same `formatViewAnnotations` text format as the shared TypeScript contract,
 then clears the notes and marker list. *Discard notes* clears the notes and
 markers without changing the composer.
 
+## Sharing and exporting
+
+A view's header has a **Share** button (`view_share_sheet.dart`). The sheet asks
+the connected PC's bridge (`ShareManager`, `share/*`, architecture/02a
+§5.10.4): with no link yet it offers a lifetime (1, 7 or 30 days, or always)
+and **Create link**, which publishes the view — sealed end-to-end by the bridge
+on the user's own relay Worker — and opens the system share sheet with the
+link. An existing link shows with **Share link**, Copy and Revoke. Without a
+relay, or with one that predates shared links, it says to set it up in the
+PC's Remote access. **Export as HTML file** writes the page to a temporary
+`.html` and hands it to the share sheet; it needs no relay. Every link of the
+connected PC, with **Let agents publish links**, is under the PC's details →
+**Shared links** (`shared_links_section.dart`).
+
 ## Verification
 
 Run `flutter test test/unit/domain/agent_view_test.dart
 test/unit/presentation/view_host_session_test.dart
 test/unit/infrastructure/bridge_agent_view_repository_test.dart
-test/widget/presentation/view_block_test.dart`, then `dart analyze` and
+test/widget/presentation/view_block_test.dart
+test/unit/application/share_manager_test.dart
+test/widget/presentation/shared_links_test.dart`, then `dart analyze` and
 `dart format lib test`. A real Android/iOS WebView pass is still needed to check
 platform gesture arbitration, JavaScript channel behavior and theme updates.
 

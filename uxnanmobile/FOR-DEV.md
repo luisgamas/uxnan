@@ -20,7 +20,10 @@ isolated lazy WebViews (maximum three live inline), host protocol validation,
 composer handoff, annotation notes, external-link confirmation and full-screen
 re-hosting are implemented. Automated mobile tests cover decoding, protocol,
 LRU and loading/error/retry states; native WebView behavior still needs an
-on-device pass.
+on-device pass. **Sharing** (`share/*`): Share on a view (create a link with a
+lifetime and hand it to the system share sheet, copy, revoke), Export as HTML
+file, and the PC's **Shared links** section with the agent switch — widget- and
+unit-tested over the real `ShareManager`; not yet run on a device.
 The bridge's typed blocks (charts, tables, lists) arrive as ordinary views, and
 the page's colors are now split: the phone sends only its own theme variables,
 and the bridge's base stylesheet supplies the status colors and the chart
@@ -635,6 +638,18 @@ shipping.
       questions the list is actually asked.
 
 ## App+bridge seams (need a live bridge to finish/verify)
+
+- [ ] FOR-DEV: **Shared links — on-device pass and visual review.** The Share
+      sheet on a view (`view_share_sheet.dart`), the system share sheet with the
+      link and with the exported `.html`, and the PC's Shared links section
+      (`shared_links_section.dart`), on Android and iOS against a bridge whose
+      relay serves shared links. Widget-tested only. Unblocks: a device and a
+      relay set up (the live Worker check is owed in `relay/FOR-DEV.md`).
+- [ ] FOR-DEV: **Share an HTML or Markdown file from the phone's file viewer.**
+      The bridge already accepts `share/create { source: { path, cwd } }` and
+      the desktop offers it on file tabs; the phone offers Share on views only
+      (the brief's scope for this cycle). Where: the file viewer's header
+      (`docs/file-viewer.md`), reusing `ShareManager` with a file source.
 
 - [ ] **Conversations catalog and continuing a conversation, on a device.**
       The catalog's content search, *Continue with another agent…*, *Fork*,

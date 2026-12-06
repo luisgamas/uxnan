@@ -24,6 +24,22 @@ A view can be a set of typed blocks — stats, bar and line charts, tables, list
 - The requested height is clamped to 80–1600 CSS pixels. The page can report a measured height, and taller content scrolls inside its frame.
 - **Annotate** lets the person pick elements in the view. A picked element stays highlighted while a popover anchored to it takes the note; each saved note leaves a numbered marker on its element, and clicking a marker reopens that note to edit or delete it. The header then shows *N notes · Add to message*, which puts every note into the composer at once (nothing is sent on its own); notes survive leaving annotate mode until added or discarded. **Expand** opens the same staged page in a large dialog.
 
+## Sharing a view
+
+The **Share** button in a view's header asks the bridge that ran the
+conversation (the local one, or a host's own) for a link (`share/create`,
+architecture/02a §5.10.4): the bridge seals the page end-to-end and uploads only
+ciphertext to the user's own relay Worker; the key rides in the link's
+`#fragment`. The popover offers a lifetime (1, 7 or 30 days, or until revoked),
+**Create link** (which also copies it), and — once a link exists — the link,
+Copy and Revoke. Without a relay, or with one deployed before shared links, it
+says so and opens Settings → Bridge & mobile → Remote access. **Export as HTML
+file** saves the prepared page (`fs_write_file` after a save dialog); it is
+already self-contained and needs no relay. Every link the bridge published,
+with **Let agents publish links**, is under Settings → Bridge & mobile →
+**Shared links** (`ShareSettings.svelte`). The store is `src/lib/bridge/shares.svelte.ts`
+(one replica per bridge, fed by `share/list` and `stream/share/changed`).
+
 ## Checking a view before it is shown
 
 The control catalog exposes `view_render` (`view/render`, CLI `uxnan-cli view

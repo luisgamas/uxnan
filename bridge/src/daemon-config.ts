@@ -149,6 +149,14 @@ export interface DaemonConfig {
    */
   name?: string;
   /**
+   * Whether agents may publish shared links with the bridge's `share_publish`
+   * tool (shared setting `agentSharing`, architecture/02a §5.10.4). Absent →
+   * off. Changed from any client (`settings/set`) or with `uxnan-bridge config
+   * set agentSharing on|off`; a person can publish, list and revoke links
+   * whatever it says.
+   */
+  agentSharing?: boolean;
+  /**
    * Where `git/createWorktree` puts a worktree when the client does not name a
    * path. Mirrors the desktop's Settings → Git so one repository's checkouts
    * stay grouped in one place no matter which app created them:
@@ -253,6 +261,9 @@ export function resolveDaemonConfig(partial?: Partial<DaemonConfig> | null): Dae
   delete retired.relayUrl;
   delete retired.relayEnabled;
   if (merged.relay !== undefined && !isRelayEndpoint(merged.relay)) delete merged.relay;
+  if (merged.agentSharing !== undefined && typeof merged.agentSharing !== 'boolean') {
+    delete merged.agentSharing;
+  }
   if ((raw.defaultAgent as string | undefined) === 'gemini-cli') {
     merged.defaultAgent = DEFAULT_DAEMON_CONFIG.defaultAgent;
   }
