@@ -50,6 +50,44 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   messages and the agent's prose across every loaded turn, marks every match
   in place, counts them and steps through them; the marks follow a reply still
   streaming.
+- **Agents outside Uxnan keep their tools across restarts.** `uxnan-cli mcp` is
+  the whole control catalog as an MCP server over stdio: configure an agent
+  once — `claude mcp add uxnan -- uxnan-cli mcp`, or that agent's own line in
+  Settings → Browser → Agent tools → *Agents outside Uxnan* (Claude Code,
+  Codex, OpenCode, Pi, Antigravity, Grok, Zero, or the plain `mcpServers`
+  entry) — and it keeps working when Uxnan restarts, because every call finds
+  the running app afresh instead of carrying a port and a token that change on
+  every start. Outside Uxnan it reaches every project; run inside a Uxnan
+  terminal, only that terminal's, as before. While Uxnan is closed, a call says
+  so instead of failing silently.
+- **A coordinator is told, instead of polling.** When a worker reports, fails,
+  asks or gets stuck, the coordinator of the run gets one short note — typed at
+  its prompt once its hooks say it is idle (never while it works, waits on a
+  question, or you are typing there), or as a new message when it runs in a
+  chat. It can start its workers and end its turn. Measured: the note arrives
+  about 0.1 s after the worker's report (median 115 ms), where a polling
+  coordinator spent 240 calls an hour waiting. `run_create` answers `notify` to
+  say which way applies.
+- **Stuck workers reach the coordinator.** A worker stopped at its prompt for an
+  approval or an answer for a minute, or busy with no sign of progress for ten,
+  arrives once in the coordinator's inbox as `worker_stuck`, with how to look at
+  it and answer it. A worker waiting on an approval is no longer marked done
+  after the report grace.
+- **Close finished workers** (Settings → Browser → Agent tools, off by default):
+  a worker's terminal closes a minute after its task completed — unless you are
+  looking at it or it is working again.
+- **CI on the control surface.** `source_show`, `change_list`, `change_checks`
+  and `change_threads` (and `uxnan-cli source show`, `uxnan-cli change
+  ls|checks|threads`) let an agent read a worktree's change request, every
+  check, the tail of the failed jobs' log and the unresolved review threads, on
+  GitHub or GitLab — read only, redacted, and marked as data rather than
+  instructions.
+- **`uxnan-cli skills install`** writes a small `uxnan-control` skill into the
+  skills folder of each agent installed on your machine (or only those you name
+  with `--agent`). It points the agent at `uxnan-cli skills get control`, so it
+  always matches the Uxnan you have. It runs only when you run it, and never
+  overwrites a skill it did not write.
+
 - **GitLab, alongside GitHub.** A project whose `origin` is on gitlab.com — or on
   a self-hosted GitLab that `glab` is signed in to — gets the same source view
   and dock surface as a GitHub one: merge requests (list, detail, diff,
@@ -110,6 +148,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   the main thread.
 - The editor's find bar is now the shared one the terminal and the chat use;
   it looks and works as before.
+- **The manual MCP config no longer carries a token.** Settings → Browser → Agent
+  tools offered a ready-to-paste config with the app's address and its current
+  token, which broke the next time the app started; it is replaced by the
+  one-time `uxnan-cli mcp` lines above, and the window no longer receives the
+  token at all.
+- **The `orchestrate` group is v3**: `run/create` answers `notify` (and
+  `coordinatorChat` for a chat coordinator), the inbox has a `worker_stuck`
+  kind, and `inbox/check` no longer recommends waiting in a loop.
+- **A development build leaves your `uxnan-cli` alone.** A debug build of the app
+  re-pointed `~/.local/bin/uxnan-cli` at its own debug CLI, which then looked for
+  the development profile; it no longer touches the shim.
+
 - **A checked-out pull or merge request tracks its head.** *Check out to
   worktree* now creates a branch that tracks the change's own branch — on
   `origin`, or on the fork it comes from (added as a remote named after its

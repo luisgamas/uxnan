@@ -6947,6 +6947,7 @@ dependencies = [
  "clap",
  "serde",
  "serde_json",
+ "sysinfo",
  "uxnan-control-client",
  "uxnan-control-protocol",
 ]

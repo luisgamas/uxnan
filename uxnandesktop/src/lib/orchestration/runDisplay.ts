@@ -6,6 +6,7 @@ import CircleCheckIcon from "@hugeicons/core-free-icons/CircleCheckIcon";
 import CircleXIcon from "@hugeicons/core-free-icons/CircleXIcon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
 import CircleDotIcon from "@hugeicons/core-free-icons/CircleDotIcon";
+import HourglassIcon from "@hugeicons/core-free-icons/HourglassIcon";
 import type { IconNode } from "$lib/components/ui/icon";
 import type { MessageKey } from "$lib/i18n/locales/en";
 import type { InboxItemType, RunStatus, StepStatus } from "./run";
@@ -99,6 +100,8 @@ export function inboxItemLabelKey(t: InboxItemType): MessageKey {
       return "orchestration.inboxQuestion";
     case "status":
       return "orchestration.inboxStatus";
+    case "worker_stuck":
+      return "orchestration.inboxWorkerStuck";
   }
 }
 
@@ -113,6 +116,8 @@ export function inboxItemIcon(t: InboxItemType): IconNode {
       return HelpCircleIcon;
     case "status":
       return CircleDotIcon;
+    case "worker_stuck":
+      return HourglassIcon;
   }
 }
 
@@ -127,5 +132,7 @@ export function inboxItemTone(t: InboxItemType): string {
       return "text-amber-500";
     case "status":
       return "text-muted-foreground";
+    case "worker_stuck":
+      return "text-amber-500";
   }
 }

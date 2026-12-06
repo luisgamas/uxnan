@@ -371,8 +371,14 @@ export interface AppSettings {
    *  wherever they live. */
   worktrees?: WorktreeSettings;
   /** The control surface: capability groups switched off (by their stable name:
-   *  `read`, `ui`, `create`, `converse`, `orchestrate`). Absent = all on. */
-  control?: { disabledGroups: string[]; terminalReadDisabledProjects?: string[] };
+   *  `read`, `ui`, `create`, `converse`, `orchestrate`). Absent = all on.
+   *  `closeFinishedWorkers`: close a coordinator's worker terminal a minute
+   *  after its task completed (Settings → Browser → Agent tools; default off). */
+  control?: {
+    disabledGroups: string[];
+    terminalReadDisabledProjects?: string[];
+    closeFinishedWorkers?: boolean;
+  };
 }
 
 /** The git identity commits are authored with (mirror of the Rust
@@ -674,16 +680,13 @@ export interface McpAgentInfo {
 export interface McpInfo {
   /** Live `/mcp` endpoint, or null until the hook server is listening. */
   endpoint: string | null;
-  /** Local loopback token for the copy-paste snippet, or null. */
-  token: string | null;
   /** Env var the launch registration reads the token from (`UXNAN_MCP_TOKEN`). */
   tokenEnv: string;
   /** MCP server name agents register us under (`uxnan-browser`). */
   serverName: string;
-  /** Header a launched agent sends with its terminal id (`x-uxnan-agent-id`). */
-  agentIdHeader: string;
-  /** Env var that id is expanded from on the terminal (`UXNAN_AGENT_ID`). */
-  agentIdEnv: string;
+  /** How an outside agent's one-time config runs `uxnan-cli` (`uxnan-cli mcp`):
+   *  the shim's absolute path, else the bundled binary's; null → the bare name. */
+  cli: string | null;
   /** Supported-agent catalog. */
   agents: McpAgentInfo[];
 }

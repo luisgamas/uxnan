@@ -49,6 +49,12 @@ pub fn render(method: &str, value: &Value) -> String {
             &[],
             &[],
         ),
+        "change/list" => table(
+            value.get("changes"),
+            &["number", "title", "state", "headBranch"],
+            &[|c: &Value| c["checks"]["state"].as_str().unwrap_or("").to_string()],
+            &["checks"],
+        ),
         "run/list" => table(
             value.get("runs"),
             &["id", "title", "status", "steps", "completed"],

@@ -230,9 +230,14 @@ available today are:
   subtask its own worktree and agent (`worktree_create`, `terminal_create`),
   to talk to a running agent (`agent_send`, `agent_wait`, `terminal_read`) and
   to **coordinate a run of workers** — tasks, an agent of any installed kind
-  per task in its own worktree, an inbox, questions (`run_create`,
-  `task_create`, `worker_start`, `inbox_check`, `question_answer`) — nothing to
-  install. From any shell, **`uxnan-cli`** (a separate small binary) does the same,
+  per task in its own worktree, an inbox the coordinator is told about instead
+  of polling, questions, stuck workers (`run_create`, `task_create`,
+  `worker_start`, `inbox_check`, `question_answer`) — and to read a branch's
+  change request, its CI and its review threads (`source_show`,
+  `change_checks`, `change_threads`) — nothing to install. An agent you start
+  anywhere else gets the same tools once and for good with
+  `uxnan-cli mcp` (`claude mcp add uxnan -- uxnan-cli mcp`). From any shell,
+  **`uxnan-cli`** (a separate small binary) does the same,
   and reaches the remote machines your projects live on:
   `uxnan-cli status`, `uxnan-cli terminal ls --json`, `uxnan-cli host ls`,
   `uxnan-cli host connect build-box` (it never asks for a credential — a host

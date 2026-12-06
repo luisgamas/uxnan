@@ -17,7 +17,7 @@ use uxnan_control_protocol::rpc::{ErrorCode, RpcError};
 
 use crate::control::bridge::Bridge;
 use crate::control::receipts;
-use crate::control::resolve::Resolver;
+use crate::control::resolve::{path_key, Resolver};
 use crate::control::Caller;
 use crate::state::AppState;
 
@@ -121,7 +121,12 @@ pub async fn report_progress<R: tauri::Runtime>(
     Ok(json!({ "reported": "progress" }))
 }
 
-/// `run/create`.
+/// `run/create`. The coordinator is the caller: a launched agent's terminal,
+/// or — for an agent the bridge runs for a chat — that chat, found as the one
+/// conversation in the caller's folder with a turn running right now (the
+/// turn making this very call). Either is where the run's notes go when the
+/// inbox has something; with neither (a shell, an outside agent, or two chats
+/// running in one folder) nothing can be told, and `notify` says `none`.
 pub async fn run_create<R: tauri::Runtime>(
     app: &AppHandle<R>,
     caller: &Caller,
@@ -129,17 +134,72 @@ pub async fn run_create<R: tauri::Runtime>(
 ) -> Result<Value, RpcError> {
     let title = field(params, "title")?;
     let coordinator = own_terminal(caller);
+    let coordinator_chat = match (caller, &coordinator) {
+        (
+            Caller::Bridge {
+                cwd: Some(cwd),
+                target: None,
+            },
+            None,
+        ) => calling_chat(app, cwd).await,
+        _ => None,
+    };
     let answer = window(
         app,
         "run/create",
-        json!({ "title": title, "coordinator": coordinator }),
+        json!({ "title": title, "coordinator": coordinator, "coordinatorChat": coordinator_chat }),
     )
     .await?;
-    let mut body = json!({ "run": answer });
+    let notify = answer
+        .get("notify")
+        .and_then(Value::as_str)
+        .unwrap_or("none")
+        .to_string();
+    let mut body = json!({
+        "run": { "id": answer.get("id").cloned().unwrap_or(Value::Null), "status": answer.get("status").cloned().unwrap_or(Value::Null) },
+        "notify": notify,
+    });
     if let Some(c) = coordinator {
         body["coordinator"] = json!(c);
     }
+    if let Some(c) = coordinator_chat {
+        body["coordinatorChat"] = json!(c);
+    }
     Ok(receipts::receipt(receipts::key_of(params).as_deref(), body))
+}
+
+/// The chat a bridge-run agent calls from: the one conversation in `cwd` whose
+/// turn is running. `None` when the bridge is away or the folder has none or
+/// several — a guess would send the run's notes to someone else's chat.
+async fn calling_chat<R: tauri::Runtime>(app: &AppHandle<R>, cwd: &str) -> Option<String> {
+    let list = app
+        .state::<AppState>()
+        .bridge
+        .call("thread/list", json!({}), Duration::from_secs(5))
+        .await
+        .ok()?;
+    running_chat_in(&list, cwd)
+}
+
+/// Pure half of [`calling_chat`]: the only running thread in `cwd`.
+fn running_chat_in(list: &Value, cwd: &str) -> Option<String> {
+    let want = path_key(cwd);
+    let mut running = list
+        .get("threads")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter(|t| t.get("activeTurnId").and_then(Value::as_str).is_some())
+        .filter(|t| {
+            t.get("cwd")
+                .and_then(Value::as_str)
+                .is_some_and(|c| path_key(c) == want)
+        })
+        .filter_map(|t| t.get("id").and_then(Value::as_str));
+    let first = running.next()?;
+    if running.next().is_some() {
+        return None;
+    }
+    Some(first.to_string())
 }
 
 /// `run/finish`.
@@ -490,4 +550,27 @@ fn short(run: &str) -> &str {
         .map(|(i, _)| i)
         .unwrap_or(run.len());
     &run[..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_calling_chat_is_the_only_running_one_in_the_folder() {
+        let list = json!({ "threads": [
+            { "id": "a", "cwd": "/repo/wt", "activeTurnId": "t1" },
+            { "id": "b", "cwd": "/repo/wt" },
+            { "id": "c", "cwd": "/repo/other", "activeTurnId": "t2" },
+        ]});
+        assert_eq!(running_chat_in(&list, "/repo/wt/").as_deref(), Some("a"));
+        assert_eq!(running_chat_in(&list, "/repo/none"), None);
+        // Two running in one folder: no guess.
+        let two = json!({ "threads": [
+            { "id": "a", "cwd": "/repo/wt", "activeTurnId": "t1" },
+            { "id": "d", "cwd": "/repo/wt", "activeTurnId": "t3" },
+        ]});
+        assert_eq!(running_chat_in(&two, "/repo/wt"), None);
+        assert_eq!(running_chat_in(&json!({}), "/repo/wt"), None);
+    }
 }

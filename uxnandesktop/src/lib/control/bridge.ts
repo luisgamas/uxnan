@@ -25,6 +25,7 @@ import { app } from "$lib/state/app.svelte";
 import { browser } from "$lib/state/browser.svelte";
 import { readInstanceText } from "$lib/terminal/instances";
 import { planUnattended, type UnattendedOutcome } from "$lib/agentUnattended";
+import { wakeChannel } from "$lib/orchestration/run";
 import type { EnvVar, WorktreeEntry } from "$lib/types";
 
 /** What the backend sends. */
@@ -357,8 +358,9 @@ export const handlers: Record<string, (params: Record<string, unknown>) => unkno
     const run = orchestrationRun.createDriven(
       String(p.title ?? ""),
       typeof p.coordinator === "string" && p.coordinator ? p.coordinator : undefined,
+      typeof p.coordinatorChat === "string" && p.coordinatorChat ? p.coordinatorChat : undefined,
     );
-    return { id: run.id, status: run.status };
+    return { id: run.id, status: run.status, notify: wakeChannel(run) };
   },
   "run/finish": (p) => {
     const outcome = p.outcome === "failure" || p.outcome === "blocked" ? p.outcome : "success";

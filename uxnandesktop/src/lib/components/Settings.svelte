@@ -30,6 +30,7 @@
     AGENT_CATALOG,
     agentLogoKey,
     backendAgentLogo,
+    backendAgentName,
     type CatalogAgent,
   } from "$lib/agentCatalog";
   import { activatableUsageProviders, usageProvider, defaultStatusBarPick } from "$lib/usageCatalog";
@@ -56,6 +57,7 @@
     McpInfo,
   } from "$lib/types";
   import { mcpInfo } from "$lib/api";
+  import { outsideMcpConfig, outsideMcpSetups } from "$lib/control/outsideMcp";
   import { clipboardWrite } from "$lib/clipboard";
   import TerminalProfileEditor from "./TerminalProfileEditor.svelte";
   import AgentProfileEditor from "./AgentProfileEditor.svelte";
@@ -722,38 +724,20 @@
     setBr({ mcpDisabledAgents: [...next] });
     persistNow();
   }
-  // Ready-to-paste MCP server config (standard `mcpServers` http shape) for wiring
-  // an agent by hand. Empty until the endpoint is known. The agent-id header is
-  // what scopes the caller to its terminal's project and anchors `current`;
-  // the placeholder is spelled out because each CLI expands variables its own way.
-  const mcpSnippet = $derived(
-    mcpData?.endpoint
-      ? JSON.stringify(
-          {
-            mcpServers: {
-              [mcpData.serverName]: {
-                type: "http",
-                url: mcpData.endpoint,
-                headers: {
-                  Authorization: `Bearer ${mcpData.token ?? ""}`,
-                  [mcpData.agentIdHeader]: `<the terminal's ${mcpData.agentIdEnv}>`,
-                },
-              },
-            },
-          },
-          null,
-          2,
-        )
-      : "",
-  );
-  let mcpCopied = $state(false);
+  // One-time setup for an agent Uxnan does not launch: each wired agent's own
+  // `mcp add` line, running the stdio server `uxnan-cli mcp` — no port and no
+  // token in it, so it keeps working across restarts — and the plain
+  // `mcpServers` shape for any other client (`$lib/control/outsideMcp`).
+  const outsideCli = $derived(mcpData?.cli ?? "uxnan-cli");
+  const outsideSetups = $derived(outsideMcpSetups(outsideCli));
+  const outsideConfig = $derived(outsideMcpConfig(outsideCli));
+  let mcpCopied = $state<string | null>(null);
   let mcpCopyTimer: ReturnType<typeof setTimeout> | undefined;
-  async function copyMcpSnippet() {
-    if (!mcpSnippet) return;
-    await clipboardWrite(mcpSnippet);
-    mcpCopied = true;
+  async function copyMcp(key: string, text: string) {
+    await clipboardWrite(text);
+    mcpCopied = key;
     clearTimeout(mcpCopyTimer);
-    mcpCopyTimer = setTimeout(() => (mcpCopied = false), 1500);
+    mcpCopyTimer = setTimeout(() => (mcpCopied = null), 1500);
   }
   const profileGroups = $derived<ComboGroup[]>([
     {
@@ -1697,6 +1681,22 @@
                     {/snippet}
                   </SettingsRow>
 
+                  <SettingsRow label={i18n.t("browser.closeFinishedWorkers")} description={i18n.t("browser.closeFinishedWorkersDesc")}>
+                    {#snippet control()}
+                      <Switch
+                        checked={app.settings.control?.closeFinishedWorkers ?? false}
+                        onCheckedChange={(c) => {
+                          app.settings.control = {
+                            disabledGroups: [],
+                            ...app.settings.control,
+                            closeFinishedWorkers: c,
+                          };
+                          persistNow();
+                        }}
+                      />
+                    {/snippet}
+                  </SettingsRow>
+
                 </div>
                 </div>
               </div>
@@ -1735,32 +1735,66 @@
                 </div>
               {/if}
 
-              <!-- Manual wiring, for an agent the ADE doesn't configure itself. -->
+              <!-- Agents Uxnan does not launch: one line each, run once. The
+                   stdio server finds the running app on every call, so nothing
+                   here goes stale when the app restarts. Same row shape as the
+                   list above; the switch is a copy button. -->
+              <div class="space-y-2">
+                <div class="px-1">
+                  <span class={text.section}>{i18n.t("browser.mcpOutside")}</span>
+                  <p class={cn("mt-1", text.meta)}>{i18n.t("browser.mcpOutsideDesc")}</p>
+                </div>
+                <div class={panel.settingsBody}>
+                  <div class="divide-y divide-border/60">
+                    {#each outsideSetups as setup (setup.id)}
+                      <AgentSettingsRow
+                        logo={backendAgentLogo(setup.id)}
+                        name={backendAgentName(setup.id)}
+                        path={setup.command}
+                      >
+                        {#snippet control()}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="gap-1 px-1.5 text-[11px]"
+                            aria-label={i18n.t("browser.mcpCopyFor", { agent: backendAgentName(setup.id) })}
+                            onclick={() => copyMcp(setup.id, setup.command)}
+                          >
+                            {#if mcpCopied === setup.id}
+                              <Icon icon={CheckIcon} class="size-3" />{i18n.t("browser.mcpCopied")}
+                            {:else}
+                              <Icon icon={CopyIcon} class="size-3" />{i18n.t("browser.mcpCopy")}
+                            {/if}
+                          </Button>
+                        {/snippet}
+                      </AgentSettingsRow>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Any other MCP client: the standard `mcpServers` shape. -->
               <div class="space-y-2">
                 <div class="px-1">
                   <span class={text.section}>{i18n.t("browser.mcpSnippet")}</span>
                   <p class={cn("mt-1", text.meta)}>{i18n.t("browser.mcpSnippetDesc")}</p>
                 </div>
                 <div class={panel.settingsBody}>
-                  {#if mcpSnippet}
-                    <div class="relative">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="absolute right-1.5 top-1.5 gap-1 px-1.5 text-[11px]"
-                        onclick={copyMcpSnippet}
-                      >
-                        {#if mcpCopied}
-                          <Icon icon={CheckIcon} class="size-3" />{i18n.t("browser.mcpCopied")}
-                        {:else}
-                          <Icon icon={CopyIcon} class="size-3" />{i18n.t("browser.mcpCopy")}
-                        {/if}
-                      </Button>
-                      <pre class="scrollbar-sleek overflow-x-auto rounded-lg border border-border/50 bg-muted/40 p-3 pr-16 font-mono text-[11px] leading-relaxed text-foreground/80">{mcpSnippet}</pre>
-                    </div>
-                  {:else}
-                    <span class="text-[12px] text-muted-foreground">{i18n.t("browser.mcpWaiting")}</span>
-                  {/if}
+                  <div class="relative">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="absolute right-1.5 top-1.5 gap-1 px-1.5 text-[11px]"
+                      onclick={() => copyMcp("config", outsideConfig)}
+                    >
+                      {#if mcpCopied === "config"}
+                        <Icon icon={CheckIcon} class="size-3" />{i18n.t("browser.mcpCopied")}
+                      {:else}
+                        <Icon icon={CopyIcon} class="size-3" />{i18n.t("browser.mcpCopy")}
+                      {/if}
+                    </Button>
+                    <pre class="scrollbar-sleek overflow-x-auto rounded-lg border border-border/50 bg-muted/40 p-3 pr-16 font-mono text-[11px] leading-relaxed text-foreground/80">{outsideConfig}</pre>
+                  </div>
                 </div>
               </div>
             </div>

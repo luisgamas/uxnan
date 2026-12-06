@@ -9,7 +9,9 @@
 
 use uxnan_control_client as client;
 mod guide;
+mod mcp;
 mod render;
+mod skills;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -50,6 +52,17 @@ enum Command {
     Worktree {
         #[command(subcommand)]
         cmd: WorktreeCmd,
+    },
+    /// Where a worktree's code is hosted, and its change request.
+    Source {
+        #[command(subcommand)]
+        cmd: SourceCmd,
+    },
+    /// Change requests (pull / merge requests): list them, read their CI and
+    /// their unresolved review threads. Read only.
+    Change {
+        #[command(subcommand)]
+        cmd: ChangeCmd,
     },
     /// Terminal tabs and the agents in them.
     Terminal {
@@ -154,6 +167,11 @@ enum Command {
         #[arg(long, default_value = "{}")]
         params: String,
     },
+    /// Serve the whole catalog as an MCP server on stdio, for an agent Uxnan did
+    /// not launch. Configure it once — e.g. `claude mcp add uxnan -- uxnan-cli mcp`
+    /// — and it keeps working across app restarts: each call finds the running
+    /// app afresh, with the same token and scope as any other command here.
+    Mcp,
     /// Guides for agents and people.
     Skills {
         #[command(subcommand)]
@@ -167,6 +185,55 @@ enum ProjectCmd {
     Ls,
     /// Describe one project.
     Show { project: String },
+}
+
+#[derive(Subcommand)]
+enum SourceCmd {
+    /// The provider, repository and branch of a worktree, and the change
+    /// request open for that branch with its CI roll-up.
+    Show {
+        /// The worktree (default `current`).
+        #[arg(long)]
+        worktree: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ChangeCmd {
+    /// List the repository's change requests, newest first.
+    Ls {
+        /// The worktree whose repository to read (default `current`).
+        #[arg(long)]
+        worktree: Option<String>,
+        /// `open` (default), `closed`, `merged` or `all`.
+        #[arg(long)]
+        state: Option<String>,
+        /// How many at most (default 20, at most 50).
+        #[arg(long)]
+        limit: Option<u64>,
+    },
+    /// A change request's checks, its branch's latest runs and the failed
+    /// jobs' log tail.
+    Checks {
+        /// The worktree (default `current`).
+        #[arg(long)]
+        worktree: Option<String>,
+        /// The change request's number (default: the one for the branch).
+        #[arg(long)]
+        change: Option<u64>,
+        /// Lines of the failed-job log (default 120, at most 400; 0 for none).
+        #[arg(long)]
+        log_lines: Option<u64>,
+    },
+    /// A change request's unresolved review threads.
+    Threads {
+        /// The worktree (default `current`).
+        #[arg(long)]
+        worktree: Option<String>,
+        /// The change request's number (default: the one for the branch).
+        #[arg(long)]
+        change: Option<u64>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -756,6 +823,17 @@ enum SkillsCmd {
         #[arg(long)]
         full: bool,
     },
+    /// Write a thin `uxnan-control` skill — a pointer to `skills get control`,
+    /// so it never goes stale — into the skills folder of each agent whose CLI
+    /// is on your PATH (Claude Code, Codex, OpenCode, Pi, Antigravity, Grok,
+    /// Zero), or only of the ones named. A folder of that name it did not write
+    /// is left alone.
+    Install {
+        /// Only this agent (repeatable): claude, codex, opencode, pi,
+        /// antigravity, grok, zero.
+        #[arg(long = "agent")]
+        agents: Vec<String>,
+    },
 }
 
 /// What a command resolves to: a catalog call, a wait (many bounded calls
@@ -774,6 +852,10 @@ enum Plan {
     },
     Wait(Repeat),
     Text(String),
+    /// `mcp`: serve MCP on stdio until the client closes it.
+    Serve,
+    /// `skills install`: write the skill stub for these agents (all found).
+    InstallSkill(Vec<String>),
 }
 
 /// A wait: the same entry called again and again, each call bounded on the
@@ -800,6 +882,50 @@ fn plan(command: Command) -> Result<Plan, String> {
             ProjectCmd::Ls => with("project/list", json!({})),
             ProjectCmd::Show { project } => with("project/show", json!({ "project": project })),
         },
+        Command::Source { cmd } => match cmd {
+            SourceCmd::Show { worktree } => {
+                let mut p = json!({});
+                if let Some(w) = sel(worktree) {
+                    p["worktree"] = json!(w);
+                }
+                with("source/show", p)
+            }
+        },
+        Command::Change { cmd } => {
+            let (method, worktree, extra) = match cmd {
+                ChangeCmd::Ls {
+                    worktree,
+                    state,
+                    limit,
+                } => (
+                    "change/list",
+                    worktree,
+                    json!({ "state": sel(state), "limit": limit }),
+                ),
+                ChangeCmd::Checks {
+                    worktree,
+                    change,
+                    log_lines,
+                } => (
+                    "change/checks",
+                    worktree,
+                    json!({ "change": change, "logLines": log_lines }),
+                ),
+                ChangeCmd::Threads { worktree, change } => {
+                    ("change/threads", worktree, json!({ "change": change }))
+                }
+            };
+            let mut p = json!({});
+            if let Some(w) = sel(worktree) {
+                p["worktree"] = json!(w);
+            }
+            for (k, v) in extra.as_object().into_iter().flatten() {
+                if !v.is_null() {
+                    p[k] = v.clone();
+                }
+            }
+            with(method, p)
+        }
         Command::Worktree { cmd } => match cmd {
             WorktreeCmd::Ls { project } => match sel(project) {
                 Some(p) => with("worktree/list", json!({ "project": p })),
@@ -1376,7 +1502,9 @@ fn plan(command: Command) -> Result<Plan, String> {
             let method: &'static str = Box::leak(method.into_boxed_str());
             with(method, params)
         }
+        Command::Mcp => Ok(Plan::Serve),
         Command::Skills { cmd } => match cmd {
+            SkillsCmd::Install { agents } => Ok(Plan::InstallSkill(agents)),
             SkillsCmd::Get { name, full } => {
                 if name != "control" {
                     return Err(format!("unknown guide `{name}`; only `control` exists"));
@@ -1536,6 +1664,49 @@ fn main() -> ExitCode {
         Err(message) => return fail(json, ErrorCode::InvalidParams, &message),
     };
     match plan {
+        Plan::InstallSkill(agents) => {
+            let Some(home) = skills::Home::from_env() else {
+                return fail(
+                    json,
+                    ErrorCode::Internal,
+                    "no home directory in the environment",
+                );
+            };
+            let path: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+                .map(|p| std::env::split_paths(&p).collect())
+                .unwrap_or_default();
+            match skills::install(&home, &path, &agents) {
+                Ok(result) => {
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&result).unwrap_or_else(|_| "{}".into())
+                        );
+                    } else {
+                        print!("{}", skills::render(&result));
+                    }
+                    let failed = result["agents"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(|r| r["outcome"] == "failed"));
+                    if failed {
+                        ExitCode::from(ErrorCode::Internal.exit_status() as u8)
+                    } else {
+                        ExitCode::SUCCESS
+                    }
+                }
+                Err(message) => fail(json, ErrorCode::InvalidParams, &message),
+            }
+        }
+        Plan::Serve => {
+            let stdin = std::io::stdin();
+            mcp::serve(
+                stdin.lock(),
+                std::io::stdout(),
+                mcp::audience(),
+                std::sync::Arc::new(mcp::call_app),
+            );
+            ExitCode::SUCCESS
+        }
         Plan::Text(text) => {
             print!("{text}");
             ExitCode::SUCCESS

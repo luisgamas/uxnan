@@ -76,6 +76,14 @@ pub fn discover() -> Result<Endpoint, ClientError> {
     from_discovery_file()
 }
 
+/// Whether this process runs inside a terminal the app spawned — where it is
+/// found from the environment, with that terminal's own token and identity —
+/// rather than in a shell of the user's that needs the discovery file. Known
+/// without contacting the app.
+pub fn inside_uxnan() -> bool {
+    from_environment().is_some()
+}
+
 /// Inside a terminal the app spawned: the hook URL's origin + the launch token.
 fn from_environment() -> Option<Endpoint> {
     let url = std::env::var(env::HOOK_URL).ok()?;

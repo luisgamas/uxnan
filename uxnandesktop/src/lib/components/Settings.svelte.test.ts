@@ -24,11 +24,9 @@ function browserCommands() {
   return {
     mcp_info: () => ({
       endpoint: 'http://127.0.0.1:5599/mcp',
-      token: 'tok',
       tokenEnv: 'UXNAN_MCP_TOKEN',
       serverName: 'uxnan-browser',
-      agentIdHeader: 'x-uxnan-agent-id',
-      agentIdEnv: 'UXNAN_AGENT_ID',
+      cli: '/home/u/.local/bin/uxnan-cli',
       agents: [
         {
           id: 'claude',
@@ -62,8 +60,11 @@ describe('Settings → Browser', () => {
 
   it('lists every agent the backend offers, with how its launch is wired', async () => {
     const { screen } = mountWithProviders(Settings, { commands: browserCommands() });
-    await until(() => screen.queryAllByText('Claude Code').length > 0, { label: 'agent rows' });
-    expect(screen.getByText('Codex')).toBeInTheDocument();
+    // The outside-agent rows render at once; the launch rows once the backend answers.
+    await until(() => screen.queryAllByText('--mcp-config /data/mcp/claude-5599.json').length > 0, {
+      label: 'agent rows',
+    });
+    expect(screen.getAllByText('Codex').length).toBeGreaterThan(0);
     // The mechanism is the row's own metadata, not something only the docs know.
     expect(screen.getByText('--mcp-config /data/mcp/claude-5599.json')).toBeInTheDocument();
     expect(screen.getByText('-c mcp_servers.uxnan-browser.*')).toBeInTheDocument();
@@ -83,5 +84,23 @@ describe('Settings → Browser', () => {
       label: 'disabled list',
     });
     expect(app.settings.browser?.mcpDisabledAgents).toEqual(['codex']);
+  });
+
+  it('offers every agent outside Uxnan a one-time line with no token or port in it', async () => {
+    const { screen } = mountWithProviders(Settings, { commands: browserCommands() });
+    // Before the backend answers the lines name the bare `uxnan-cli`; then the shim's path.
+    await until(() => screen.queryAllByText(/\/home\/u\/\.local\/bin\/uxnan-cli mcp$/).length > 0, {
+      label: 'outside rows with the shim path',
+    });
+    for (const line of [
+      'claude mcp add --scope user uxnan -- /home/u/.local/bin/uxnan-cli mcp',
+      'codex mcp add uxnan -- /home/u/.local/bin/uxnan-cli mcp',
+      'agy mcp add uxnan /home/u/.local/bin/uxnan-cli mcp',
+    ]) {
+      expect(screen.getByText(line)).toBeInTheDocument();
+    }
+    expect(screen.getByRole('button', { name: 'Copy the setup line for Zero by Gitlawb' })).toBeInTheDocument();
+    // Nothing on the page carries the app's endpoint or a bearer token any more.
+    expect(document.body.textContent).not.toMatch(/Bearer|127\.0\.0\.1/);
   });
 });

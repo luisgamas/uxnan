@@ -94,8 +94,10 @@ export interface GateSpec {
 /** What a worker says its task came to, in its final report. */
 export type TaskOutcome = "success" | "failure" | "blocked";
 
-/** What a coordinator finds in a driven run's inbox. */
-export type InboxItemType = "worker_done" | "worker_failed" | "question" | "status";
+/** What a coordinator finds in a driven run's inbox. `worker_stuck` is a
+ *  worker that stopped at a prompt for approval or an answer, or made no
+ *  progress for a long while — reported once per dispatch and reason. */
+export type InboxItemType = "worker_done" | "worker_failed" | "question" | "status" | "worker_stuck";
 
 /** One message in a driven run's inbox — FIFO, durable with the run, gone once
  *  the coordinator acknowledges it by `deliveryId`. */
@@ -119,6 +121,16 @@ export interface DrivenSpec {
   /** The coordinator's terminal id, when a launched agent drives it; absent
    *  when a person drives it from `uxnan-cli`. */
   coordinator?: string;
+  /** The coordinator's chat (a bridge thread id), when an agent the bridge
+   *  runs for a chat drives it. */
+  coordinatorChat?: string;
+  /** The inbox position (`inboxSeq`) the coordinator has read up to — set by
+   *  every `inbox/check`. */
+  readSeq?: number;
+  /** The inbox position the last note to the coordinator announced. A note is
+   *  outstanding while it is ahead of `readSeq`; no second one goes out until
+   *  the coordinator has read the inbox. */
+  wokeSeq?: number;
   /** Recorded when the coordinator finishes the run. */
   outcome?: TaskOutcome;
   summary?: string;
@@ -278,6 +290,76 @@ export function postInbox(
 export function ackInbox(run: Run, deliveryIds: readonly string[]): Run {
   const gone = new Set(deliveryIds);
   return { ...run, inbox: (run.inbox ?? []).filter((m) => !gone.has(m.deliveryId)) };
+}
+
+/** The position of a message in its run's inbox (`m7` → 7); 0 for an id this
+ *  engine did not mint. */
+export function inboxSeqOf(deliveryId: string): number {
+  const m = /^m(\d+)$/.exec(deliveryId);
+  return m ? Number(m[1]) : 0;
+}
+
+/** How a driven run's coordinator can be told that its inbox has something:
+ *  typed at its terminal's prompt, sent to its chat, or not at all (a person
+ *  or a script at a shell, or an agent outside Uxnan — they read with `wait`). */
+export type WakeChannel = "terminal" | "chat" | "none";
+
+/** Where a run's notes go. */
+export function wakeChannel(run: Run): WakeChannel {
+  if (run.driven?.coordinator) return "terminal";
+  if (run.driven?.coordinatorChat) return "chat";
+  return "none";
+}
+
+/** The messages a note to the coordinator should announce now, or `null` when
+ *  none is due (pure). Due when the run is a running driven run with a
+ *  coordinator it can reach, some message arrived after everything the
+ *  coordinator has read or been told about, and no earlier note is still
+ *  unread — one note per batch, never one per message, and never a second
+ *  while the first is ignored. Whether the coordinator can take it right now
+ *  (idle at its prompt) is the caller's to decide. */
+export function pendingWake(run: Run): InboxItem[] | null {
+  if (!isDriven(run) || run.status !== "running") return null;
+  if (wakeChannel(run) === "none") return null;
+  const read = run.driven?.readSeq ?? 0;
+  const woke = run.driven?.wokeSeq ?? 0;
+  if (woke > read) return null;
+  const fresh = (run.inbox ?? []).filter((m) => inboxSeqOf(m.deliveryId) > Math.max(read, woke));
+  return fresh.length > 0 ? fresh : null;
+}
+
+/** The note itself: one line naming the run, how many messages and of which
+ *  kinds, and how to read them. Ids and kinds only — never a worker's text,
+ *  which is the worker's words and is read through the inbox. */
+export function wakeNote(run: Run, items: readonly InboxItem[]): string {
+  const counts = new Map<string, string[]>();
+  for (const m of items) counts.set(m.type, [...(counts.get(m.type) ?? []), m.stepId]);
+  const what = [...counts.entries()].map(([type, steps]) => `${type} ${steps.join(", ")}`).join("; ");
+  const n = items.length;
+  return `[Uxnan] Run "${run.title}" (${run.id}) has ${n} new inbox message${n === 1 ? "" : "s"}: ${what}. Read them with inbox_check (run "${run.id}") or \`uxnan-cli inbox check --run ${run.id}\`, and acknowledge what you handle.`;
+}
+
+/** Why a running worker needs its coordinator's attention, if it does (pure):
+ *  - `waiting` — it has stopped at its prompt for an approval or an answer
+ *    (its hooks say `waiting`) for at least `waitingAfterMs`;
+ *  - `quiet` — it reads busy but neither its hooks nor its terminal have said
+ *    anything for at least `quietAfterMs`.
+ *  A worker at rest (`done`) is the report grace's business, not this one's. */
+export function stuckReason(s: {
+  status: string | undefined;
+  waitingSince: number | undefined;
+  lastProgressAt: number;
+  now: number;
+  waitingAfterMs: number;
+  quietAfterMs: number;
+}): "waiting" | "quiet" | null {
+  if (s.status === "waiting") {
+    return s.waitingSince !== undefined && s.now - s.waitingSince >= s.waitingAfterMs ? "waiting" : null;
+  }
+  if (s.status === "working" || s.status === "blocked") {
+    return s.now - s.lastProgressAt >= s.quietAfterMs ? "quiet" : null;
+  }
+  return null;
 }
 
 /** The text a worker is launched with: who it is inside the run, how to report
