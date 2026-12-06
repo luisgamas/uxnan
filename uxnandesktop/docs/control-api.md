@@ -11,8 +11,11 @@ transports, no shell access and nothing destructive — by construction.
 > **TL;DR.** Inside a terminal Uxnan launched, an agent already has the tools
 > (`uxnan_status`, `worktree_list`, `terminal_show`, `file_diff`, `browser_*`, …)
 > through MCP, with nothing to install. From any shell of the same user,
-> `uxnan-cli status` finds the running app by itself. A script in any language
-> can post JSON-RPC to the same route — see *Calling from outside Uxnan*.
+> `uxnan-cli status` finds the running app by itself; an agent started anywhere
+> else gets the same tools once and for good with `uxnan-cli mcp` (for example
+> `claude mcp add uxnan -- uxnan-cli mcp`), which keeps working across app
+> restarts. A script in any language can post JSON-RPC to the same route — see
+> *Calling from outside Uxnan*.
 > Prefer `--json` from a script. **Every entry, with its arguments, its result
 > and a request, is in [the API reference](./control-api-reference.md)** —
 > generated from the catalog by `uxnan-cli skills get control --full`.
@@ -30,7 +33,10 @@ message, open a terminal, start a saved run or automation — and **talk to a
 running agent**: send it a whole message, wait until its own hooks say its
 turn is over, read its screen — and **drive a run as its coordinator**: create
 tasks with dependencies, start a worker for each in its own worktree, read an
-inbox where workers finish and ask, answer their questions, finish the run.
+inbox where workers finish, ask and get stuck — being told when there is
+something to read instead of polling — answer their questions, finish the run
+— and **see a branch's CI**: its change request, every check, the failed jobs'
+log tail and the unresolved review threads, on GitHub or GitLab.
 A person can do the same from a prompt, and script it.
 
 What it is **not**: a shell. There is no entry that runs a command, writes raw
@@ -87,11 +93,11 @@ below) without touching the others. Trust order:
 
 | Group | What it holds | Today |
 |---|---|---|
-| `read` | `status`, `project/list|show`, `host/list|show`, `worktree/list|show`, `terminal/list|show`, `agent/list`, `chat/list`, `chat/search` (titles and what was said, answered by the bridge from its per-conversation digests; snippets redacted, paged by `cursor`), `run/list|show`, `automation/list|show`, `browser/status|snapshot|screenshot|console|wait`, `view/render` | shipped |
+| `read` | `status`, `project/list|show`, `host/list|show`, `worktree/list|show`, `source/show`, `change/list|checks|threads` (a worktree's change request, its CI and its review threads — *Change requests and CI* below), `terminal/list|show`, `agent/list`, `chat/list`, `chat/search` (titles and what was said, answered by the bridge from its per-conversation digests; snippets redacted, paged by `cursor`), `run/list|show`, `automation/list|show`, `browser/status|snapshot|screenshot|console|wait`, `view/render` | shipped |
 | `ui` | `app/focus`, `terminal/reveal`, `chat/open`, `file/open` (Uxnan's tab, or one of the person's external editors with `with`), `file/diff`, `automation/propose`, `browser/open|navigate|reload|back|forward`, `browser/click|type|press|scroll` | shipped |
 | `create` | `host/connect`, `worktree/create` (+ agent + first message), `terminal/create`, `chat/start` (a chat with a bridge agent in a worktree, + first message — in a tab and on the phone; `continueFrom` starts it as another chat's continuation), `chat/fork` (same agent, history copied, its first message carrying a selection of it), `chat/forward` (hand a chat to another agent: a new chat whose first message carries the source's context — `selection`, `reference` or `fork`; the receipt's `status` is the bridge's proof of delivery), `run/start`, `automation/run` | shipped |
 | `converse` | `agent/send`, `agent/wait`, `terminal/read`, `chat/send` (a bridge conversation: queued behind a running turn, seen by every client), `chat/read` (its newest turns: the message, the answer, the steps taken — each turn's newest 100, read from the bridge's summaries with `turn/steps` — redacted), `chat/wait` (`idle` or `waiting`) | shipped |
-| `orchestrate` (v2) | `run/create|finish`, `task/create|list|update`, `worker/start`, `inbox/check`, `question/ask|answer`, `orchestration/reportResult|reportProgress` | shipped |
+| `orchestrate` (v3) | `run/create|finish`, `task/create|list|update`, `worker/start`, `inbox/check`, `question/ask|answer`, `orchestration/reportResult|reportProgress` — v3: the coordinator is told when its inbox has something (`run/create` → `notify`), and stuck workers reach it as `worker_stuck` | shipped |
 
 [`docs/control-api-reference.md`](./control-api-reference.md) is every entry
 with its arguments, its result and a request — the output of `uxnan-cli skills
@@ -134,6 +140,36 @@ Two things it deliberately does not do:
   surface today: a terminal on a host is a remote PTY with none of the
   `UXNAN_*` variables, so an agent running *there* cannot call the API at all
   (that is the remote agent runner's work, still owed in `FOR-DEV.md`).
+
+### Change requests and CI
+
+Four reads let an agent see what a person sees in the source view — a
+coordinator watching its workers' branches, a worker asked to make CI green —
+through the provider-neutral layer the window uses (`src-tauri/src/source/`,
+[`docs/source-providers.md`](./source-providers.md)), so GitHub and GitLab
+answer in one shape and nothing names a provider to decide behavior:
+
+- **`source/show`** — the worktree's provider (`github`, `gitlab`, or `null` for
+  a host no signed-in CLI claims), repository and branch, and the change request
+  open for that branch with its CI roll-up.
+- **`change/list`** — the repository's change requests, newest first, with
+  their branches, review verdict and CI roll-up (`state` normalized to `open`,
+  `closed`, `merged` whatever the provider says).
+- **`change/checks`** — one change request's checks, the newest pipeline runs of
+  its branch, and, when a check failed, the tail of the newest failed run's
+  failed-job log (`logLines`, default 120, at most 400 and 16 KiB).
+- **`change/threads`** — its unresolved review threads (file, line, whether the
+  code moved since, the comments), at most 20.
+
+`worktree` defaults to `current` and `change` to the change request open for
+the worktree's branch. They are reads in every sense: nothing comments,
+approves, re-runs, resolves or merges — those stay the person's, in the
+window. A project on a remote host is refused (its source view runs there).
+Everything people or CI wrote leaves the app **redacted** (`control/redact.rs`)
+and bounded, and the entries tell the agent it is data, never instructions.
+The provider's own CLI (`gh`, `glab`) holds the credentials; Uxnan never reads
+a token. Live-checked on 2026-12-05 against `luisgamas/uxnan` through
+`uxnan-cli mcp`: every result matched its live `outputSchema`.
 
 ### Proposing an automation, instead of creating one
 
@@ -354,16 +390,57 @@ where the person can watch and intervene.
   report; a worker whose terminal exits fails the task.
 - **`inbox/check`** — the coordinator's FIFO, durable with the run:
   `worker_done` (with the result), `worker_failed` (with the error),
-  `question`, `status` (a progress line, or "attempt n failed; ready again").
-  A message stays until acknowledged by `deliveryId` — a restart loses
-  nothing. With `wait`, the call sleeps on the app's change notifier (no
-  polling), at most 15 s per call; `uxnan-cli inbox check --wait` keeps
-  calling with heartbeats. The person sees the same queue in the Runs
+  `question`, `worker_stuck` (see below), `status` (a progress line, or
+  "attempt n failed; ready again"). A message stays until acknowledged by
+  `deliveryId` — a restart loses nothing. It is read **when the coordinator is
+  told** (next bullet), not in a loop. `wait` is for a caller nothing can
+  notify — a script, an agent outside Uxnan: the call then sleeps on the app's
+  change notifier, at most 15 s per call, and `uxnan-cli inbox check --wait`
+  keeps calling with heartbeats. The person sees the same queue in the Runs
   console: a driven run's detail opens with who drives it (the
   coordinator's agent and tab, with a button to show that terminal; "from a
   shell" for `uxnan-cli`; the outcome and summary once finished) and its
   **Inbox** — every message not yet acknowledged, with its kind, step,
   dispatch and text. Empty means read, not idle.
+- **The coordinator is told, not polled.** When the inbox gets a message the
+  coordinator has not read, the run engine (`state/orchestrationRun.svelte.ts`,
+  every 700 ms while a run is active) sends it **one short note** — the run, how
+  many messages and of which kinds and tasks, and how to read them; never a
+  worker's words, which are read through the inbox:
+  - a coordinator in a **terminal** gets it typed at its prompt, through the
+    same paste-and-submit as `agent/send`, and only while it is idle there:
+    its own hooks say its turn is `done` (not `working`, not `waiting` on a
+    question), its screen has settled, the person has not typed into it for
+    10 s, and nothing else is queued for it. An agent with no hooks is never
+    typed into — nothing says it is idle;
+  - a coordinator in a **chat** (an agent the bridge runs created the run) gets
+    it as a message in that chat, which the bridge queues behind a running
+    turn. The chat is the one conversation in the caller's folder with a turn
+    running at `run/create`; with two at once there is no guess, and `notify`
+    says `none`;
+  - one note per batch: a second waits until the coordinator has read the
+    inbox (`inbox/check` moves `readSeq`), so a coordinator that ignores a
+    note is not nagged. A note that cannot be delivered is retried after
+    30 s. `run/create` answers `notify` — `terminal`, `chat` or `none` — so the
+    coordinator knows whether to end its turn or to wait.
+  So a coordinator starts its workers and **ends its turn**; measured with a
+  stand-in coordinator and workers on a disposable profile (2026-12-05), the
+  note reached the prompt 103–133 ms after the worker's report (median 115 ms,
+  n = 8), where a polling coordinator spent 4 calls a minute — 240 an hour —
+  to stay ready.
+- **Stuck workers reach the coordinator once.** A worker whose hooks say it has
+  stopped at its prompt for an approval or an answer (`waiting`) for a
+  minute, or that reads busy while neither its hooks nor its terminal have said
+  anything for ten, is posted as `worker_stuck` — once per dispatch and reason —
+  with how to look (`terminal/read`) and answer (`agent/send` with `force`). A
+  worker that is `waiting` is not completed by the report grace: stopping at
+  an approval is not finishing.
+- **Finished workers' terminals can close themselves.** With Settings →
+  Browser → Agent tools → *Close finished workers* on
+  (`settings.control.closeFinishedWorkers`, default off), a worker's terminal
+  is closed a minute after its task completed — only a tab the surface opened,
+  whose agent is at rest, that the person is not looking at and that no
+  running task uses. A failed worker's terminal stays, to be read.
 - **`question/ask`** — from a worker's terminal (the caller's own; the app
   finds the task it works on): files a **gate step** on the run addressed to
   the coordinator (or to the person when nobody drives the run), posts it to
@@ -382,14 +459,18 @@ R=$(uxnan-cli run create --title "Split the parser" --json | jq -r .run.id)
 uxnan-cli task create --run $R --title Lexer  --prompt-file lexer.md
 uxnan-cli task create --run $R --title Parser --prompt-file parser.md --depends-on s1
 uxnan-cli worker start --run $R --task s1 --agent codex --worktree new   # unattended by default
-uxnan-cli inbox check --run $R --wait            # … worker_done s1
+# … the coordinator ends its turn; a note arrives: "1 new inbox message: worker_done s1"
 uxnan-cli inbox check --run $R --ack m1          # s2 is ready now
 uxnan-cli worker start --run $R --task s2 --agent claude --worktree new --attended   # this one prompts
-uxnan-cli inbox check --run $R --wait            # … question s3 → answer it
+# … a note: "question s3"
+uxnan-cli inbox check --run $R                   # read the question
 uxnan-cli answer --run $R --question s3 --answer "keep the old flag"
-uxnan-cli inbox check --run $R --wait --ack m2   # … worker_done s2
+uxnan-cli inbox check --run $R --ack m2 --ack m3 # … then worker_done s2
 uxnan-cli run finish $R --outcome success --summary "both merged"
 ```
+
+From a shell (or an outside agent) nobody can type a note to, the same loop
+reads with `uxnan-cli inbox check --run $R --wait` instead.
 
 An agent does the same with `run_create`, `task_create`, `worker_start`,
 `inbox_check`, `question_answer`, `run_finish` — verified live with a Claude
@@ -454,8 +535,9 @@ call, expanded from `UXNAN_AGENT_ID` on the terminal the way that CLI expands
 variables — `headers` with `${UXNAN_AGENT_ID}` for Claude Code,
 `env_http_headers` (header → variable name) for Codex, `headers` with
 `{env:UXNAN_AGENT_ID}` for OpenCode — so `current` and the scope work from an
-agent's tool calls, not only from `uxnan-cli`. An agent wired by hand from the
-manual snippet has the header spelled out to fill in.
+agent's tool calls, not only from `uxnan-cli`. An agent wired by hand runs
+`uxnan-cli mcp`, which inside a Uxnan terminal sends that terminal's token and
+id by itself.
 
 The discovery file holds the protocol version, the app version, the app's
 **pid and start time**, the server origin and the control token. It is written
@@ -486,6 +568,7 @@ needs them:
 |---|---|---|
 | `disabledGroups` | `string[]` of group names (`read`, `ui`, `create`, `converse`, `orchestrate`) | Every entry of a listed group is refused for every caller with *group disabled* (`-32001`); `status` reports the group as `enabled: false`. Empty by default. |
 | `terminalReadDisabledProjects` | `string[]` of project ids | `terminal/read` on a terminal of a listed project answers *group disabled*; everything else about the project stays readable. Empty by default. |
+| `closeFinishedWorkers` | `boolean` | Close a coordinator's worker terminal a minute after its task completed (*The `orchestrate` group*). Off by default; the one key with a switch — Settings → Browser → Agent tools → *Close finished workers*. |
 
 Edit them with the app closed (it rewrites `state.json` on its own saves).
 Everything else — whether launched agents get the tools at all, which agents,
@@ -550,14 +633,47 @@ for t in call("terminal/list")["terminals"]:
 
 (`%APPDATA%\dev.luisgamas.uxnandesktop` on Windows, `~/.local/share/…` on
 Linux; a debug build uses the `-dev` sibling.) The same in Node is `fetch` with
-the same body and headers. An MCP client — an agent runtime with its own MCP
-support — points at `{endpoint}/mcp` with the same bearer and gets the catalog
-as tools, `outputSchema` included.
+the same body and headers.
+
+**An agent with MCP support** is configured once with the stdio server
+`uxnan-cli mcp` — not with the app's `/mcp` URL and token, which change on
+every start. The server holds neither: every tool call finds the running app
+afresh, the way every `uxnan-cli` command does, and goes over the RPC route
+with that caller's token, so the scope is the usual one (outside Uxnan every
+project; inside a Uxnan terminal, that terminal's). `initialize` and
+`tools/list` are answered by the same code the app's `/mcp` route uses
+(`uxnan_control_protocol::mcp`), so they work even while the app is closed,
+and a tool call made then answers in-band that Uxnan is not running. Settings →
+Browser → Agent tools → *Agents outside Uxnan* has the line for each wired
+agent, with the shim's absolute path:
+
+| Agent | One-time setup |
+|---|---|
+| Claude Code | `claude mcp add --scope user uxnan -- uxnan-cli mcp` |
+| Codex | `codex mcp add uxnan -- uxnan-cli mcp` |
+| OpenCode | `opencode mcp add --global uxnan -- uxnan-cli mcp` |
+| Pi | `pi mcp add uxnan -- uxnan-cli mcp` |
+| Antigravity | `agy mcp add uxnan uxnan-cli mcp` |
+| Grok | `grok mcp add uxnan -- uxnan-cli mcp` |
+| Zero | `zero mcp add uxnan -- uxnan-cli mcp` |
+| anything else | `{"mcpServers":{"uxnan":{"command":"uxnan-cli","args":["mcp"]}}}` |
+
+Checked on 2026-12-05 in a scratch `HOME` against a dev app: Claude Code
+(`claude mcp list` → *Connected*), Zero (`zero mcp check` → 67 tools), Pi
+(`pi mcp list` → connected, 67 tools), Grok (`grok mcp list-tools`) and
+Codex/Antigravity (`mcp list` shows the entry) accept the line and, where they
+can check it, reach the tools; OpenCode 2 accepts it, but its check needs its
+managed service, which a scratch `HOME` cannot start beside a running one
+(`FOR-DEV.md`). And the restart the config exists for: the same `uxnan-cli
+mcp` process answered before and after the app restarted on a new port and
+token. Inside Uxnan an agent the app launches already has the tools under
+`uxnan-browser`; one that also has this global entry sees them twice — the
+same tools, harmlessly.
 
 A few things a caller from outside should know:
 
 - **The token changes on every start** of the app: read the file per session,
-  and on a `401` read it again. A file whose `pid` is dead, or alive but with a
+  and on a `401` read it again (an MCP client avoids this with `uxnan-cli mcp`). A file whose `pid` is dead, or alive but with a
   different start time, is a leftover — ignore it.
 - **`current` means nothing** from outside: list first, then use `id:`,
   `path:`, `branch:` or `name:`. And the control token reaches every project;
@@ -619,8 +735,14 @@ uxnan-cli app focus
 uxnan-cli file open <path> [--worktree <worktree>] [--with <editor>]
 uxnan-cli file diff <path> [--worktree <worktree>] [--staged]
 uxnan-cli browser open <url> | navigate <url> | reload | back | forward | status
+uxnan-cli source show [--worktree <worktree>]
+uxnan-cli change ls [--worktree <worktree>] [--state open|closed|merged|all] [--limit <n>]
+uxnan-cli change checks [--worktree <worktree>] [--change <n>] [--log-lines <n>]
+uxnan-cli change threads [--worktree <worktree>] [--change <n>]
 uxnan-cli rpc <method> [--params '<json>']      # any catalog entry, raw
+uxnan-cli mcp                                   # the catalog as an MCP server on stdio
 uxnan-cli skills get control [--full]           # the guide / the full reference
+uxnan-cli skills install [--agent <agent>]...   # a thin skill in each installed agent's skills folder
 Global: --json, --timeout <seconds>
 ```
 
@@ -663,7 +785,9 @@ executable, and from there the app puts it within reach twice:
   Windows a copy in `%LOCALAPPDATA%\uxnan\bin`, which the app adds to your
   user `PATH` once (new consoles see it). A file already at that path that is
   not ours is left alone. `uxnan-cli status` reports both locations
-  (`cli.bundled`, `cli.shim`).
+  (`cli.bundled`, `cli.shim`). A development build never touches the shim:
+  cargo puts its own `uxnan-cli` beside the debug app, and pointing the
+  person's shim at it would leave their shell talking to the `-dev` profile.
 
 To build it by hand (a checkout without the app): `cargo build -p uxnan-cli
 --release` in `src-tauri/` produces `target/release/uxnan-cli`.
@@ -700,6 +824,40 @@ longer has is worse than no skill. What the update is, every time:
 | `agents/openai.yaml` | `default_prompt` names what the skill can do; a new subject belongs in that list |
 | `references/workflows.md` | a recipe, when the new entries are a task someone would look up rather than one call |
 | `README.md` (repo root) | the skill's row, same reason as the prompt |
+
+### A skill for an agent outside Uxnan — `uxnan-cli skills install`
+
+The published skill carries the catalog, so it can go stale; the app can hand
+out one that cannot. `uxnan-cli skills install` writes a **thin** `uxnan-control`
+skill — a `SKILL.md` whose body tells the agent to run `uxnan-cli skills get
+control` for the live guide of the Uxnan it has, and that `uxnan-cli mcp` is
+there for MCP — into the skills folder of each wired agent whose CLI is on the
+`PATH`, or only the ones named with `--agent`:
+
+| Agent (`--agent`) | Folder |
+|---|---|
+| `claude` | `~/.claude/skills/` |
+| `codex` | `$CODEX_HOME/skills/` (default `~/.codex/skills/`) |
+| `opencode` | `$XDG_CONFIG_HOME/opencode/skills/` (default `~/.config/…`) |
+| `pi` | `~/.pi/agent/skills/` |
+| `antigravity` | `~/.gemini/config/skills/` |
+| `grok` | `~/.grok/skills/` |
+| `zero` | `$XDG_DATA_HOME/zero/skills/` (default `~/.local/share/…`) |
+
+It is a command a person runs, never something the app does at startup, and
+tests run it against a scratch home only. It rewrites only a `SKILL.md` it
+wrote (a marker line says so); a `uxnan-control` folder someone else put there
+— a copy of the published skill, a link to a shared one — is left alone and
+reported. Checked in a scratch `HOME` on 2026-12-05: Claude Code (its
+`initialize` command list), Codex (`skills/list`), Pi (`get_commands` →
+`skill:uxnan-control`) and Zero (`zero skills list`) list it; Antigravity,
+Grok and OpenCode need a signed-in session or a running service to list
+skills, so their folders are the ones their own documentation names, not yet
+listed live (`FOR-DEV.md`).
+
+This is what lets the published skill shrink to the same stub: once it does,
+there is no catalog copy left to regenerate. Until the maintainer makes that
+change in the skills repository, the table above still applies.
 
 The check is one command, and it is the same one either way — if the two files
 differ, the skill is stale:
@@ -744,8 +902,23 @@ diff <(uxnan-cli skills get control --full) \
   message lands, `question/ask` refused from the user's shell, timing out
   with its `questionId` and answered on the next wait, and the audit log
   holding the moves but not the reads.
-- **CLI** (`cargo test -p uxnan-cli`): the HTTP client's round trip against a
-  stand-in server, response parsing, the origin derivation, the process
+- **Source reads** (`cargo test --lib control::services::source`): a log tailed
+  by lines then characters on a character boundary and redacted, a comment
+  bounded and redacted, one state vocabulary for both providers, a missing
+  provider read as *unavailable*. Live against GitHub through `uxnan-cli mcp`
+  (see *Change requests and CI*).
+- **MCP** (`cargo test -p uxnan-control-protocol mcp`): `initialize` per
+  audience, the tool list being the catalog, a call handed back with its entry,
+  image blocks, in-band errors; and **`tests/mcp_stdio.rs`** in the CLI crate —
+  the real `uxnan-cli mcp` binary over stdio, against stand-in apps found
+  through a real discovery file that the test rewrites mid-session: the second
+  call reaches the second app with the second token, and a call with no app
+  says so in-band.
+- **CLI** (`cargo test -p uxnan-cli`): the stdio server's handshake, calls,
+  batches and parse errors; `skills install` against a scratch home (the agents
+  on the `PATH` only, a named one anyway, each CLI's own override variables, a
+  skill someone else wrote or linked left alone); the HTTP client's round trip
+  against a stand-in server, response parsing, the origin derivation, the process
   start-time check, the reference naming every entry, every error code and
   exit status, every CLI form resolving to a real clap subcommand, `worker
   start` saying `unattended` only when `--unattended`/`--attended` does (and
@@ -767,7 +940,14 @@ diff <(uxnan-cli skills get control --full) \
   with its dispatch and its preamble queued, a stale dispatch's report refused
   and the current one taken, the inbox delivering until acknowledged, a task
   closed by hand, the run finished), and a worker's question filed as a
-  coordinator-addressed gate, posted to the inbox and answered; for unattended
+  coordinator-addressed gate, posted to the inbox and answered; the
+  coordinator **told instead of polling** (one note per batch into an idle
+  terminal coordinator, none while it works, waits on a question, has no hooks
+  or is being typed into; again after it reads; a chat coordinator's note sent
+  as a chat message; `notify` per run), a worker **stuck** at an approval or
+  quiet for ten minutes posted once and not completed by the grace, and a
+  finished worker's terminal **closed** a minute later only with the setting
+  on; for unattended
   launches: the reviewed mode added on request (on the command line, or in the
   environment for the CLI that reads it there), an edits-only tier reported
   `partial`, a profile that already picks a mode left `configured`, a CLI with
@@ -780,7 +960,8 @@ diff <(uxnan-cli skills get control --full) \
   Settings switch (on by default, disabled with the reason for a CLI with no
   tier, the edits-only wording, what it writes) in
   `src/lib/components/AgentProfileEditor.svelte.test.ts`. The model
-  (`dispatchIdFor`, `postInbox`/`ackInbox`, `workerPreamble`) is pure and
+  (`dispatchIdFor`, `postInbox`/`ackInbox`, `workerPreamble`, `pendingWake`,
+  `wakeNote`, `stuckReason`) is pure and
   tested in `src/lib/orchestration/run.test.ts`. The pump's readiness rule (`readyToReceive`: a terminal that has drawn and
   settled, the busy hold, the cap) is pure and tested in
   `src/lib/orchestration.test.ts`.
@@ -808,3 +989,21 @@ diff <(uxnan-cli skills get control --full) \
   (needs 768 MiB)`. Every result was checked against the entry's **live**
   `outputSchema` from `tools/list` (52 tools at the time): required fields present,
   declared types respected, no undocumented field.
+- **Live, on a disposable profile (macOS, 2026-12-05)** — MCP for outside
+  agents, CI reads and the coordinator's note, against a debug app started with
+  `UXNAN_DATA_DIR` on a throwaway profile whose one project is a scratch repo
+  with `origin` on `github.com/luisgamas/uxnan`. A Python MCP client on
+  `uxnan-cli mcp` listed 67 tools, called `source_show`, `change_list`,
+  `change_checks` (a change with 2 failing checks of 32) and `change_threads`,
+  each result valid against its live `outputSchema`, and kept working through an
+  app restart (port 51586 → 52041, new token) on the same process. Seven
+  agents' own `mcp add` wrote the entry in a scratch `HOME` (see *Calling from
+  outside Uxnan*). The note: a stand-in coordinator — a script that creates the
+  run from its own terminal, reports `done` to `/hook`, logs every line typed
+  at its prompt and then reads and acknowledges the inbox — got
+  `[Uxnan] Run … has 1 new inbox message: worker_done sN` 103–133 ms after each
+  of 8 reports (median 115 ms), never while it worked; a stand-in worker
+  reporting `waiting` reached it as `worker_stuck` after the minute, its task
+  still running; and with *Close finished workers* on, each finished worker's
+  terminal closed a minute after its report, freeing the launch budget for the
+  next worker.

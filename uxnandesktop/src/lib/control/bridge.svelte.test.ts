@@ -5,7 +5,7 @@
  * or start a run.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installFakeBackend, type FakeBackend } from "../../test/tauri";
 
@@ -15,6 +15,7 @@ const { orchestration } = await import("$lib/state/orchestration.svelte");
 const { projects } = await import("$lib/state/projects.svelte");
 const { app } = await import("$lib/state/app.svelte");
 const { automations } = await import("$lib/state/automations.svelte");
+const { agentStatus } = await import("$lib/state/agentStatus.svelte");
 const { answer, startControlBridge } = await import("./bridge");
 
 const WT = "C:/repo";
@@ -498,6 +499,182 @@ describe("a run driven by a coordinator", () => {
     // A terminal that is no worker cannot ask.
     const stranger = await answer({ id: "q9", method: "question/ask", params: { terminal: "nobody", question: "?" } });
     expect((stranger.result as { error: string }).error).toContain("not a worker");
+  });
+});
+
+describe("telling the coordinator instead of having it poll", () => {
+  async function ask<T>(id: string, method: string, params: Record<string, unknown>): Promise<T> {
+    const out = await answer({ id, method, params });
+    expect(out.error, `${method}: ${out.error}`).toBeUndefined();
+    return out.result as T;
+  }
+  /** An agent's hook report, as the hook server would deliver it. */
+  function hookSays(tabId: string, status: "working" | "waiting" | "done", at = Date.now(), tool?: string) {
+    agentStatus.byId[tabId] = { status, interrupted: false, subagents: [], lastUpdate: at, tool: tool ?? null };
+  }
+  /** What was typed into `tabId` through the paste path, in order. */
+  function typedInto(tabId: string): string[] {
+    return backend
+      .callsTo("pty_paste_submit")
+      .map((c) => c.args as { id: string; text: string })
+      .filter((a) => a.id === tabId)
+      .map((a) => a.text);
+  }
+  async function workerOn(runId: string, task: string, agentCommand = "codex"): Promise<string> {
+    const worker = terminals.create({ cwd: WT, title: task, agentName: "Worker", agentCommand });
+    await ask(`w-${task}`, "worker/start", { run: runId, task, terminal: worker, agent: "claude", worktree: WT });
+    orchestration.clearQueue(worker);
+    return worker;
+  }
+  const report = (worker: string, task: string, text: string) =>
+    ask("rep", "orchestration/report", {
+      agentId: worker, type: "result", text, taskId: task, dispatchId: `${task}.1`, outcome: "success",
+    });
+
+  beforeEach(() => {
+    // The engine's tick timer outlives a test (the store is a singleton);
+    // deleting a run when none is active parks it, so a test that fakes the
+    // clock gets a fresh, fake one.
+    orchestrationRun.deleteRun("none");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    agentStatus.byId = {};
+    app.settings.control = undefined;
+  });
+
+  it("types one note into an idle coordinator per batch, never while it works, again after it reads", async () => {
+    terminals.setWorkspace(WT);
+    const coord = terminals.create({ cwd: WT, title: "coordinator", agentName: "Claude Code", agentCommand: "claude" });
+    const run = await ask<{ id: string; notify: string }>("k1", "run/create", { title: "Wake", coordinator: coord });
+    expect(run.notify).toBe("terminal");
+    await ask("k2", "task/create", { run: run.id, title: "A", prompt: "a" });
+    await ask("k3", "task/create", { run: run.id, title: "B", prompt: "b" });
+    const a = await workerOn(run.id, "s1");
+    const b = await workerOn(run.id, "s2");
+
+    // Busy coordinator: nothing is typed, the message waits in the inbox.
+    hookSays(coord, "working");
+    await report(a, "s1", "A is done");
+    expect(typedInto(coord)).toEqual([]);
+
+    // It goes idle: the next pass types one note, naming kinds and ids only.
+    hookSays(coord, "done");
+    orchestrationRun.applyAgentReport({ agentId: b, type: "progress", text: "halfway" });
+    const notes = typedInto(coord);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain(`[Uxnan] Run "Wake" (${run.id}) has 2 new inbox messages`);
+    expect(notes[0]).toContain("worker_done s1");
+    expect(notes[0]).toContain("inbox_check");
+    expect(notes[0]).not.toContain("A is done");
+
+    // Until the coordinator reads the inbox, no second note however much arrives.
+    await report(b, "s2", "B is done");
+    expect(typedInto(coord)).toHaveLength(1);
+
+    // It reads; the next message gets the next note.
+    await ask("k4", "inbox/check", { run: run.id, ack: ["m1", "m2", "m3"] });
+    await ask("k5", "task/create", { run: run.id, title: "C", prompt: "c" });
+    const c = await workerOn(run.id, "s3");
+    await report(c, "s3", "C is done");
+    expect(typedInto(coord)).toHaveLength(2);
+    expect(typedInto(coord)[1]).toContain("1 new inbox message: worker_done s3");
+  });
+
+  it("never types into a coordinator that waits on a question, nor one the person is typing into", async () => {
+    terminals.setWorkspace(WT);
+    const coord = terminals.create({ cwd: WT, title: "coordinator", agentName: "Claude Code", agentCommand: "claude" });
+    const run = await ask<{ id: string }>("n1", "run/create", { title: "Quiet", coordinator: coord });
+    await ask("n2", "task/create", { run: run.id, title: "A", prompt: "a" });
+    const a = await workerOn(run.id, "s1");
+    hookSays(coord, "waiting");
+    await report(a, "s1", "done");
+    expect(typedInto(coord)).toEqual([]);
+    // No hooks at all: nothing says it is idle, so nothing is typed either.
+    delete agentStatus.byId[coord];
+    orchestrationRun.applyAgentReport({ agentId: a, type: "progress", text: "x" });
+    expect(typedInto(coord)).toEqual([]);
+  });
+
+  it("sends a chat coordinator its note as a message in its chat", async () => {
+    terminals.setWorkspace(WT);
+    const run = await ask<{ id: string; notify: string }>("h1", "run/create", { title: "Chat", coordinatorChat: "th-9" });
+    expect(run.notify).toBe("chat");
+    await ask("h2", "task/create", { run: run.id, title: "A", prompt: "a" });
+    const a = await workerOn(run.id, "s1");
+    await report(a, "s1", "done");
+    const sent = backend.callsTo("bridge_call").map((c) => c.args as { method: string; params: { threadId: string; text: string } });
+    const turns = sent.filter((c) => c.method === "turn/send");
+    expect(turns).toHaveLength(1);
+    expect(turns[0].params.threadId).toBe("th-9");
+    expect(turns[0].params.text).toContain("worker_done s1");
+    // A run nobody can be told about says so.
+    const shell = await ask<{ notify: string }>("h3", "run/create", { title: "Shell" });
+    expect(shell.notify).toBe("none");
+  });
+
+  it("reports a worker stuck on an approval once, and does not complete it", async () => {
+    vi.useFakeTimers();
+    terminals.setWorkspace(WT);
+    const run = await ask<{ id: string }>("s1", "run/create", { title: "Stuck" });
+    await ask("s2", "task/create", { run: run.id, title: "A", prompt: "a" });
+    const a = await workerOn(run.id, "s1");
+    hookSays(a, "working");
+    vi.advanceTimersByTime(1_000);
+    hookSays(a, "waiting", Date.now(), "Bash");
+    vi.advanceTimersByTime(30_000);
+    expect(orchestrationRun.runById(run.id)?.inbox ?? []).toEqual([]);
+    // Past the minute — and past the report grace that would close an idle worker.
+    vi.advanceTimersByTime(90_000);
+    const inbox = orchestrationRun.runById(run.id)?.inbox ?? [];
+    expect(inbox.filter((m) => m.type === "worker_stuck")).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ stepId: "s1", dispatchId: "s1.1" });
+    expect(inbox[0].text).toContain("approval");
+    expect(inbox[0].text).toContain("Bash");
+    expect(orchestrationRun.runById(run.id)?.steps[0].status).toBe("running");
+  });
+
+  it("reports a busy worker that makes no progress for ten minutes, once", async () => {
+    vi.useFakeTimers();
+    terminals.setWorkspace(WT);
+    const run = await ask<{ id: string }>("p1", "run/create", { title: "Quiet worker" });
+    await ask("p2", "task/create", { run: run.id, title: "A", prompt: "a" });
+    const a = await workerOn(run.id, "s1");
+    hookSays(a, "working");
+    vi.advanceTimersByTime(9 * 60_000);
+    expect(orchestrationRun.runById(run.id)?.inbox ?? []).toEqual([]);
+    vi.advanceTimersByTime(2 * 60_000);
+    vi.advanceTimersByTime(10 * 60_000);
+    const stuck = (orchestrationRun.runById(run.id)?.inbox ?? []).filter((m) => m.type === "worker_stuck");
+    expect(stuck).toHaveLength(1);
+    expect(stuck[0].text).toContain("no progress");
+  });
+
+  it("closes a finished worker's terminal a minute later only when the setting is on", async () => {
+    vi.useFakeTimers();
+    terminals.setWorkspace(WT);
+    const run = await ask<{ id: string }>("x1", "run/create", { title: "Close" });
+    await ask("x2", "task/create", { run: run.id, title: "A", prompt: "a" });
+    await ask("x3", "task/create", { run: run.id, title: "B", prompt: "b" });
+    const opened = async (id: string) =>
+      ((await answer({ id, method: "terminal/create", params: { worktree: WT, title: "w", agent: "claude" } })).result as { terminal: { id: string } }).terminal.id;
+    // Off (the default): the terminal stays.
+    const kept = await opened("x4");
+    await ask("x5", "worker/start", { run: run.id, task: "s1", terminal: kept, agent: "claude", worktree: WT });
+    await report(kept, "s1", "done");
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(terminals.findTab(kept)).toBeDefined();
+    // On: closed a minute after the task completed, not before.
+    app.settings.control = { disabledGroups: [], closeFinishedWorkers: true };
+    const closing = await opened("x6");
+    await ask("x7", "worker/start", { run: run.id, task: "s2", terminal: closing, agent: "claude", worktree: WT });
+    terminals.setWorkspace(WT);
+    await report(closing, "s2", "done");
+    vi.advanceTimersByTime(30_000);
+    expect(terminals.findTab(closing)).toBeDefined();
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(terminals.findTab(closing)).toBeUndefined();
   });
 });
 

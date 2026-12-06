@@ -1925,6 +1925,7 @@ export const es: Record<MessageKey, string> = {
   "orchestration.inboxWorkerFailed": "Worker fallido",
   "orchestration.inboxQuestion": "Pregunta",
   "orchestration.inboxStatus": "Estado",
+  "orchestration.inboxWorkerStuck": "Atascado",
   "orchestration.drivenChip": "dirigida",
   "orchestration.inboxCount": "{count} en la bandeja",
   "orchestration.gateReject": "Rechazar",
@@ -2089,16 +2090,22 @@ export const es: Record<MessageKey, string> = {
   "browser.frictionFree": "Lanzamiento sin fricción",
   "browser.frictionFreeDesc":
     "Omite el aviso «¿confiar en esta carpeta?» en los agentes compatibles lanzados por la app (actualmente Codex).",
+  "browser.closeFinishedWorkers": "Cerrar los workers que terminan",
+  "browser.closeFinishedWorkersDesc":
+    "Cuando un worker de un agente coordinador completa su tarea, cierra su terminal un minuto después — salvo que la estés mirando o vuelva a trabajar. Solo se cierran terminales que abrió un agente; el worktree se queda.",
   "browser.mcpAgents": "Agentes",
   "browser.mcpAgentsDesc":
-    "Qué agentes reciben las herramientas cuando uxnan los lanza, y qué recibe cada lanzamiento. Los demás se pueden cablear a mano abajo.",
+    "Qué agentes reciben las herramientas cuando uxnan los lanza, y qué recibe cada lanzamiento.",
   "browser.mcpAgentAria": "Configurar las herramientas para {agent}",
-  "browser.mcpSnippet": "Config manual",
+  "browser.mcpOutside": "Agentes fuera de Uxnan",
+  "browser.mcpOutsideDesc":
+    "Da las mismas herramientas a un agente que abres en cualquier otro sitio: ejecuta su línea una vez en una terminal. Apunta el agente a uxnan-cli mcp, que encuentra la app abierta en cada llamada — ni puerto ni clave en tu config, así que sigue funcionando tras reiniciar Uxnan. Fuera de Uxnan alcanza todos los proyectos; dentro de una terminal de Uxnan, solo el de esa terminal.",
+  "browser.mcpSnippet": "Cualquier otro cliente MCP",
   "browser.mcpSnippetDesc":
-    "Copia una config de servidor MCP lista para pegar y cablear un agente tú mismo (p. ej. uno no listado arriba). Rellena la cabecera de id de agente con el UXNAN_AGENT_ID de la terminal como ese CLI expanda variables — es lo que acota al agente a su proyecto. Esa config vive en tus propios archivos, así que se queda ahí hasta que la quites.",
+    "La entrada estándar de mcpServers, para un cliente que no está en la lista. Vive en tus propios archivos, así que se queda ahí hasta que la quites.",
   "browser.mcpCopy": "Copiar",
+  "browser.mcpCopyFor": "Copiar la línea de configuración de {agent}",
   "browser.mcpCopied": "Copiado",
-  "browser.mcpWaiting": "Disponible cuando el servidor local de la app esté corriendo.",
 
   // Integración con GitHub
   "source.title": "{provider}",

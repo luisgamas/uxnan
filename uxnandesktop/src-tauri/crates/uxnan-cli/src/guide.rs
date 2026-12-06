@@ -139,6 +139,7 @@ fn transport() -> String {
     out.push_str(&format!(
         "The same server serves MCP (Streamable HTTP, request/response only) at `{{endpoint}}{MCP_PATH}` with the same tokens and gates. `tools/list` is the catalog: each tool's `name` is the entry's tool name (`domain_verb`), its `description` the entry's summary, its `inputSchema` the entry's params schema and its `outputSchema` the entry's result schema — the same two schemas this reference prints. A failed call is reported in-band (`isError: true`, the reason as text). Agents Uxnan launches are already pointed at it; a script may use it too, but the RPC route above is the simpler one for a script.\n\n"
     ));
+    out.push_str("An agent Uxnan did **not** launch is configured once with the stdio server instead — `uxnan-cli mcp` (for example `claude mcp add uxnan -- uxnan-cli mcp`). It holds no port and no token: every tool call finds the running app afresh, the way every `uxnan-cli` command does, so the config keeps working across app restarts, and a call made while the app is closed answers in-band that it is not running. Run inside a terminal Uxnan launched, it carries that terminal's token and identity (scoped to its project, `current` meaning that terminal); anywhere else, the control token.\n\n");
     out
 }
 
@@ -452,6 +453,10 @@ fn cli_form(method: &str) -> Option<&'static str> {
         "worktree/list" => "uxnan-cli worktree ls [--project <project>]",
         "worktree/show" => "uxnan-cli worktree show <worktree>",
         "worktree/create" => "uxnan-cli worktree create --project <project> --branch <name> [--base <ref>] [--from-existing] [--agent <agent>] [--prompt-file <file>] [--unattended] [--idempotency-key <key>]",
+        "source/show" => "uxnan-cli source show [--worktree <worktree>]",
+        "change/list" => "uxnan-cli change ls [--worktree <worktree>] [--state open|closed|merged|all] [--limit <n>]",
+        "change/checks" => "uxnan-cli change checks [--worktree <worktree>] [--change <n>] [--log-lines <n>]",
+        "change/threads" => "uxnan-cli change threads [--worktree <worktree>] [--change <n>]",
         "terminal/list" => "uxnan-cli terminal ls [--worktree <worktree>]",
         "terminal/show" => "uxnan-cli terminal show <terminal>",
         "terminal/reveal" => "uxnan-cli terminal reveal <terminal>",
@@ -513,7 +518,7 @@ fn cli_form(method: &str) -> Option<&'static str> {
 
 fn group_blurb(group: Group) -> &'static str {
     match group {
-        Group::Read => "reads with no effect",
+        Group::Read => "reads with no effect — including a worktree's change request, its CI and its review threads",
         Group::Ui => "actions on the window that change nothing on disk or in a process",
         Group::Create => "create a worktree, a terminal or a chat (a fork, a hand-off to another agent), start a saved run or automation",
         Group::Converse => "talk to a running agent, or to a chat",
@@ -615,6 +620,8 @@ uxnan-cli project ls | show <project>
 uxnan-cli worktree ls [--project <project>] | show <worktree>
 uxnan-cli worktree create --project <project> --branch <name> [--base <ref>] [--from-existing]
                           [--agent <agent>] [--prompt-file <file>] [--unattended] [--idempotency-key <key>]
+uxnan-cli source show [--worktree <worktree>]           # provider, branch, its change request + CI roll-up
+uxnan-cli change ls [--state open|closed|merged|all] | checks [--change <n>] [--log-lines <n>] | threads [--change <n>]
 uxnan-cli terminal ls [--worktree <worktree>] | show <terminal> | reveal <terminal> | close <terminal>
 uxnan-cli terminal create --worktree <worktree> [--title <t>] [--agent <agent>] [--prompt-file <file>]
                           [--unattended] [--idempotency-key <key>]
@@ -644,7 +651,9 @@ uxnan-cli browser open <url> | navigate <url> | reload | back | forward | status
 uxnan-cli browser snapshot | screenshot --out <file> | console | wait <text> | click <ref> | type <ref> <text> | press <key> | scroll
 uxnan-cli view render <file.html> [--width <px>] --out <file.png>   # how an agent's view page renders
 uxnan-cli rpc <method> [--params '<json>']      # any catalog entry, raw
+uxnan-cli mcp                                   # the catalog as an MCP server on stdio, for an agent Uxnan did not launch
 uxnan-cli skills get control [--full]           # this guide / the full reference
+uxnan-cli skills install [--agent <agent>]...   # a thin uxnan-control skill in each installed agent's skills folder
 Global: --json (stable machine output), --timeout <seconds>
 ";
 

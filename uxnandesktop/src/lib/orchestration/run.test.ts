@@ -9,6 +9,11 @@ import {
   isDriven,
   postInbox,
   workerPreamble,
+  inboxSeqOf,
+  pendingWake,
+  stuckReason,
+  wakeChannel,
+  wakeNote,
   hasCycle,
   isRunTerminal,
   isStepTerminal,
@@ -256,5 +261,63 @@ describe("driven runs", () => {
     expect(text).toContain('dispatchId "s2.1"');
     expect(text).toContain("question_ask");
     expect(text.endsWith("Task:\nImplement the parser.")).toBe(true);
+  });
+});
+
+describe("telling the coordinator", () => {
+  /** A running driven run with `n` messages posted. */
+  function driven(spec: Run["driven"], n: number): Run {
+    let r: Run = { ...runOf([]), status: "running", driven: spec, inbox: [], inboxSeq: 0 };
+    for (let i = 1; i <= n; i++) r = postInbox(r, { type: "worker_done", stepId: `s${i}`, text: `out ${i}` }, i);
+    return r;
+  }
+
+  it("reads an inbox position from a delivery id", () => {
+    expect(inboxSeqOf("m12")).toBe(12);
+    expect(inboxSeqOf("x1")).toBe(0);
+  });
+
+  it("knows where a run's notes go", () => {
+    expect(wakeChannel(driven({ coordinator: "t1" }, 0))).toBe("terminal");
+    expect(wakeChannel(driven({ coordinatorChat: "th" }, 0))).toBe("chat");
+    expect(wakeChannel(driven({}, 0))).toBe("none");
+  });
+
+  it("is due once per batch: new messages, nothing outstanding, someone to tell", () => {
+    expect(pendingWake(driven({ coordinator: "t" }, 0))).toBeNull();
+    expect(pendingWake(driven({ coordinator: "t" }, 2))?.map((m) => m.deliveryId)).toEqual(["m1", "m2"]);
+    // Nobody to tell, or not running.
+    expect(pendingWake(driven({}, 2))).toBeNull();
+    expect(pendingWake({ ...driven({ coordinator: "t" }, 2), status: "completed" })).toBeNull();
+    // A note went out for m1..m2 and is unread: m3 waits for the read.
+    expect(pendingWake(driven({ coordinator: "t", wokeSeq: 2 }, 3))).toBeNull();
+    // Read up to m2: only m3 is news.
+    expect(pendingWake(driven({ coordinator: "t", wokeSeq: 2, readSeq: 2 }, 3))?.map((m) => m.deliveryId)).toEqual(["m3"]);
+    // Read everything, nothing new.
+    expect(pendingWake(driven({ coordinator: "t", readSeq: 3 }, 3))).toBeNull();
+  });
+
+  it("writes a one-line note with kinds and ids, never a worker's words", () => {
+    let r = driven({ coordinator: "t" }, 2);
+    r = postInbox(r, { type: "question", stepId: "s4", text: "drop the table?" }, 5);
+    const note = wakeNote(r, r.inbox ?? []);
+    expect(note).toBe(
+      '[Uxnan] Run "R" (r) has 3 new inbox messages: worker_done s1, s2; question s4. Read them with inbox_check (run "r") or `uxnan-cli inbox check --run r`, and acknowledge what you handle.',
+    );
+    expect(note).not.toContain("drop the table");
+    expect(note).not.toContain("\n");
+    expect(wakeNote(r, [r.inbox![0]])).toContain("1 new inbox message: worker_done s1.");
+  });
+
+  it("calls a worker stuck after a minute at an approval or ten quiet minutes, never at rest", () => {
+    const base = { waitingAfterMs: 60_000, quietAfterMs: 600_000, lastProgressAt: 0 };
+    expect(stuckReason({ ...base, status: "waiting", waitingSince: 0, now: 59_999 })).toBeNull();
+    expect(stuckReason({ ...base, status: "waiting", waitingSince: 0, now: 60_000 })).toBe("waiting");
+    expect(stuckReason({ ...base, status: "waiting", waitingSince: undefined, now: 1e9 })).toBeNull();
+    expect(stuckReason({ ...base, status: "working", waitingSince: undefined, now: 599_999 })).toBeNull();
+    expect(stuckReason({ ...base, status: "working", waitingSince: undefined, now: 600_000 })).toBe("quiet");
+    expect(stuckReason({ ...base, status: "blocked", waitingSince: undefined, now: 600_000 })).toBe("quiet");
+    expect(stuckReason({ ...base, status: "done", waitingSince: undefined, now: 1e9 })).toBeNull();
+    expect(stuckReason({ ...base, status: undefined, waitingSince: undefined, now: 1e9 })).toBeNull();
   });
 });

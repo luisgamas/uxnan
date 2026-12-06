@@ -1918,6 +1918,7 @@ export const en = {
   "orchestration.inboxWorkerFailed": "Worker failed",
   "orchestration.inboxQuestion": "Question",
   "orchestration.inboxStatus": "Status",
+  "orchestration.inboxWorkerStuck": "Stuck",
   "orchestration.drivenChip": "driven",
   "orchestration.inboxCount": "{count} in inbox",
   "orchestration.gateReject": "Reject",
@@ -2079,16 +2080,22 @@ export const en = {
   "browser.frictionFree": "Frictionless launch",
   "browser.frictionFreeDesc":
     "Skip the CLI's “trust this folder?” prompt for app-launched agents where supported (currently Codex).",
+  "browser.closeFinishedWorkers": "Close finished workers",
+  "browser.closeFinishedWorkersDesc":
+    "When a coordinator agent's worker completes its task, close that worker's terminal a minute later — unless you are looking at it or it is working again. Only terminals an agent opened are closed; the worktree stays.",
   "browser.mcpAgents": "Agents",
   "browser.mcpAgentsDesc":
-    "Which agents get the tools when uxnan launches them, and what each launch is given. Others can be wired by hand below.",
+    "Which agents get the tools when uxnan launches them, and what each launch is given.",
   "browser.mcpAgentAria": "Set up the tools for {agent}",
-  "browser.mcpSnippet": "Manual config",
+  "browser.mcpOutside": "Agents outside Uxnan",
+  "browser.mcpOutsideDesc":
+    "Give an agent you start anywhere else the same tools: run its line once in a terminal. It points the agent at uxnan-cli mcp, which finds the running app on every call — no port or key in your config, so it keeps working after Uxnan restarts. Outside Uxnan it reaches every project; inside a Uxnan terminal, only that terminal's.",
+  "browser.mcpSnippet": "Any other MCP client",
   "browser.mcpSnippetDesc":
-    "Copy a ready-to-paste MCP server config to wire an agent yourself (e.g. one not listed above). Fill the agent-id header with the terminal's UXNAN_AGENT_ID the way that CLI expands variables — it is what scopes the agent to its project. That config lives in your own files, so it stays there until you remove it.",
+    "The standard mcpServers entry, for a client not listed above. It lives in your own files, so it stays there until you remove it.",
   "browser.mcpCopy": "Copy",
+  "browser.mcpCopyFor": "Copy the setup line for {agent}",
   "browser.mcpCopied": "Copied",
-  "browser.mcpWaiting": "Available once the app's local server is running.",
 
   // GitHub integration
   "source.title": "{provider}",

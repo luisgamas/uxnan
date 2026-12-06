@@ -387,8 +387,12 @@ pub fn run() {
             // The bundled `uxnan-cli`: a shim in the user's own shell, refreshed
             // on every start (see `control::cli`). Best-effort: a shim that
             // cannot be written is logged, never fatal — every terminal the app
-            // opens still gets the sidecar on its PATH.
+            // opens still gets the sidecar on its PATH. A development build
+            // never touches it: cargo puts its `uxnan-cli` next to the debug
+            // app, and re-pointing the person's shim at it would leave their
+            // shell talking to the `-dev` profile instead of their app.
             match crate::control::cli::bundled() {
+                Some(_) if cfg!(debug_assertions) => {}
                 Some(bundled) => {
                     if let Err(err) = crate::control::cli::ensure_shim(&bundled) {
                         crate::diagnostics::log(

@@ -318,7 +318,9 @@ switch above it takes away the `$BROWSER` shim, never the tools.
 | **Give launched agents the tools** | Master switch for registering the catalog — the `browser_*` tools among it — in the agents uxnan launches. Off → nothing is registered (the `/mcp` endpoint and `uxnan-cli` keep working). | On |
 | **Frictionless launch** | Skip the CLI's "trust this folder?" prompt where supported — currently Codex, via a per-folder `trust_level` seed in its config. Turn off to keep the native prompt. | On |
 | **Agents** | One row per supported agent — its mark, **what its launch is given** (`--mcp-config <file>`, `-c mcp_servers.uxnan-browser.*`, `OPENCODE_CONFIG_CONTENT`) and a switch. The hooks list shows the config file it writes; this one has none to show, which is the point. | All on |
-| **Copy config** | Copy a ready-to-paste MCP-server config (endpoint + token) to wire an agent by hand — e.g. one uxnan doesn't auto-configure. That config is yours: it lives in your files and keeps working outside uxnan while the app runs, until you remove it. | — |
+| **Close finished workers** | Close a coordinator's worker terminal a minute after its task completed ([control surface → *The `orchestrate` group*](./control-api.md#the-orchestrate-group-a-coordinator-drives-a-run)). | Off |
+| **Agents outside Uxnan** | One line per wired agent, run once in a shell, that gives an agent you start anywhere else the same tools through `uxnan-cli mcp` — no port or token in your config, so it keeps working after Uxnan restarts ([control surface → *Calling from outside Uxnan*](./control-api.md#calling-from-outside-uxnan)). | — |
+| **Any other MCP client** | The standard `mcpServers` entry running `uxnan-cli mcp`, for a client not listed. That config is yours: it lives in your files until you remove it. | — |
 
 ### Which agents are auto-configured, and why not the rest
 
@@ -341,8 +343,8 @@ The others are not, each for a concrete reason:
   no per-launch flag or environment.
 
 All of them still get the `$BROWSER` shim and the `curl` route above, and any of them
-can be wired by hand from the copy-paste snippet in Settings — that config is the
-user's own, so removing it is their call too.
+can be wired by hand with its line under *Agents outside Uxnan* (`uxnan-cli mcp`) —
+that config is the user's own, so removing it is their call too.
 
 ### Adding another agent
 

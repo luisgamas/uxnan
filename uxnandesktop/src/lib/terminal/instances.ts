@@ -196,6 +196,16 @@ export function ptyRunning(id: string): boolean {
   return readyPtys.has(id);
 }
 
+/** When the person last typed (or pasted) into each terminal, epoch ms. Not
+ *  reactive: it is asked at the moment something wants to type into the same
+ *  prompt — a note to a coordinator must never land in a half-written line. */
+const inputAt = new Map<string, number>();
+
+/** When the person last typed into terminal `id` (epoch ms), if ever. */
+export function lastUserInput(id: string): number | undefined {
+  return inputAt.get(id);
+}
+
 /** Serialize a live instance's parsed screen + last `scrollback` lines as ANSI
  *  (for workspace sleep and the close-time snapshot). `null` when the instance
  *  doesn't exist or serialization throws. */
@@ -307,6 +317,7 @@ export function disposeInstance(id: string): void {
   registry.delete(id);
   forgetHidden(inst);
   readyPtys.delete(id);
+  inputAt.delete(id);
   forgetJunctionBlock(id);
   if (inst.launchTimer) clearTimeout(inst.launchTimer);
   for (const dispose of inst.disposables.splice(0)) {
@@ -708,7 +719,10 @@ async function createInstance(
   // dropped and the shell would hang forever without printing its prompt. With
   // instances there is also never a snapshot replay, so every reply xterm emits
   // belongs to the live shell — no suppression window needed.
-  const dataSub = term.onData((data) => void ptyWrite(data));
+  const dataSub = term.onData((data) => {
+    inputAt.set(id, Date.now());
+    void ptyWrite(data);
+  });
   inst.disposables.push(() => dataSub.dispose());
 
   // Kitty/CSI-u protocol negotiation: an app enables/queries it via these

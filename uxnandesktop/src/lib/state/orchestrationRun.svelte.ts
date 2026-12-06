@@ -23,7 +23,10 @@ import {
 import { registerFlush } from "./flushRegistry";
 import { terminals } from "./terminals.svelte";
 import { agentStatus } from "./agentStatus.svelte";
+import { agentMonitor } from "./agentMonitor.svelte";
 import { orchestration } from "./orchestration.svelte";
+import { bridge } from "$lib/bridge/client.svelte";
+import { lastUserInput } from "$lib/terminal/instances";
 import { app } from "./app.svelte";
 import { projects } from "./projects.svelte";
 import { LOCAL_TARGET } from "$lib/target";
@@ -35,7 +38,7 @@ import {
 } from "$lib/resources/policy";
 import { notify } from "$lib/notify";
 import { i18n } from "$lib/i18n";
-import type { OrchestratorAgent } from "$lib/orchestration";
+import { SETTLE_MS, type OrchestratorAgent } from "$lib/orchestration";
 import { buildExampleRun, type ExampleStepSpec } from "$lib/orchestration/examples";
 import {
   ackInbox,
@@ -47,10 +50,14 @@ import {
   isDriven,
   isStepTerminal,
   nextStatusForPending,
+  pendingWake,
   postInbox,
   resolveTemplate,
   stepsById,
+  stuckReason,
   validateRun,
+  wakeChannel,
+  wakeNote,
   workerPreamble,
   type GateDecision,
   type InboxItem,
@@ -114,6 +121,28 @@ const MAX_HOLD_MS = 12000;
  *  (an agent without the tools) still completes, after this. */
 const REPORT_GRACE_MS = 60_000;
 
+/** A note to a coordinator waits until the person has not typed into its
+ *  terminal for this long: it must never land in a half-written line. */
+const WAKE_TYPING_QUIET_MS = 10_000;
+
+/** After a note could not be delivered (a dead PTY, the bridge away), the
+ *  next attempt waits this long. */
+const WAKE_RETRY_MS = 30_000;
+
+/** A worker stopped at its prompt for an approval or an answer this long is
+ *  reported to its coordinator — once per dispatch. Long enough for a person
+ *  at the screen to answer first. */
+const STUCK_WAITING_MS = 60_000;
+
+/** A worker that reads busy but whose hooks and terminal have said nothing for
+ *  this long is reported as making no progress — once per dispatch. */
+const STUCK_QUIET_MS = 10 * 60_000;
+
+/** With Settings' *close finished workers* on, a worker's terminal is closed
+ *  this long after its task completed — time for a person to read its last
+ *  screen. */
+const CLOSE_AFTER_MS = 60_000;
+
 /** Agent routing types uxnan registers the orchestration MCP tools with at launch
  *  (mirror of `mcpinject::AGENTS`). Only these can be nudged to call
  *  `orchestration_report_result`; for any other agent we never mention MCP, so a
@@ -155,6 +184,16 @@ class OrchestrationRunStore {
   /** Worker tasks seen idle since (epoch ms, keyed `runId/stepId`): the
    *  report grace clock. */
   private idleSince = new Map<string, number>();
+  /** Worker tasks whose agent has been `waiting` since (epoch ms, keyed
+   *  `runId/stepId`): the stuck-on-approval clock. */
+  private waitingSince = new Map<string, number>();
+  /** Stuck reports already posted (`runId/stepId/dispatch/reason`): each is
+   *  posted once. */
+  private stuckReported = new Set<string>();
+  /** Runs whose coordinator note failed, and when to try again (epoch ms). */
+  private wakeRetryAt = new Map<string, number>();
+  /** Finished workers' terminals waiting to be closed, by tab id. */
+  private closeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   // --- Derived views (for the UI) ------------------------------------------
 
@@ -286,13 +325,18 @@ class OrchestrationRunStore {
 
   /** Create a run a coordinator drives: running from the start, empty, and
    *  finished only by `finishRun`. `coordinator` is the driving agent's
-   *  terminal id (absent when a person drives it from `uxnan-cli`). */
-  createDriven(title: string, coordinator?: string): Run {
+   *  terminal id, `coordinatorChat` its chat when the bridge runs it — both
+   *  absent when a person or an outside agent drives it from `uxnan-cli`. They
+   *  are where the coordinator is told that its inbox has something. */
+  createDriven(title: string, coordinator?: string, coordinatorChat?: string): Run {
     const now = Date.now();
     const run: Run = {
       ...createRun(crypto.randomUUID(), title.trim() || "Driven run", now),
       status: "running",
-      driven: coordinator ? { coordinator } : {},
+      driven: {
+        ...(coordinator ? { coordinator } : {}),
+        ...(!coordinator && coordinatorChat ? { coordinatorChat } : {}),
+      },
       inbox: [],
       inboxSeq: 0,
     };
@@ -444,6 +488,12 @@ class OrchestrationRunStore {
       this.schedulePersist();
     }
     const messages = [...(run.inbox ?? [])];
+    // The coordinator has now seen everything posted so far: a later message
+    // is what the next note announces.
+    if (run.driven && (run.driven.readSeq ?? 0) < (run.inboxSeq ?? 0)) {
+      run.driven = { ...run.driven, readSeq: run.inboxSeq ?? 0 };
+      this.schedulePersist();
+    }
     return { messages, acked: before - messages.length };
   }
 
@@ -521,6 +571,7 @@ class OrchestrationRunStore {
     if (step.status === "completed") {
       const text = step.output || (step.outcome ? "" : "(the worker went idle without reporting; no output captured)");
       this.post(run, { type: "worker_done", stepId: step.id, dispatchId: step.dispatchId, text }, now);
+      if (step.kind === "interactive" && step.target.tabId) this.scheduleClose(step.target.tabId);
     } else if (step.status === "failed") {
       this.post(run, { type: "worker_failed", stepId: step.id, dispatchId: step.dispatchId, text: step.error ?? "" }, now);
     } else if (step.status === "ready" && step.error) {
@@ -727,6 +778,9 @@ class OrchestrationRunStore {
     for (const k of this.notifiedGates) if (k.startsWith(prefix)) this.notifiedGates.delete(k);
     for (const k of this.blockedSince.keys()) if (k.startsWith(prefix)) this.blockedSince.delete(k);
     for (const k of this.idleSince.keys()) if (k.startsWith(prefix)) this.idleSince.delete(k);
+    for (const k of this.waitingSince.keys()) if (k.startsWith(prefix)) this.waitingSince.delete(k);
+    for (const k of this.stuckReported) if (k.startsWith(prefix)) this.stuckReported.delete(k);
+    this.wakeRetryAt.delete(runId);
   }
 
   private resetStep(s: RunStep): void {
@@ -822,6 +876,13 @@ class OrchestrationRunStore {
           changed = true;
           this.announce(run, s, now);
         }
+      }
+
+      // 2b) A driven run: report workers that are stuck, then tell an idle
+      //     coordinator that its inbox has something.
+      if (isDriven(run) && run.status === "running") {
+        if (this.watchWorkers(run, now)) changed = true;
+        if (this.wakeCoordinator(run, now)) changed = true;
       }
 
       // 3) Dispatch ready/blocked steps up to the concurrency cap. `occupied`
@@ -1101,6 +1162,132 @@ class OrchestrationRunStore {
     this.changed();
   }
 
+  /** Report, once per dispatch and reason, the workers of a driven run that
+   *  need their coordinator: stopped at their prompt for an approval or an
+   *  answer, or busy with no sign of progress. Returns whether anything was
+   *  posted. */
+  private watchWorkers(run: Run, now: number): boolean {
+    let posted = false;
+    for (const s of run.steps) {
+      const k = this.key(run.id, s.id);
+      if (s.status !== "running" || s.kind !== "interactive" || !s.target.tabId || !s.dispatchId) {
+        this.waitingSince.delete(k);
+        continue;
+      }
+      const tabId = s.target.tabId;
+      const live = agentStatus.get(tabId);
+      if (live?.status === "waiting") {
+        if (!this.waitingSince.has(k)) this.waitingSince.set(k, now);
+      } else {
+        this.waitingSince.delete(k);
+      }
+      const reason = stuckReason({
+        status: live?.status,
+        waitingSince: this.waitingSince.get(k),
+        lastProgressAt: Math.max(live?.lastUpdate ?? 0, agentMonitor.lastOutput(tabId) ?? 0, s.startedAt ?? 0),
+        now,
+        waitingAfterMs: STUCK_WAITING_MS,
+        quietAfterMs: STUCK_QUIET_MS,
+      });
+      if (!reason) continue;
+      const once = `${k}/${s.dispatchId}/${reason}`;
+      if (this.stuckReported.has(once)) continue;
+      this.stuckReported.add(once);
+      const text =
+        reason === "waiting"
+          ? `waiting at its prompt for an approval or an answer for ${Math.round((now - (this.waitingSince.get(k) ?? now)) / 60_000) || 1} min${live?.tool ? ` (tool: ${live.tool})` : ""}. Read its screen (terminal_read, terminal id:${tabId}) and answer it with agent_send (force), or leave it to the person.`
+          : `no progress for ${Math.round(STUCK_QUIET_MS / 60_000)} min: its hooks and its terminal have been silent. Read its screen (terminal_read, terminal id:${tabId}) to see why.`;
+      this.post(run, { type: "worker_stuck", stepId: s.id, dispatchId: s.dispatchId, text }, now);
+      posted = true;
+    }
+    return posted;
+  }
+
+  /** Tell a driven run's coordinator that its inbox has something — one short
+   *  note per batch (`pendingWake`), so it can end its turn instead of polling.
+   *  A terminal coordinator gets it typed at its prompt only while it is idle
+   *  there (`idleAtPrompt`); a chat coordinator gets it as a message, which the
+   *  bridge queues behind a running turn. Returns whether the run changed.
+   *  FOR-DEV: verified live with stand-in agents only — a run per wired CLI as
+   *  the coordinator, and a bridge-run chat coordinator, are owed (`FOR-DEV.md`
+   *  → *Control surface* → *Coordinator notes with every real agent*). */
+  private wakeCoordinator(run: Run, now: number): boolean {
+    const items = pendingWake(run);
+    if (!items || !run.driven) return false;
+    const retry = this.wakeRetryAt.get(run.id);
+    if (retry !== undefined && now < retry) return false;
+    const channel = wakeChannel(run);
+    const text = wakeNote(run, items);
+    const before = run.driven.wokeSeq;
+    const failed = () => {
+      const fresh = this.runById(run.id);
+      if (fresh?.driven) fresh.driven = { ...fresh.driven, wokeSeq: before };
+      this.wakeRetryAt.set(run.id, Date.now() + WAKE_RETRY_MS);
+    };
+    if (channel === "terminal") {
+      const tabId = run.driven.coordinator ?? "";
+      if (!this.idleAtPrompt(tabId, now)) return false;
+      run.driven = { ...run.driven, wokeSeq: run.inboxSeq ?? 0 };
+      void invoke("pty_paste_submit", { id: tabId, text }).catch(failed);
+      return true;
+    }
+    if (channel === "chat") {
+      const threadId = run.driven.coordinatorChat ?? "";
+      run.driven = { ...run.driven, wokeSeq: run.inboxSeq ?? 0 };
+      void bridge.call("turn/send", { threadId, text }).catch(failed);
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether a terminal agent sits idle at its prompt, so a note can be typed
+   *  there without interrupting anything: its own hooks say its turn is
+   *  `done` (not working, not waiting on a question), its screen has settled,
+   *  the person has not typed into it lately, and nothing else is queued for
+   *  it. An agent with no hooks is never typed into — nothing says it is idle. */
+  private idleAtPrompt(tabId: string, now: number): boolean {
+    const tab = terminals.findTab(tabId);
+    if (!tab || tab.kind !== "terminal" || tab.exited) return false;
+    if (agentStatus.get(tabId)?.status !== "done") return false;
+    const out = agentMonitor.lastOutput(tabId);
+    if (out !== undefined && now - out < SETTLE_MS) return false;
+    const typed = lastUserInput(tabId);
+    if (typed !== undefined && now - typed < WAKE_TYPING_QUIET_MS) return false;
+    return orchestration.pendingFor(tabId) === 0;
+  }
+
+  /** With Settings' *close finished workers* on, close a worker's terminal a
+   *  minute after its task completed. */
+  private scheduleClose(tabId: string): void {
+    if (!app.settings.control?.closeFinishedWorkers) return;
+    clearTimeout(this.closeTimers.get(tabId));
+    this.closeTimers.set(
+      tabId,
+      setTimeout(() => {
+        this.closeTimers.delete(tabId);
+        void this.closeWorker(tabId);
+      }, CLOSE_AFTER_MS),
+    );
+  }
+
+  /** Close a finished worker's terminal — only one the surface opened, whose
+   *  agent is at rest, that the person is not looking at, and that no running
+   *  task uses again. Anything else is left open: closing what someone is
+   *  using is theirs to do. */
+  private async closeWorker(tabId: string): Promise<void> {
+    if (!app.settings.control?.closeFinishedWorkers) return;
+    const tab = terminals.findTab(tabId);
+    if (!tab || tab.kind !== "terminal" || tab.origin !== "control") return;
+    const status = agentStatus.get(tabId)?.status;
+    if (status === "working" || status === "blocked" || status === "waiting") return;
+    if (terminals.activePtyId() === tabId) return;
+    const reused = this.runs.some((r) =>
+      r.steps.some((s) => s.status === "running" && s.target.tabId === tabId),
+    );
+    if (reused) return;
+    await terminals.closeTabAnywhere(tabId).catch(() => {});
+  }
+
   /** Completion detection for a running interactive step. Returns whether the
    *  step's state changed. The target agent going busy is remembered; once it
    *  goes idle again (precise hook `done`/`waiting`, or coarse output activity
@@ -1130,6 +1317,13 @@ class OrchestrationRunStore {
     const k = this.key(run.id, step.id);
     if (busy) {
       this.sawBusy.add(k);
+      this.idleSince.delete(k);
+      return false;
+    }
+    // A coordinator's worker stopped at its prompt for an approval or an
+    // answer has not finished its task: it is stuck (`watchWorkers` reports
+    // it), and must not be completed by the report grace.
+    if (precise === "waiting" && isDriven(run)) {
       this.idleSince.delete(k);
       return false;
     }

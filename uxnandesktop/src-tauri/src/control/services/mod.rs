@@ -16,6 +16,7 @@ pub mod host;
 pub mod orchestration;
 pub mod project;
 pub mod run;
+pub mod source;
 pub mod status;
 pub mod terminal;
 pub mod ui;

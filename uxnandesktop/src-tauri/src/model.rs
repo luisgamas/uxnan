@@ -802,6 +802,12 @@ pub struct ControlSettings {
     /// so a project can opt out of being read even with the `converse` group on.
     #[serde(default)]
     pub terminal_read_disabled_projects: Vec<String>,
+    /// Close a coordinator's worker terminal a minute after its task
+    /// completed (the window's run engine does it; Settings → Browser → Agent
+    /// tools). Off by default: a finished worker's screen is the person's to
+    /// read until they say otherwise.
+    #[serde(default)]
+    pub close_finished_workers: bool,
 }
 
 /// Where the ADE puts a new worktree (spec `02c` §2.1) — the workspace

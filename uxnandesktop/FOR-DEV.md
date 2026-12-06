@@ -39,12 +39,12 @@ runtime copied, verified, to a per-user folder and run as the user's service
 from the first launch, updated with the app, switched atomically with rollback
 (`bridgeclient/runtime.rs`, `docs/bridge-runtime.md`) — and **a welcome tour
 that leaves it ready**: the agents found turned on (one owner with Settings →
-Agents) and a phone paired with the running bridge's QR. 1,216 Rust tests (771 unit in the app crate + 18 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 11 in `uxnan-cli` + 317
+Agents) and a phone paired with the running bridge's QR. 1,236 Rust tests (773 unit in the app crate + 24 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 19 in `uxnan-cli` + 321
 in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (29 against the daemon itself) + 51
 integration), of which 56 are ignored probes that need something real to talk to
 (one copies and runs a built bridge runtime, 48 live SSH probes — 3 of them against a **Linux host in a
 container**, `npm run test:ssh:linux` — and 7 supervised live
-GitHub tests) + 2,208 frontend Vitest tests across two
+GitHub tests) + 2,290 frontend Vitest tests across two
 projects — pure logic and **Svelte
 component tests** — plus a **real E2E suite** (WebdriverIO + tauri-driver: 8
 journeys, 24 tests, green on Windows, plus an opt-in GitHub journey pending its
@@ -789,11 +789,6 @@ leaving it alone.
       offered it, and the phone has no button. **Where:** `src/lib/source/fixWithAgent.ts`
       (a `pty_paste_submit` path) and a bridge method the phone can call. Needs a
       decision on routing (which terminal agent receives it).
-- [ ] **Expose the neutral reads on the control surface** (`uxnan-cli` / MCP): today
-      no GitHub read is there, so nothing was renamed; `source/context`,
-      `source/change/view`, `source/review-threads` and `source/pipeline/log` would let
-      an agent outside Uxnan fetch the same bounded inputs. Proposal only — adding an
-      entry means regenerating the external control skill's catalog.
 
 **GitHub — open items:**
 
@@ -1094,8 +1089,50 @@ detail opens with who drives it (agent + tab, reveal button; "from a shell"
 for `uxnan-cli`; outcome + summary once finished) and its inbox — the
 unacknowledged messages, by kind, step, dispatch and text — and its card in
 the list says `driven · N in inbox` (`RunInbox.svelte`, 4 component tests).
+**Group `orchestrate` v3 — the coordinator is told, not polled:** one note per
+batch of unread inbox messages (`pendingWake` / `wakeNote`, `run.ts`), typed at
+a terminal coordinator's prompt only while its hooks say `done`, its screen has
+settled, nobody typed there for 10 s and nothing is queued; sent as a chat
+message to a chat coordinator (bound at `run/create` to the one conversation in
+the caller's folder with a turn running); `run/create` answers `notify`;
+`worker_stuck` for a worker `waiting` 1 min or quiet 10 min, once per dispatch
+and reason, and a `waiting` worker is no longer completed by the grace;
+`settings.control.closeFinishedWorkers` (Settings switch, off by default)
+closes a finished worker's terminal a minute later. Measured live with
+stand-in agents: note at the prompt 103–133 ms after the report (median 115,
+n = 8) versus 240 calls/hour for a polling coordinator. **Read group — CI:**
+`source/show`, `change/list|checks|threads` over the neutral source layer,
+redacted and bounded, live-checked against GitHub. **Outside agents:**
+`uxnan-cli mcp` (stdio, re-discovers the app per call; one MCP message layer
+shared with the app in `uxnan_control_protocol::mcp`), the per-agent setup
+lines in Settings (the window no longer receives the token), and
+`uxnan-cli skills install` (a thin `uxnan-control` stub per installed agent).
 
 ### Still pending
+- [ ] **Coordinator notes with every real agent, on every surface.** The note was
+      verified live with stand-in agents that report through `/hook`, and by
+      tests for both channels; not yet with each wired CLI as the coordinator —
+      the paste lands in Claude Code, Codex, OpenCode, Pi, Antigravity, Grok and
+      Zero TUIs the way `agent/send` does, but whether each one's `done` arrives
+      promptly enough (and Zero, which has no hooks, is never typed into — it can
+      only coordinate with `inbox check --wait`) needs a run per agent. The chat
+      channel (`turn/send` to the coordinator's thread) has no live run yet: it
+      needs a bridge-run coordinator calling `run/create`. **Where:**
+      `state/orchestrationRun.svelte.ts` → `wakeCoordinator`. Unblocked; a
+      cheap real turn per agent in a scratch project.
+- [ ] **`skills install` — live listing for Antigravity, Grok and OpenCode.** The
+      stub was listed live by Claude Code, Codex, Pi and Zero from a scratch
+      `HOME`; Antigravity needs a sign-in there, Grok an ACP session and OpenCode
+      2 its managed service (one already runs for the person), so their folders
+      (`~/.gemini/config/skills`, `~/.grok/skills`, `~/.config/opencode/skills`)
+      come from their own documentation and the bridge's command scan, not from a
+      listing. Same for OpenCode 2's `mcp list` health check of `uxnan-cli mcp`.
+      **Where:** `crates/uxnan-cli/src/skills.rs` (`AGENTS`). Needs a signed-in
+      disposable profile per CLI.
+- [ ] **The published `uxnan-control` skill as a stub.** `skills install` writes
+      the stub the published skill can become (see `docs/control-api.md` → *For
+      the agent*); the skills repository still carries the regenerated catalog.
+      A maintainer decision, in that repository.
 - [ ] **The Windows shim on uninstall.** The app keeps a copy of `uxnan-cli`
       in `%LOCALAPPDATA%\uxnan\bin` and adds that folder to the user `PATH`
       once (`control::cli`); the NSIS/MSI uninstallers do not remove either.
@@ -1998,7 +2035,7 @@ when an announced state exceeds the evidence. Announced today: **Windows
   (Vitest) + vite build + cargo fmt/clippy/test. CI covers `{ubuntu, windows,
   macos-15}` (via `verify-desktop.yml`'s `os-list` input; one Apple Silicon leg —
   Intel runners are being retired and the code is arch-identical); the release gate
-  keeps the default `{ubuntu, windows}`. 1,216 Rust + 2,208 Vitest tests (both
+  keeps the default `{ubuntu, windows}`. 1,236 Rust + 2,290 Vitest tests (both
   projects: pure logic and components). E2E has its own **dispatch-only** Windows
   workflow (`e2e-desktop.yml`), outside the required gate — and it does not pass
   on a hosted runner at all: E2E is a local layer, for the measured reason in the

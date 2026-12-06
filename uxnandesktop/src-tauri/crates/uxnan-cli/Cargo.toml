@@ -23,3 +23,9 @@ clap = { version = "4", default-features = false, features = ["std", "derive", "
 # base64 the protocol carries it in. Already in the workspace through the app;
 # pure Rust, MIT/Apache-2.0.
 base64 = "0.22"
+
+[dev-dependencies]
+# The stdio MCP test (`tests/mcp_stdio.rs`) writes a discovery file naming the
+# test process itself, which needs that process's start time — read the way
+# the client checks it. Already in the workspace through the client.
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }

@@ -704,7 +704,7 @@ mensaje completo a una conversacion del bridge, que el bridge encola tras el tur
 en curso y todos sus clientes ven; `chat/read`: los ultimos turnos de una conversacion (mensaje, respuesta y pasos, con redaccion; por turno sus 100 pasos mas nuevos, leidos de los resumenes del bridge con `turn/steps`, tras una linea `… N earlier steps` si hubo mas); `chat/wait --for idle|waiting`, maximo 15 s por llamada — con `chat/start` en `create` (una conversacion nueva con un agente del bridge en un worktree, visible en una pestana y en el telefono), `chat/list` en `read` y `chat/open` en
 `ui`, por el cliente del bridge de la app y acotados como todo lo demas: una
 conversacion cuya carpeta queda fuera del alcance es *scope denied*) y
-`orchestrate` v2 (`run/create|finish`, `task/create|list|update`, `worker/start`, `inbox/check`, `question/ask|answer`, `orchestration/reportResult|reportProgress` — una corrida conducida por un agente coordinador, §3.9). La nomenclatura `dominio/verbo` es la del contrato del bridge (`shared/`),
+`orchestrate` v3 (`run/create|finish`, `task/create|list|update`, `worker/start`, `inbox/check`, `question/ask|answer`, `orchestration/reportResult|reportProgress` — una corrida conducida por un agente coordinador, al que se **avisa** en vez de que sondee, §3.9). En `read` estan ademas `source/show` y `change/list|checks|threads`: el change request de la rama de un worktree, sus checks con la cola del log de los jobs fallidos y sus hilos de revision sin resolver, por la capa neutral de proveedores (GitHub, GitLab) que usa la ventana — solo lectura, con redaccion, y el texto ajeno marcado como datos, nunca instrucciones. Un agente **fuera** de Uxnan se configura una sola vez con `uxnan-cli mcp`, servidor MCP por stdio que encuentra la app en cada llamada (descubrimiento por entorno o por `control.json`, con el token y el alcance de siempre) y por eso sobrevive a los reinicios; `initialize` y `tools/list` salen del mismo codigo que la ruta `/mcp` de la app (`uxnan_control_protocol::mcp`). `uxnan-cli skills install` escribe, por orden explicita de la persona, un skill `uxnan-control` minimo que remite a `uxnan-cli skills get control` en la carpeta de skills de cada agente instalado. La nomenclatura `dominio/verbo` es la del contrato del bridge (`shared/`),
 para que la union de ambos mundos (029/030) sea mecanica. Los **selectores**
 (`current`, `id:`, `path:`, `branch:`, `name:`) evitan copiar ids del sidebar;
 `current` se ancla en el `UXNAN_AGENT_ID` del llamador, asi que solo existe
@@ -787,7 +787,7 @@ El archivo de Claude vive en `<app-data>/mcp/claude-<puerto>.json` y lleva el pu
 
 **Por que se sustituyo la escritura en la config global de usuario:** era una unica entrada, persistente y compartida, con dos fallos observados. (1) Fuera de uxnan no era inocua: Codex valida `bearer_token_env_var` al arrancar y aborta la fase MCP con *«Environment variable UXNAN_MCP_TOKEN for MCP server 'uxnan-browser' is not set»* en **cada** ejecucion. (2) La entrada llevaba el puerto de una instancia, asi que una **segunda** ventana de uxnan la sobrescribia y rompia los agentes de la primera desde dentro. Al arrancar, el ADE hace un **barrido de limpieza** (solo eliminacion, `sweep_legacy`) que borra esa entrada de las siete configs de usuario que versiones anteriores pudieron escribir.
 
-**Ajustes (Settings → Browser → *Herramientas para agentes (MCP)*):** interruptor maestro `mcp_enabled`, interruptores por agente (`mcp_disabled_agents`) y `friction_free` — que es lo unico que sigue tocando la config propia del usuario: la semilla por-carpeta `[projects."<cwd>"] trust_level = "trusted"` en `~/.codex/config.toml` para que Codex no pregunte por la carpeta (silenciosa, desactivable). Con `mcp_enabled` en off no se registra nada; el endpoint `/mcp` y `uxnan-cli` siguen funcionando, y el snippet copiable (con la cabecera de id de agente a rellenar) sirve para cablear a mano. El grupo es **independiente del interruptor maestro del navegador integrado**: apagar el navegador retira el shim `$BROWSER`, nunca el catalogo (`browser_open` manda entonces la URL al navegador del sistema y responde `routed: "external"`; las tools que necesitan una pagina no encuentran ninguna). Las claves siguen en `BrowserSettings`, de donde el cableado nacio.
+**Ajustes (Settings → Browser → *Herramientas para agentes (MCP)*):** interruptor maestro `mcp_enabled`, interruptores por agente (`mcp_disabled_agents`) y `friction_free` — que es lo unico que sigue tocando la config propia del usuario: la semilla por-carpeta `[projects."<cwd>"] trust_level = "trusted"` en `~/.codex/config.toml` para que Codex no pregunte por la carpeta (silenciosa, desactivable). Con `mcp_enabled` en off no se registra nada; el endpoint `/mcp` y `uxnan-cli` siguen funcionando. Para un agente que Uxnan no lanza, *Agentes fuera de Uxnan* da la linea `mcp add` de cada agente cableado con `uxnan-cli mcp` (sin puerto ni token: la ventana ya no recibe el token), y *Cerrar los workers que terminan* (`settings.control.closeFinishedWorkers`, apagado por defecto) cierra la terminal de un worker un minuto despues de completar su tarea (§3.9). El grupo es **independiente del interruptor maestro del navegador integrado**: apagar el navegador retira el shim `$BROWSER`, nunca el catalogo (`browser_open` manda entonces la URL al navegador del sistema y responde `routed: "external"`; las tools que necesitan una pagina no encuentran ninguna). Las claves siguen en `BrowserSettings`, de donde el cableado nacio.
 
 **Primer mensaje y espera.** Un `prompt` encolado al lanzar un agente (`worktree/create`, `terminal/create`) sale de la cola de backpressure solo cuando la terminal **ya dibujo y se asento** (`readyToReceive`, `src/lib/orchestration.ts`: salida vista al menos una vez y quieta ≥ 1,5 s; un agente ocupado se retiene hasta el tope de 12 s) — pegar en una shell que aun arranca el agente pierde el mensaje. Y `agent/wait` sobre una pestana que la ventana da por abierta pero cuyo PTY aun no existe lee *no reportado*, no `exit`.
 
@@ -1063,7 +1063,7 @@ agentes** corriendo **o** cuando existe alguna corrida):
   Y nunca se entrega a una terminal que **aun no dibujo y se asento**
   (`readyToReceive`): pegar en una shell que arranca el agente pierde el mensaje.
 
-### 3.9 Corridas conducidas por un coordinador (grupo `orchestrate` v2)
+### 3.9 Corridas conducidas por un coordinador (grupo `orchestrate` v3)
 
 > **Estado: IMPLEMENTADO.** Sin motor paralelo: una corrida conducida **es** una
 > corrida, sus tareas **son** pasos, la pregunta de un worker **es** una compuerta,
@@ -1100,7 +1100,39 @@ agentes** corriendo **o** cuando existe alguna corrida):
   `status` (progreso, o "intento n fallo; la tarea vuelve a ready"). Un mensaje
   permanece hasta el `ack`; un reinicio no pierde nada. `inbox/check --wait` duerme
   en el notificador de cambios de la app (`control_notify` desde la ventana, el mismo
-  `AppState.agent_changes` de `agent/wait`), ≤15 s por llamada, sin sondeo.
+  `AppState.agent_changes` de `agent/wait`), ≤15 s por llamada — para quien nadie
+  puede avisar (una shell, un agente fuera de Uxnan); un coordinador avisable no
+  sondea (siguiente punto). `worker_stuck` se suma a los tipos (ver *Workers
+  atascados*).
+- **Aviso al coordinador (v3).** El motor (`orchestrationRun.svelte.ts`, en cada
+  tick mientras hay corridas activas) manda al coordinador **una nota corta** cuando
+  la bandeja tiene mensajes que no leyo — la corrida, cuantos mensajes de que tipos y
+  tareas y como leerlos; nunca el texto de un worker. `Run.driven` guarda
+  `coordinatorChat` (ademas de `coordinator`), `readSeq` (hasta donde leyo: lo mueve
+  cada `inbox/check`) y `wokeSeq` (hasta donde aviso). Una nota por lote: no sale otra
+  mientras la anterior siga sin leer (`pendingWake`, puro en `run.ts`). A un
+  coordinador en **terminal** se le escribe en su prompt por el mismo
+  pegar-y-enviar de `agent/send`, solo si esta ocioso: sus hooks dicen `done` (no
+  `working` ni `waiting`), su pantalla se asento, la persona no tecleo en ella en
+  10 s y no hay nada encolado para el; un agente sin hooks nunca recibe la nota.
+  A un coordinador en **chat** (lo creo un agente que corre el bridge: el backend
+  toma la unica conversacion de la carpeta del llamador con un turno en curso; con
+  dos, ninguna) se le manda como mensaje del chat, que el bridge encola tras su
+  turno. Una nota que no se entrega se reintenta a los 30 s. `run/create` responde
+  `notify` (`terminal`, `chat` o `none`). Medido con agentes sustitutos: 103–133 ms
+  entre el reporte del worker y la nota en el prompt (mediana 115 ms, n = 8), frente
+  a 240 llamadas por hora de un coordinador que sondea con `--wait`.
+- **Workers atascados.** Un worker cuyos hooks dicen `waiting` (aprobacion o
+  pregunta en su prompt) durante 1 minuto, o que lee ocupado sin que sus hooks ni su
+  terminal digan nada en 10 minutos, se publica como `worker_stuck` — una vez por
+  despacho y motivo (`stuckReason`, puro) — con como mirarlo (`terminal/read`) y
+  responder (`agent/send` con `force`). Un worker en `waiting` no se completa por la
+  gracia de 60 s: detenerse en una aprobacion no es terminar.
+- **Cierre de workers terminados.** Con `settings.control.closeFinishedWorkers`
+  (apagado por defecto), la terminal de un worker se cierra un minuto despues de que
+  su tarea se completo — solo una pestaña que abrio la superficie, con el agente en
+  reposo, que la persona no esta mirando y que ninguna tarea en curso reusa. La de
+  un worker que fallo queda, para leerla.
   **En la consola**, el detalle de una corrida conducida (`RunInbox.svelte`)
   muestra quien la conduce — el agente y la pestana del coordinador, con un
   boton para revelarla; "desde una shell" cuando la conduce `uxnan-cli`; el

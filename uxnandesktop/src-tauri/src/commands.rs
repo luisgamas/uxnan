@@ -744,22 +744,23 @@ pub async fn pty_create(
     Ok(created)
 }
 
-/// Runtime info for the browser MCP: the live `/mcp` endpoint + token (for the
-/// Settings copy-paste snippet) and the catalog of agents the ADE registers per
-/// launch, each carrying the exact arguments to append to its command line.
-/// `endpoint`/`token` are `None` until the hook server is listening.
+/// Runtime info for the agent tools (MCP): the live `/mcp` endpoint, the
+/// catalog of agents the ADE registers per launch — each carrying the exact
+/// arguments to append to its command line — and the `uxnan-cli` an agent
+/// Uxnan does not launch is configured with (`uxnan-cli mcp`, Settings'
+/// one-time setup lines). `endpoint` is `None` until the hook server is
+/// listening. No token leaves the backend: the outside setup holds none.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpInfo {
     pub endpoint: Option<String>,
-    pub token: Option<String>,
     pub token_env: String,
     pub server_name: String,
-    /// The header a launched agent sends with its terminal id, and the env var
-    /// it is expanded from — spelled out in the manual snippet.
-    pub agent_id_header: String,
-    pub agent_id_env: String,
     pub agents: Vec<crate::mcpinject::AgentInfo>,
+    /// How an outside agent's config runs `uxnan-cli`: the shim's absolute
+    /// path (stable across app updates), else the bundled binary's, else
+    /// `None` and the bare name is shown.
+    pub cli: Option<String>,
 }
 
 /// Return the browser MCP server coordinates + per-launch agent catalog. Used by
@@ -768,9 +769,7 @@ pub struct McpInfo {
 /// its `args` — to the command it types. The launch path asks again before
 /// every launch, so an OpenCode upgraded mid-session is launched the way its
 /// new version needs (the version is cached against the binary, so this costs
-/// a `stat` when nothing changed). The token is the
-/// app's own local loopback secret, surfaced only so the user can copy a
-/// ready-to-paste config for an agent the ADE doesn't auto-configure.
+/// a `stat` when nothing changed).
 #[tauri::command]
 pub async fn mcp_info(
     app: AppHandle,
@@ -805,24 +804,19 @@ pub async fn mcp_info(
         };
         return Ok(McpInfo {
             endpoint: endpoint.clone(),
-            // The host's token stays with the host's terminals.
-            token: None,
             token_env: crate::mcpinject::TOKEN_ENV.to_string(),
             server_name: crate::mcpinject::SERVER_NAME.to_string(),
-            agent_id_header: crate::mcpinject::AGENT_ID_HEADER.to_string(),
-            agent_id_env: crate::mcpinject::AGENT_ID_ENV.to_string(),
             agents: crate::mcpinject::agent_infos(
                 endpoint.as_deref(),
                 claude_config.as_deref(),
                 opencode_major,
             ),
+            // An outside agent on a host has no Uxnan to reach there.
+            cli: None,
         });
     }
     let hook = state.hook.read().await.clone();
-    let (endpoint, token) = match hook {
-        Some(h) => (Some(crate::mcpinject::mcp_endpoint(&h.url)), Some(h.token)),
-        None => (None, None),
-    };
+    let endpoint = hook.map(|h| crate::mcpinject::mcp_endpoint(&h.url));
     // Claude launches with a config file this window owns; make sure it exists
     // before its path is handed out (the flag is dropped when it can't be
     // written, never left pointing at nothing).
@@ -831,16 +825,16 @@ pub async fn mcp_info(
         .and_then(|e| crate::mcpinject::ensure_claude_config(&app, e));
     Ok(McpInfo {
         endpoint: endpoint.clone(),
-        token,
         token_env: crate::mcpinject::TOKEN_ENV.to_string(),
         server_name: crate::mcpinject::SERVER_NAME.to_string(),
-        agent_id_header: crate::mcpinject::AGENT_ID_HEADER.to_string(),
-        agent_id_env: crate::mcpinject::AGENT_ID_ENV.to_string(),
         agents: crate::mcpinject::agent_infos(
             endpoint.as_deref(),
             claude_config.as_deref(),
             crate::agentcli::opencode_major_version().await,
         ),
+        cli: crate::control::cli::shim()
+            .or_else(crate::control::cli::bundled)
+            .map(|p| p.to_string_lossy().into_owned()),
     })
 }
 
