@@ -443,8 +443,10 @@ export class ZeroAdapter extends BaseAgentAdapter {
     const cwd = options.cwd ?? this.#defaultCwd;
     const model = options.service ?? this.#defaultModel;
 
-    // FOR-DEV: Zero agent views are blocked because this ACP ignores MCP server
-    // advertisements and its sandbox denies loopback; bridge/FOR-DEV.md names the unblock.
+    // FOR-DEV: Zero agent views and shared links are blocked: this ACP ignores MCP
+    // server advertisements, its sandbox denies loopback to stdio servers, and its
+    // own HTTP MCP entries take a literal URL and headers; bridge/FOR-DEV.md names
+    // the decision.
     let rpc: NdjsonRpc;
     try {
       rpc = await this.#ensureAcp();

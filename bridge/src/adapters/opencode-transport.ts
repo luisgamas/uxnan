@@ -141,9 +141,12 @@ export class ServeProcess {
   }
 
   /**
-   * Whether a GET of `path` finds something: `false` on a 404, `true` on any
-   * 2xx. Throws on every other status, so an unreachable server is never read
-   * as "it does not exist".
+   * Whether a GET of `path` finds something: `false` on a 404 — or a 400, which
+   * is how 2.4.3 answers an id that is not shaped like one of its own (`ses_…`)
+   * and so can never have been issued by it (measured live: such a stored id
+   * used to read as "known" and then fail the turn on the access-mode PATCH,
+   * also 400) — `true` on any 2xx. Throws on every other status, so an
+   * unreachable server is never read as "it does not exist".
    */
   async exists(path: string): Promise<boolean> {
     if (!this.#baseUrl) throw new Error('opencode server not started');
@@ -152,7 +155,7 @@ export class ServeProcess {
       headers: { accept: 'application/json', ...this.#authHeader() },
     });
     await res.body?.cancel();
-    if (res.status === 404) return false;
+    if (res.status === 404 || res.status === 400) return false;
     if (!res.ok) throw new Error(`opencode GET ${path} -> ${res.status}`);
     return true;
   }

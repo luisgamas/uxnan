@@ -813,9 +813,9 @@ longer has is worse than no skill. What the update is, every time:
 | File | What changes |
 |---|---|
 | `references/catalog.md` | **regenerate**: `uxnan-cli skills get control --full > …/uxnan-control/references/catalog.md`. Never hand-edit it, and never hand-copy a single entry into it |
-| `SKILL.md` | the *Commands* block (the new `uxnan-cli` forms) and, when a group gains a subject, the *Capability groups* paragraph |
+| `SKILL.md` | the *Commands* block (the new `uxnan-cli` forms, `mcp` and `skills install` included) and, when a group gains a subject, the *Capability groups* paragraph |
 | `agents/openai.yaml` | `default_prompt` names what the skill can do; a new subject belongs in that list |
-| `references/workflows.md` | a recipe, when the new entries are a task someone would look up rather than one call |
+| `references/workflows.md` | a recipe, when the new entries are a task someone would look up rather than one call. It also carries, by hand, two things the catalog does not: the one-time `uxnan-cli mcp` line per agent (the table under *Calling from outside Uxnan* — keep the two equal) and the coordinator's rule to end its turn instead of polling (*The coordinator is told, not polled* above) |
 | `README.md` (repo root) | the skill's row, same reason as the prompt |
 
 ### A skill for an agent outside Uxnan — `uxnan-cli skills install`

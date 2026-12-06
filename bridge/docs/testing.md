@@ -207,6 +207,27 @@ reference vector and negative cases); pairing QR = Base64 of the UTF-8 JSON.
   `withdrawn` and its stored card carry `outcome`. Verified live 2026-10-31 with
   12- and 30-minute holds — results in [`agents.md`](./agents.md) → *How long a
   request can wait*.
+- **The whole bridge against a real agent — every agent.** Start a scratch
+  bridge (`startBridge({ baseDir, secretStore: new InMemorySecretStore() })` from
+  `dist/src/index.js`, `localControlEnabled`, the LAN, mDNS, push and relay of
+  the user's off), call `startLocalControl()`, read `local-control.json` from the
+  base directory and connect a WebSocket to `/control?client=desktop` with the
+  bearer token: that is the same JSON-RPC surface the apps use. In a scratch git
+  repository under `~/.uxnan-dev`, `thread/start` per agent, then `turn/send`
+  (answer `approvalResponse` for any approval card) and check: a turn that writes
+  two files → `turn/changes` lists both with their diff, `turn/undoChanges`
+  restores, and refuses after a later edit; stop the bridge, break the thread's
+  `agentSessionId` in its `thread.json`, start it again and ask for a fact planted
+  earlier (answered from the restored history); with `agentSharing` on and
+  `startLocalRelay` from `uxnan-relay/local` as the relay, ask for `share_publish`
+  of a file and open the link (`openSharePayload`); ask for a `view_show` table;
+  for a real failure read `Turn.usageLimit`. Run 2026-12-06 on all seven — the
+  n/N is in [`agents.md`](./agents.md) → *Live matrix through a scratch bridge*.
+  Pitfalls met: Grok's free allowance is one 600 000-token rolling window and a
+  turn costs ~20 000, so a loop of probes locks it for hours; an agent's config
+  holding a wrong `baseUrl` or an invalid stored key shows as an auth/404 error
+  (point `PI_CODING_AGENT_DIR` at a copy, or put the key in the environment, for
+  the run — never edit the user's own config).
 - **Codex live steps.** A turn that reads a file, searches and runs a command:
   each `stream/content/block` arrives `running` and again settled with the same
   `blockId`, and the stored turn holds one row per step (verified 2026-09-26).

@@ -372,8 +372,59 @@ names is the one in the table above, and the second column is what was run:
 | OpenCode | 2.4.3 | an unknown session id is answered by a fresh session that started from the restored history (`opencode/deepseek-v4.1-flash-free`) |
 | pi | 1.7.0 | `--session-id` of an unknown id opens a **new, empty** session (warning on stderr, `get_state` `messageCount: 0`), never an error; `set_model` / `set_thinking_level` switch the resident process in place (verified: one spawn across a model and effort change, the next reply carries the new model); the bridge's MCP extension (`pi-desktop-extension.ts`) still loads and a tool with a `$ref` / `enum` / `additionalProperties` schema is called (`openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`) |
 | Antigravity | 1.5.25 | unknown `--conversation` → exit 1 and `conversation "<id>" not found` (above); a fresh conversation answered from the restored history |
-| Grok | 1.0.104 | `session/set_mode` accepts only `default`, `plan` and `ask` (anything else: `-32602 unknown mode id`) and answers with `current_mode_update`; plan mode refused the edit (no file written, the plan went to `plan.md` and `_x.ai/exit_plan_mode`); per-session permission meta measured under a process whose own mode was `auto` (see *Access modes*); `promptCapabilities.image` is `true` and an `image` block parses (the model call itself was refused: the free tier's 24 h token allowance was spent by these probes) |
-| Zero | 0.10.0 | the lost-session path opened a replacement session and sent the restored history; the turn itself could not run here (no provider key configured) |
+| Grok | 1.0.104 | `session/set_mode` accepts only `default`, `plan` and `ask` (anything else: `-32602 unknown mode id`) and answers with `current_mode_update`; plan mode refused the edit (no file written, the plan went to `plan.md` and `_x.ai/exit_plan_mode`); per-session permission meta measured under a process whose own mode was `auto` (see *Access modes*); `promptCapabilities.image` is `true`, an `image` block parses **and the model sees it** (2026-12-06, *Live matrix* below) |
+| Zero | 0.10.0 | the lost-session path opened a replacement session and sent the restored history, and the turn ran (`openrouter/free`, a key in the environment — the stored one is rejected, see *Live matrix* below); `initialize` advertises no `mcpCapabilities` and ignores `mcpServers` |
+
+### Live matrix through a scratch bridge (2026-12-06)
+
+Every row below was run through a real `startBridge` (isolated base directory,
+in-memory secrets, no relay of the user's, scratch git repositories under
+`~/.uxnan-dev`) and its local control channel — `thread/start`, `turn/send`,
+`turn/changes`, `turn/undoChanges`, `share/list` — with the agent's real
+CLI on the surface the table above names, so the bridge's own layers (turn
+checkpoints, session recovery, usage-limit classifier, MCP server, the Worker
+bundle on the local Workers runtime) took part. n/N counts agents that could run
+the check; a check an agent could not run says why.
+
+| Check | Claude Code 2.1.336 | Codex 0.172.0 | OpenCode 2.4.3 | pi 1.7.0 | Antigravity 1.5.25 | Grok 1.0.104 | Zero 0.10.0 |
+|---|---|---|---|---|---|---|---|
+| A turn that writes two files: `turn/changes` lists both with the right diff, `turn/undoChanges` removes them, and refuses (touching nothing, naming the file) when one changed after the turn | yes | yes | yes | yes | yes | yes | yes — **7/7** |
+| A lost native session: the stored id broken on disk, the next turn answers a planted fact from the restored history | yes | yes | yes — after a fix, below | yes (the bogus id is adopted as the new session; `--session-id` creates it) | yes | yes | yes — **7/7** |
+| `share_publish` from a real turn, link opened and decrypted | yes | yes | yes | yes | yes (through the installed daemon's global entry) | yes | no tool: cannot reach the bridge's MCP server — **6/6** that can |
+| `view_show` from a real turn, `view` block stored | yes | yes | yes | yes | yes | yes | no tool — **6/6** that can |
+
+Models used: `haiku`, `gpt-6-luna`, `opencode/deepseek-v4.1-flash-free`,
+`openrouter/nvidia/nemotron-3-ultra-550b-a55b:free` (pi), Antigravity's default,
+`grok-4.7` at low effort, `openrouter/free` (Zero). The Ollama Cloud
+`gemma4:31b-cloud` pi is configured with answers `402: Add usage credits` (no
+credit on the account) and its `baseUrl` is `https://ollama.com/api`, which
+answers `404 path "/api/chat/completions" not found` — the OpenAI-compatible
+root is `https://ollama.com/v1`; OpenRouter's two free Gemma 4 ids answered
+`429` (the shared free pool). Zero's stored OpenRouter key is rejected by
+OpenRouter (`No cookie auth credentials found`); an `OPENROUTER_API_KEY` in the
+environment takes precedence over the stored key and ran its turns.
+
+Bugs this found and fixed: two real usage limits the classifier did not read
+(Grok's spent free allowance, Ollama Cloud's no-credit `402`), and an OpenCode
+session id the server cannot parse (`400`, not `404`) failed the turn instead of
+being read as a lost session (`opencode-transport.ts` `exists`).
+
+**Grok, measured on 1.0.104 (`grok-4.7`, its only model):**
+
+- **An image reaches the model.** 96 px PNGs sent through `turn/send`
+  `attachments` with a marker each in the sentence: one picture (a red disc and a
+  small blue square) with two questions, 2/2 (*"The large round shape is red, and
+  the small square in the top-left corner is blue."*), and two pictures in one
+  sentence, in two rotated pairs, 4/4 — one model call, no tool call, `usage`
+  20 754 tokens of a 256 000 window.
+- **Context window.** A real turn ends with `usage { tokens: 20 5xx,
+  contextWindow: 256000 }` — the window from `agent/models`, the tokens from the
+  `session/prompt` result's `_meta.totalTokens` (`reportsContextUsage`).
+- **The free allowance is a rolling 600 000-token window shared by every
+  request**, and each turn costs ~20 000 tokens before it says anything (the
+  CLI's own system prompt). At the edge it alternates between answering and
+  `Rate limited` from one request to the next; a background title call (`grok-4.6`)
+  is refused while the turn's own call is not.
 
 ### The environment an agent is spawned with
 
@@ -446,8 +497,8 @@ recycle, server-backed agents get the new per-thread config.
 | **OpenCode** | `OPENCODE_CONFIG_CONTENT` on the folder's `opencode serve` (merged over the user's config), one entry per server, tokens by reference (`{env:UXNAN_MCP_TOKEN_<n>}`); an idle server restarts when the list changes | opencode 2.0.16: connects once the folder loads, sends both headers, calls. 2026-10-08, 2.0.24 (`opencode/mimo-v2.6-flash-free`): the model reaches the tool from its code-mode `execute` (`tools.uxnan.view_show(...)`) — the result still carries the marker, so the step becomes the view |
 | **pi** | the bridge's extension, `-e dist/src/adapters/pi-desktop-extension.js` (Streamable HTTP over `fetch`, one pi tool per MCP tool), fed `UXNAN_MCP_SERVERS` / `UXNAN_THREAD_CWD` through the env, so nothing is written to pi's own MCP config (pi 1.1.0 does ship a client of its own — `pi mcp add`, `~/.pi/agent/mcp.json` — which the bridge leaves alone); the resident process recycles on a change. **Not in the read-only posture** (`--tools` is a strict allowlist, and the tools act) | pi 0.85.1, through the bridge: the model is offered the tools, a call with arguments reaches the server and its answer ends the turn; the token reaches no session file. 2026-10-08, pi 1.1.0 (`openrouter/cohere/north-mini-code:free`): `view_show` called, `view` block out |
 | **Grok** | ACP `mcpServers` (http variant, one per server) on `session/new` / `session/load`, sent only when `initialize` advertises `agentCapabilities.mcpCapabilities.http` | 2026-10-08, grok 1.0.46 through a scratch bridge: the model finds `uxnan__view_show` with its `SearchTool` and calls it with `UseTool`; the result arrives only in the update's `rawOutput` (`{ type: 'MCP', output: { OkayOutput } }`), which the bridge now reads when `content` has no text |
-| **Antigravity** | `agy` reads MCP servers only from its user-global `~/.gemini/config/mcp_config.json`, so the running bridge keeps ONE secret-free entry there (`agy mcp add uxnan-browser -- <node> <cli.js> mcp-proxy`, `agents/global-mcp-entry.ts`): a stdio proxy (`adapters/mcp-proxy.ts`) that fronts every server of `UXNAN_MCP_SERVERS` from the environment the bridge gives `agy` (and, for an `agy` Uxnan Desktop launches in a terminal, the desktop's `UXNAN_MCP_URL` / `UXNAN_MCP_TOKEN` pair), and outside either answers as a server with no tools. The resident process recycles on a change. Removed by `uninstall-service` | agy 1.2.10, real turn: the tools are discovered through the proxy and a call answers, token and folder on every request. **`view_show` not yet run live** — the global entry belongs to the installed daemon and points at its proxy (`bridge/FOR-DEV.md`) |
-| **Zero** | **not reachable.** `zero acp` ignores ACP `mcpServers` (the bridge still sends them the moment it advertises HTTP MCP — same code path as Grok), and its stdio MCP servers run inside its macOS sandbox with the network denied, so a proxy cannot reach either server. No views on Zero (`bridge/FOR-DEV.md`) | zero 0.9.0: `initialize` advertises no `mcpCapabilities`; a stdio server's loopback HTTP and Unix-socket connections fail with `EPERM` (`ZERO_SANDBOXED=1`) |
+| **Antigravity** | `agy` reads MCP servers only from its user-global `~/.gemini/config/mcp_config.json`, so the running bridge keeps ONE secret-free entry there (`agy mcp add uxnan-browser -- <node> <cli.js> mcp-proxy`, `agents/global-mcp-entry.ts`): a stdio proxy (`adapters/mcp-proxy.ts`) that fronts every server of `UXNAN_MCP_SERVERS` from the environment the bridge gives `agy` (and, for an `agy` Uxnan Desktop launches in a terminal, the desktop's `UXNAN_MCP_URL` / `UXNAN_MCP_TOKEN` pair), and outside either answers as a server with no tools. The resident process recycles on a change. Removed by `uninstall-service` | agy 1.2.10, real turn: the tools are discovered through the proxy and a call answers, token and folder on every request. 2026-12-06, agy 1.5.25 through a scratch bridge whose `agy` read the installed daemon's global entry (0.0.56's proxy, which fronts the scratch bridge's `UXNAN_MCP_SERVERS`): `view_show` called and the `view` block stored; `share_publish` called, the link opened and decrypted |
+| **Zero** | **not reachable by the bridge today.** `zero acp` ignores ACP `mcpServers` (its `initialize` advertises no `mcpCapabilities`; the bridge sends none), and a stdio MCP server runs inside its macOS sandbox with the network denied. Zero itself **can** talk to an HTTP MCP server — only from its own user config (`mcp.servers.<name>`, `zero mcp add <name> --type http --url … --header K=V`) — but that file takes the URL and every header **literally** (no `${VAR}` expansion in either), so the bridge's per-start port and per-start bearer token could only be written to disk, which the rule above forbids. No views and no `share_publish` on Zero (`bridge/FOR-DEV.md`) | zero 0.10.0, 2026-12-06, a recording MCP server standing in for the bridge's: ACP `session/new` with an `http` entry → no request ever reached it, and the model answered it had no such tool; the same server in Zero's own config → `initialize`, `tools/list` and `tools/call` arrived (the model called it from `zero acp` and relayed the result), headers verbatim (`Authorization: Bearer ${TOKEN}` arrived as that literal text); a stdio server inside a `zero acp` session got `connect EPERM` to loopback HTTP, while `zero mcp check` outside a session reaches it. An entry whose server is down prints `[zero warning] MCP server <name> unavailable, skipped: … connection refused` into the agent's message, so a stale global entry would pollute every reply |
 
 The proxy entry is only ever written by the long-running daemon (`uxnan-bridge
 start`), never by a test or a short-lived command, and is left alone once it
@@ -721,14 +772,19 @@ and under the default one, with real shell turns:
   left it running unasked. Toggling always-approve on and then off
   (`{ yoloMode: true }`, then `{ yoloMode: false, autoMode: false }`) lands in
   ask — measured from auto, from always-approve and from a fresh process's
-  unknown state — so the adapter reaches *request approval* that way, and
-  *approve for me* from there (`permissionLoads`).
+  unknown state — so the adapter reaches *request approval* that way.
+  *Approve for me* is one load from anywhere (`permissionLoads`): from ask, and
+  — measured 2026-12-06 — from always-approve (`{ yoloMode: true }`, then a
+  single `{ autoMode: true }`: the next shell write outside the folder came to
+  the person as a `session/request_permission`, exactly as in a session that was
+  only ever in auto; before, the adapter went back through ask first).
 - Plan mode held in every state: `set_mode plan` then "create `p.txt`" wrote no
   file (the plan went to Grok's plan file and `_x.ai/exit_plan_mode` asked the
   person to start implementing); `set_mode default` afterwards asked again.
-- Not measured: the transition *always-approve → auto* as one hop (the adapter
-  goes through ask, whose two hops were each measured), and any turn after
-  1.0.104's free-tier allowance ran out.
+- Not re-measured in the same run: that always-approve alone does *not* ask for
+  that outside-the-folder write (its documented "no request at all" was measured
+  on writes inside the folder), so the hop's proof is that its answer matches
+  auto's, not an absence.
 
 Approval replies are sent in each request's own shape: Codex's v2 item
 approvals take `accept` / `acceptForSession` / `decline` (the legacy v1 names
@@ -887,14 +943,18 @@ is left alone, since a prefix would break the CLI's own invocation.
 | Codex | `thread/resume` fails (no rollout) | a new thread starts from it |
 | OpenCode | the server does not know the id (`hasSession`, or a failed prompt that drops it) | a new session starts from it |
 | Antigravity | 1.5.20+: exit 1, `result` `ERROR`, `conversation "<id>" not found` | the next process starts without `--conversation` and from it |
-| Grok, Zero | `session/load` fails | the replacement ACP session starts from it (Grok not run on a model: its free allowance was spent; the protocol and the prompt text are pinned by tests) |
+| Grok, Zero | `session/load` fails | the replacement ACP session starts from it (2026-12-06, through the bridge: Grok `grok-4.7` and Zero `openrouter/free` both answered the planted codename in a new session) |
 | pi | **never refuses**: `--session-id` of an id it lacks opens an empty session, `get_state` says `messageCount: 0` | the first prompt waits for that answer and, on 0, carries the history |
 
 Each row was run through the real adapter with a planted fact in the history
 ("the codename is saffron-42") and a bogus session id: the answer named it
 (Claude Code `haiku`, Codex `gpt-6-luna`, OpenCode `deepseek-v4.1-flash-free`,
 pi, Antigravity); Zero reached the model call and was refused for its missing
-key.
+key. Run again on 2026-12-06 through a scratch bridge's `turn/send` — the stored
+session id broken on disk between two bridge starts — all seven answered it
+(*Live matrix*, above). OpenCode's own ids are `ses_…`: an id of another shape
+is refused by `GET /api/session/:id` with `400` (not `404`) and is now read as
+lost too.
 
 ### Listing an agent's sessions
 
@@ -1465,7 +1525,7 @@ What the agent gets is built once, for every agent (`src/agents/attachments.ts`)
 | OpenCode 1.x | inline — `prompt_async` `parts`: `text` / `file` (data URL) interleaved | **not measured**: only 2.2.0 is installed here ([`../FOR-DEV.md`](../FOR-DEV.md)) |
 | **pi** 1.4.0 | inline — RPC `prompt` / `steer` `images[]` in label order after the text (pi does not interleave; each label sits in the text in the same order) | `openrouter/thinkingmachines/inkling-small:free`: **4/4**, ~2 s. `openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` (the weakest vision model tried): each picture attributed to the right person **4/4**, though it called the square a "rectangle" in 3 runs. OpenRouter's free Gemma 4 (`google/gemma-4-31b-it:free`, `…-26b-a4b-it:free`) never ran: Google's shared free pool answered `429` to every attempt that session (pi took the prompt with its `images` each time) |
 | **Zero** 0.10.0 | inline — ACP `session/prompt`: `text` / `image` blocks interleaved (`promptCapabilities.image`) | `nvidia/nemotron-3.5-super-vl:free` (OpenRouter): **4/4**. Its default `openrouter/free` has no vision: Zero itself prepends *"Model openrouter/free does not support image input; ignoring 2 prompt image(s)"* and the agent says it cannot see them (0/3) |
-| **Grok** 1.0.104 | inline — ACP `session/prompt`: `text` / `image` blocks interleaved (`promptCapabilities.image: true` since 1.0.104; it was `false`, and the files-only path measured **6/6** on 1.0.70 with `grok-4.7`, one read step) | an `image` block with `mimeType` + `data` **parses** (a block missing `data` is refused `-32602`); the model call that would show what Grok sees was refused (`429`, the free tier's 24 h allowance was spent) — **delivery to the model not measured**, see [`../FOR-DEV.md`](../FOR-DEV.md) |
+| **Grok** 1.0.104 | inline — ACP `session/prompt`: `text` / `image` blocks interleaved (`promptCapabilities.image: true` since 1.0.104; it was `false`, and the files-only path measured **6/6** on 1.0.70 with `grok-4.7`, one read step) | an `image` block with `mimeType` + `data` **parses** (a block missing `data` is refused `-32602`); 2026-12-06, through the bridge, `grok-4.7` (its only model; one call, no tool call): two different pictures in one sentence, in two rotated pairs (red circle + green triangle, green triangle + blue square), each attributed to the right person **4/4** (*"Ana: red circle; Luis: green triangle."*); one picture with two questions about it **2/2** — the image is seen, not only parsed |
 | **Antigravity** 1.4.10 | text — labels + note; `agy` stream-json refuses any block but `text` (*"stream input content block type "image" is not supported (only "text")"*, measured), so it opens each file | `gemini-3.8-flash`: **4/4**. `gpt-oss-120b-medium` (no vision): 0/2, it says it cannot view the images and asks for a description |
 
 Measured 2026-10-30 through the real `AgentManager` and adapter on a scratch
@@ -1613,17 +1673,26 @@ says, and how sure that is:
 | Codex | `error` / `turn.error` with `codexErrorInfo: usageLimitExceeded \| rateLimitExceeded \| quotaExceeded \| sessionBudgetExceeded \| apiSpendLimitExceeded` | the words ("Try again at <date> <time>") | read from the 0.172.0 binary; not seen live |
 | OpenCode 2 | `session.execution.failed` with `error.type` `provider.rate-limit`, `provider.quota`, `provider.*-limit` | `retryAfterMs` | read from the 2.4.3 binary; not seen live |
 | OpenCode 1 | `session.error` `APIError` (text only) | — | words only; 1.x not installed here |
-| pi | `message_end` `stopReason: "error"` with the provider's words (`insufficient_quota`, `GoUsageLimitError`, "usage limit … Try again in ~N min"; through OpenRouter: `402: {"message":"This request requires more credits…","metadata":{"limit_source":"openrouter_credits"}}`) | the words | the OpenRouter 402 seen live (1.7.0); the rest from pi's own retry list |
+| pi | `message_end` `stopReason: "error"` with the provider's words (`insufficient_quota`, `GoUsageLimitError`, "usage limit … Try again in ~N min"; through OpenRouter: `402: {"message":"This request requires more credits…","metadata":{"limit_source":"openrouter_credits"}}`) | the words | seen live (1.7.0, 2026-12-06): the OpenRouter 402, Ollama Cloud's `402: {"message":"Add usage credits or subscribe and save up to 66%: https://ollama.com/plans …","type":"api_error"}` (an account with no credit) and OpenRouter's `429` "`<model>` is temporarily rate-limited upstream" (`limit_source: upstream_provider_shared_pool`); the rest from pi's own retry list |
 | Antigravity | `result` `status: "ERROR"` with "You have exhausted your quota on this model." | — | binary strings (1.5.25); not seen live |
-| Grok | prompt failure `grok prompt failed: Rate limited`; its binary also carries "You've hit the rate limit for your plan.", "You hit your weekly limit.", "out of credits or over your spending limit" | — | `Rate limited` seen live (1.0.104); the rest binary strings |
+| Grok | prompt failure `grok prompt failed: Rate limited`; its binary also carries "You've hit the rate limit for your plan.", "You hit your weekly limit.", "out of credits or over your spending limit" | — (`Usage resets over a rolling 24-hour window`, no clock) | seen live (1.0.104): `Rate limited`, and — once the free allowance is spent — `grok prompt failed: API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window — tokens (actual/limit): 603910/600000. Upgrade to a Grok subscription …`; the rest binary strings |
 | Zero | prompt failure with "provider usage limit reached", "Rate limited — …", `rate_limit_exceeded` | — | binary strings (0.10.0); not seen live |
 
 A limit can't be produced on demand without spending a plan's quota. Seen for
 real: Claude Code's `error` field (a transcript), Grok's `Rate limited` and pi's
 OpenRouter 402 (a probe turn on 2026-12-05, run through the real adapters);
-Zero's failure in the same probe was an auth error, correctly not a limit. The
-rest is pinned by `test/agents/usage-limit.test.ts` against the words above and
-listed in `FOR-DEV.md` until a real one is seen.
+Zero's failure in the same probe was an auth error, correctly not a limit. On
+2026-12-06, through a scratch bridge's `turn/send`, two more real shapes the
+classifier **missed** and now reads: Grok's spent free allowance
+(`subscription:free-usage-exhausted`, which says neither "limit" nor "rate")
+and Ollama Cloud's no-credit `402` ("Add usage credits"), both reaching the turn
+as `usageLimit`; and the same turn confirmed the others — Grok's `Rate limited`,
+OpenRouter's `429` — arrive on `stream/turn/error` and `Turn.usageLimit` with
+no reset (none in their words). Zero's rejected key stayed a plain error. Not
+reachable without spending quota on purpose: Codex, OpenCode 2 and Antigravity;
+Claude Code's `rate_limit_event`. The rest is pinned by
+`test/agents/usage-limit.test.ts` against the words above and listed in
+`FOR-DEV.md` until a real one is seen.
 
 ## Plan limits (`agent/usageStats`)
 

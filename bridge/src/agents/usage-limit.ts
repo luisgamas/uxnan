@@ -68,6 +68,13 @@ const LIMIT_PATTERNS: readonly RegExp[] = [
   // more credits…, "limit_source":"openrouter_credits"}"; other providers'
   // "insufficient credits / balance".
   /\brequires more credits\b|\binsufficient (?:credits|balance|funds)\b|\blimit_source\b/i,
+  // Grok's free allowance, seen live (1.0.104): "API error (status 429 Too Many
+  // Requests): subscription:free-usage-exhausted: You've used all the included
+  // free usage for model … for now. Usage resets over a rolling 24-hour window".
+  /\bfree[- ]usage[- ]exhausted\b|\bused all the included free usage\b/i,
+  // pi through Ollama Cloud, seen live (1.7.0): `402: {"message":"Add usage
+  // credits or subscribe and save up to 66%: …","type":"api_error"}`.
+  /\badd usage credits\b/i,
 ];
 
 /** Whether [text] says a usage or rate limit ended the turn. */
