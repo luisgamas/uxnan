@@ -1787,16 +1787,15 @@ class ProjectsStore {
    *  to the global default agent. `background` (the control surface): the
    *  worktree is listed and its agent launched, but the person's active
    *  worktree and tab stay where they are — what an agent creates leaves a
-   *  trace in the sidebar, it does not take the seat. `launch`: what an
-   *  unattended launch adds to the agent's command line or environment. */
+   *  trace in the sidebar, it does not take the seat. `launch`: whether nobody
+   *  watches the agent's terminal (`app.launchAgent`'s `unattended`). */
   async adoptWorktree(
     repoId: string,
     created: WorktreeEntry,
     agentId?: string | null,
     background = false,
     launch?: {
-      extraArgs?: readonly string[];
-      extraEnv?: Readonly<Record<string, string>>;
+      unattended?: boolean;
       origin?: "control";
     },
   ): Promise<string | null> {

@@ -42,7 +42,7 @@
   import ChatComposer from "./ChatComposer.svelte";
   import ChatAccessMenu from "./ChatAccessMenu.svelte";
   import type { AccessMode } from "$shared/models/thread";
-  import { effectiveAccessMode } from "$lib/bridge/accessMode";
+  import { resolveAccessMode } from "$lib/bridge/accessMode";
   import type { AgentCommandInvocation } from "$shared/agents/agent-capabilities";
   import type { TurnAttachment } from "$shared/models/workspace";
   import { useChat } from "$lib/bridge/chat.svelte";
@@ -66,7 +66,8 @@
   let agentId = $state<string | undefined>(undefined);
   let model = $state("");
   let optionValues = $state<Record<string, string | boolean>>({});
-  /** The access mode picked before the first message; unset = the agent's default. */
+  /** The access mode picked before the first message; unset = the shared
+   *  mode new work starts in (`BridgeSettings.accessMode`), resolved for the agent. */
   let access = $state<AccessMode | undefined>(undefined);
   let starting = $state(false);
   // The composer's text is the tab's draft (persisted with the layout).
@@ -119,7 +120,7 @@
   const models = $derived(chat.cachedModels(agentId));
   const caps = $derived(chat.agent(agentId)?.capabilities);
   const accessModes = $derived<AccessMode[]>(caps?.accessModes ?? []);
-  const accessMode = $derived(caps ? effectiveAccessMode(caps, access) : undefined);
+  const accessMode = $derived(resolveAccessMode(caps?.accessModes, access ?? chat.sharedAccessMode));
   // "Default" runs the agent's own default model: offer that model's knobs.
   const runOptions = $derived(
     (models.find((m) => m.id === model) ?? (model ? undefined : models.find((m) => m.isDefault)))
@@ -192,9 +193,9 @@
         // message carries it to the agent chosen here.
         ...(seed && seedThread ? { continueFrom: seed } : {}),
       });
-      // A mode picked here applies from the first turn; the agent's default
-      // needs nothing sent.
-      if (caps && accessMode !== undefined && accessMode !== effectiveAccessMode(caps, thread.accessMode)) {
+      // A mode picked here applies from the first turn; the one the bridge
+      // started the conversation in needs nothing sent.
+      if (accessMode !== undefined && accessMode !== resolveAccessMode(caps?.accessModes, thread.accessMode ?? chat.sharedAccessMode)) {
         await chat.setAccessMode(thread.id, accessMode);
       }
       terminals.bindChatThread(tab.id, thread.id);

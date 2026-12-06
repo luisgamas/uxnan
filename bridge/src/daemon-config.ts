@@ -5,22 +5,16 @@
  */
 import {
   DEFAULT_LAN_PORT,
+  isAccessMode,
   isRelayId,
   isShareLifetimeDays,
   pushGatewayOrigin,
+  type AccessMode,
   type AgentConfig,
   type AgentId,
   type RelayEndpoint,
   type ShareLifetimeDays,
 } from '@uxnan/shared';
-
-/**
- * Headless permission posture for agents that gate tool use (e.g. Claude Code):
- *  - `default`           → no flag (tools needing approval are auto-denied headless);
- *  - `acceptEdits`       → file edits auto-apply, other tools stay gated;
- *  - `bypassPermissions` → all tools run without approval (full autonomy).
- */
-export type AgentPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
 
 /**
  * Where the bridge puts a worktree it places itself. The layout lives in
@@ -50,7 +44,7 @@ export interface AgentModelSpec {
   description?: string;
 }
 
-/** Per-agent overrides (binary location + default model + permissions). */
+/** Per-agent overrides (binary location + default model + extra models). */
 export interface AgentSettings {
   /** Absolute path to the agent CLI/binary; resolved from PATH/standard locations when omitted. */
   binaryPath?: string;
@@ -65,11 +59,6 @@ export interface AgentSettings {
    * and Grok).
    */
   models?: (string | AgentModelSpec)[];
-  /**
-   * The posture an agent with no access modes to choose from runs in — pi and
-   * Antigravity. Every other agent runs in the conversation's access mode.
-   */
-  permissionMode?: AgentPermissionMode;
 }
 
 export interface DaemonConfig {
@@ -185,6 +174,15 @@ export interface DaemonConfig {
    * 1|7|30|never`.
    */
   shareLifetimeDays?: ShareLifetimeDays;
+  /**
+   * The access mode new agent work starts in (shared setting `accessMode`,
+   * architecture/02a §5.8.17): a new conversation on any client, an agent a
+   * desktop terminal launches, a worker a coordinator starts. Absent →
+   * `approveForMe` (`DEFAULT_ACCESS_MODE`). Changed from any client
+   * (`settings/set`) or with `uxnan-bridge config set accessMode
+   * requestApproval|approveForMe|fullAccess|plan`.
+   */
+  accessMode?: AccessMode;
   /**
    * Where `git/createWorktree` puts a worktree when the client does not name a
    * path. Mirrors the desktop's Settings → Git so one repository's checkouts
@@ -305,6 +303,9 @@ export function resolveDaemonConfig(partial?: Partial<DaemonConfig> | null): Dae
   if (merged.shareLifetimeDays !== undefined && !isShareLifetimeDays(merged.shareLifetimeDays)) {
     delete merged.shareLifetimeDays;
   }
+  if (merged.accessMode !== undefined && !isAccessMode(merged.accessMode)) {
+    delete merged.accessMode;
+  }
   if ((raw.defaultAgent as string | undefined) === 'gemini-cli') {
     merged.defaultAgent = DEFAULT_DAEMON_CONFIG.defaultAgent;
   }
@@ -312,7 +313,7 @@ export function resolveDaemonConfig(partial?: Partial<DaemonConfig> | null): Dae
     (entry): entry is AgentConfig => (entry.agentId as string) !== 'gemini-cli',
   );
   // Deep-merge per-agent settings so a partial override (e.g. setting just
-  // `permissionMode` for one agent) preserves any defaults rather than wiping
+  // `model` for one agent) preserves any defaults rather than wiping
   // the whole agents map.
   const ids = new Set<string>([
     ...Object.keys(DEFAULT_DAEMON_CONFIG.agents),
@@ -325,6 +326,10 @@ export function resolveDaemonConfig(partial?: Partial<DaemonConfig> | null): Dae
       ...DEFAULT_DAEMON_CONFIG.agents[key],
       ...(raw.agents?.[key] ?? {}),
     };
+    // Retired: pi and Antigravity used to run in a per-agent `permissionMode`
+    // beside every other agent's access mode. Both now offer access modes,
+    // and the shared `accessMode` setting is the one place a mode is chosen.
+    delete (settings as AgentSettings & { permissionMode?: unknown }).permissionMode;
     if (key === 'claude-code' && settings.models) {
       const kept = settings.models.filter((entry) => !isRetiredSeedEntry(entry));
       if (kept.length > 0) settings.models = kept;

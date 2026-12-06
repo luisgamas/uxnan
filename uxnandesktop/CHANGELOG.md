@@ -8,6 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Added
 
+- **Settings → Agents → Access for new agents**: the one place to choose how much
+  a new agent may do before it asks — Request approval, Approve for me, Full
+  access or Plan only. It is the bridge's shared setting, the same one the phone
+  shows, and it reaches every agent launch: new chats, agents launched in a
+  terminal (each CLI's own flag: `claude --dangerously-skip-permissions`,
+  `codex --dangerously-bypass-approvals-and-sandbox`, `grok --permission-mode
+  bypassPermissions`, `agy --dangerously-skip-permissions`, `opencode --auto`,
+  `zero --skip-permissions-unsafe`, `pi --approve` for Full access) and the
+  workers a coordinator starts. Each agent's row says what a launch carries.
 - **Background push from the bridge Uxnan Desktop carries.** The bundled bridge
   sent no background notifications to the phone (it shipped without the Firebase
   SDK an npm install used). Push now goes, sealed for the phone, through the
@@ -150,6 +159,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Changed
 
+- Agents launched in a terminal now carry the shared access mode. Before, a
+  person's own launches carried no mode at all, so turning on the per-agent
+  *Automatic mode when launched by an agent* switch never changed them. A CLI
+  without a flag for the chosen mode starts in a more cautious one, or as
+  configured; a profile whose own args or env pick a mode is left alone.
+- A worker a coordinator starts (and `unattended: true`) never starts in a mode
+  that waits for a person: Request approval becomes Approve for me. The control
+  catalog's `unattended` texts say so.
+- A chat that kept a mode its agent no longer offers runs in the most permissive
+  mode the agent offers that asks more, not in the agent's own default.
 - **Keeping the computer awake while agents work is one setting, owned by the
   bridge and on by default.** Settings → Agents → **Keep awake while agents
   work** is the bridge's shared switch — the same one the phone shows and
@@ -262,6 +281,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   instead of hanging on a remote that does not answer.
 - Issue rows in the dock's source surface align their icon with the title
   instead of stacking it above.
+
+### Removed
+
+- The per-agent *Automatic mode when launched by an agent* switch
+  (`AgentProfile.workersUnattended`) and `agentUnattended.ts`: the shared access
+  mode replaces both (`agentAccess.ts`).
 
 ## [0.0.88] - 20261109
 ### Fixed

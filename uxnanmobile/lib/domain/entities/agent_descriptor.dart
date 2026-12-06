@@ -6,7 +6,6 @@ class AgentCapabilities extends Equatable {
   /// Creates an [AgentCapabilities].
   const AgentCapabilities({
     this.accessModes = const [],
-    this.defaultAccessMode,
     this.streaming = false,
     this.approvals = false,
     this.forking = false,
@@ -23,7 +22,6 @@ class AgentCapabilities extends Equatable {
   /// never hides a control spuriously (e.g. while offline).
   const AgentCapabilities.permissive()
       : accessModes = ApprovalMode.values,
-        defaultAccessMode = ApprovalMode.fullAccess,
         streaming = true,
         approvals = true,
         forking = true,
@@ -43,7 +41,6 @@ class AgentCapabilities extends Equatable {
               if (ApprovalMode.fromName(name) case final ApprovalMode mode)
                 mode,
         ],
-        defaultAccessMode: ApprovalMode.fromName(json['defaultAccessMode']),
         streaming: json['streaming'] == true,
         approvals: json['approvals'] == true,
         forking: json['forking'] == true,
@@ -59,21 +56,14 @@ class AgentCapabilities extends Equatable {
   /// empty when it offers none (no selector — it runs as configured).
   final List<ApprovalMode> accessModes;
 
-  /// The mode a conversation runs in when it has none, or has one the agent
-  /// does not offer.
-  final ApprovalMode? defaultAccessMode;
-
-  /// The mode a conversation stored as [stored] actually runs in: [stored]
-  /// when the agent offers it, else its default; null when it offers none.
-  /// The same rule the bridge applies before a turn (`effectiveAccessMode`).
-  ApprovalMode? effectiveAccessMode(ApprovalMode? stored) {
-    if (accessModes.isEmpty) return null;
-    if (stored != null && accessModes.contains(stored)) return stored;
-    final fallback = defaultAccessMode;
-    return fallback != null && accessModes.contains(fallback)
-        ? fallback
-        : accessModes.first;
-  }
+  /// The mode a conversation runs in on this agent: its own [stored] mode, or
+  /// the PC's [shared] one when it has none, resolved to one the agent offers
+  /// ([ApprovalMode.resolve]); null when it offers none.
+  ApprovalMode? effectiveAccessMode(
+    ApprovalMode? stored, {
+    required ApprovalMode shared,
+  }) =>
+      ApprovalMode.resolve(accessModes, stored ?? shared);
 
   /// Whether the agent streams responses.
   final bool streaming;
@@ -114,7 +104,6 @@ class AgentCapabilities extends Equatable {
   List<Object?> get props => [
         steering,
         accessModes,
-        defaultAccessMode,
         streaming,
         approvals,
         forking,

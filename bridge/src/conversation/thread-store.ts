@@ -469,7 +469,7 @@ export interface StartThreadInput {
   agentSessionId?: string;
   /** Who named it, when a name comes with it: the agent's own session title. */
   titleSource?: ThreadTitleSource;
-  /** The mode it starts in: its agent's default (`defaultAccessMode`). */
+  /** The mode it starts in: the shared `accessMode` setting, resolved for its agent. */
   accessMode?: AccessMode;
 }
 

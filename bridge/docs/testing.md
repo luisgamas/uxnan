@@ -163,8 +163,11 @@ reference vector and negative cases); pairing QR = Base64 of the UTF-8 JSON.
 - **Echo:** fully tested; use it for the streaming path with no creds.
 - **OpenCode / Claude Code / Codex / pi / Antigravity / Zero / Grok (active):** see
   [`agents.md`](./agents.md) for how each is driven. To run for real, set a working
-  `model` (and `permissionMode`/`accessMode`) in `agents.<id>` + a real project dir,
-  then drive a turn from the app and watch the streamed deltas. Capture a CLI stream
+  `model` in `agents.<id>` (the shared `accessMode` picks the mode new
+  conversations start in) + a real project dir, then drive a turn from the app and
+  watch the streamed deltas. A one-turn access-mode probe against the real adapter
+  (a file inside the project, one outside it) is the record in
+  [`agents.md` → *Access modes*](./agents.md#access-modes). Capture a CLI stream
   directly with stdin closed, e.g. `cmd /c "<cli> ... < NUL"` (the one-shot CLIs hang
   on an open stdin pipe; the server-based ones — Codex, Zero, Grok, OpenCode — keep stdin
   open for their protocol). Adapter unit tests live in `test/adapters/`; Zero was also

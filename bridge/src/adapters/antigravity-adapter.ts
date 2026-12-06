@@ -86,6 +86,7 @@ import { homedir } from 'node:os';
 import { basename, dirname } from 'node:path';
 import type { Readable } from 'node:stream';
 import type {
+  AccessMode,
   AgentCapabilities,
   AgentCommand,
   AgentConfig,
@@ -186,6 +187,8 @@ const ANTIGRAVITY_COMPACT_COMMAND: AgentCommand = {
 };
 
 const ANTIGRAVITY_CAPABILITIES: AgentCapabilities = {
+  // Headless `agy` cannot ask: full access and plan, see `antigravityAccessArgs`.
+  accessModes: ['fullAccess', 'plan'],
   streaming: true,
   // `agy` runs its tools without a per-turn approval RPC in headless mode (it
   // cannot prompt), so no interactive approval channel is advertised.
@@ -211,35 +214,16 @@ const ANTIGRAVITY_CAPABILITIES: AgentCapabilities = {
 };
 
 /**
- * Tool posture passed to `agy`:
- *  - `plan`              → `--mode plan` (read-only; analyses and plans, no edits);
- *  - `acceptEdits`       → `--dangerously-skip-permissions` (autonomous edits);
- *  - `bypassPermissions` → `--dangerously-skip-permissions` (autonomous edits).
- *
- * `agy`'s headless mode has only two effective postures — "act autonomously" and
- * "just plan" — because `--mode accept-edits` still auto-denies writes without a
- * prompt (verified), so both edit-capable modes map to skip-permissions.
+ * The access mode as `agy` flags. Headless `agy` cannot ask, so it honors the
+ * two modes that need no asking: `plan` (`--mode plan`: it reads and plans,
+ * no edits) and `fullAccess` (`--dangerously-skip-permissions`). Its other
+ * modes cannot stand for one of Uxnan's: `--mode accept-edits` still declines
+ * every write with nobody to ask (verified), and `--mode auto` is not offered
+ * to every account (`agy` 1.5.25: "--mode auto is not available for this
+ * account; continuing in the default mode").
  */
-export type AntigravityPermissionMode = 'plan' | 'acceptEdits' | 'bypassPermissions';
-
-/** The CLI flags for a resolved {@link AntigravityPermissionMode}. */
-export function permissionArgs(mode: AntigravityPermissionMode): string[] {
+export function antigravityAccessArgs(mode: AccessMode | undefined): string[] {
   return mode === 'plan' ? ['--mode', 'plan'] : ['--dangerously-skip-permissions'];
-}
-
-/**
- * Map the shared per-agent config `permissionMode` (`default | acceptEdits |
- * bypassPermissions`) to an {@link AntigravityPermissionMode}. `agy` has no
- * "read-only tools" posture short of plan mode, so `default`/unset resolves to
- * autonomous `bypassPermissions` — the only posture that lets `agy` edit at all
- * headless.
- */
-export function antigravityPermissionMode(
-  configured?: 'default' | 'acceptEdits' | 'bypassPermissions',
-): AntigravityPermissionMode {
-  return configured === 'acceptEdits' || configured === 'bypassPermissions'
-    ? configured
-    : 'bypassPermissions';
 }
 
 /**
@@ -583,8 +567,6 @@ export interface AntigravityAdapterOptions {
   prependArgs?: string[];
   /** Default model id (an `agy models` routing key) when the thread/turn picks none. */
   defaultModel?: string;
-  /** Tool posture default when the thread sets no access mode (default `bypassPermissions`). */
-  permissionMode?: AntigravityPermissionMode;
   /** Injected spawn function (tests). */
   spawnFn?: SpawnFn;
   /**
@@ -618,7 +600,8 @@ interface ActiveSession {
   resumedId: string | undefined;
   cwd: string;
   model: string | undefined;
-  mode: AntigravityPermissionMode;
+  /** The access mode the process was spawned in (`antigravityAccessArgs`). */
+  mode: AccessMode | undefined;
   /** MCP server list fingerprint the process was started with (`proxyLaunchEnv`). */
   mcpKey: string;
   child: SpawnedProcess;
@@ -891,7 +874,6 @@ export class AntigravityAdapter extends BaseAgentAdapter {
   readonly #binaryPath: string;
   readonly #prependArgs: string[];
   readonly #defaultModel: string | undefined;
-  readonly #permissionMode: AntigravityPermissionMode;
   readonly #spawn: SpawnFn;
   readonly #idleTimeoutMs: number;
 
@@ -936,7 +918,6 @@ export class AntigravityAdapter extends BaseAgentAdapter {
     this.#binaryPath = options.binaryPath ?? 'agy';
     this.#prependArgs = options.prependArgs ?? [];
     this.#defaultModel = options.defaultModel;
-    this.#permissionMode = options.permissionMode ?? 'bypassPermissions';
     this.#spawn = options.spawnFn ?? defaultSpawn;
     this.#idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_ANTIGRAVITY_IDLE_TIMEOUT_MS;
   }
@@ -1009,7 +990,7 @@ export class AntigravityAdapter extends BaseAgentAdapter {
     threadId: string,
     cwd: string,
     model: string | undefined,
-    mode: AntigravityPermissionMode,
+    mode: AccessMode | undefined,
     mcpServers?: AgentMcpServer[],
   ): ActiveSession {
     // Each MCP server reaches `agy` through a process-local proxy entry
@@ -1039,7 +1020,7 @@ export class AntigravityAdapter extends BaseAgentAdapter {
       ...(conversationId !== undefined ? ['--conversation', conversationId] : []),
       '--add-dir',
       cwd,
-      ...permissionArgs(mode),
+      ...antigravityAccessArgs(mode),
       '--input-format',
       'stream-json',
       '--output-format',
@@ -1221,7 +1202,7 @@ export class AntigravityAdapter extends BaseAgentAdapter {
       reasoningValue(options),
       this.#models,
     );
-    const mode = this.#permissionMode;
+    const mode = options.accessMode;
 
     let session: ActiveSession;
     try {

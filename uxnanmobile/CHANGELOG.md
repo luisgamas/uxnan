@@ -9,6 +9,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- PC details → **Access for new agents**: choose how much a new agent may do
+  before it asks — for new chats from any device, the agents Uxnan Desktop
+  launches in terminals and its workers. One setting the PC's bridge owns.
 - **Keep awake while agents work, on the PC's details.** The same switch
   Uxnan Desktop shows — one setting the PC's bridge owns, on by default — so
   the PC doesn't go to sleep on its own while an agent works on it, whether
@@ -94,6 +97,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A chat with no mode of its own shows the PC's shared access mode, and one that
+  kept a mode its agent no longer offers shows the most permissive mode the agent
+  offers that asks more (the bridge's own rule).
+- The "acts without asking" banner of an agent that cannot ask (pi,
+  Antigravity) is hidden while the chat only plans.
 - **Streaming a reply rebuilds only the reply.** Every streamed delta used to
   rebuild every message on screen — Markdown, code and images of answers long
   finished (measured: 8 settled messages, 40 deltas → 320 message rebuilds and
@@ -124,6 +132,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The access-mode sheet scrolls when its four modes do not fit (a phone in
+  landscape, a folded cover screen) instead of overflowing.
 - **Sharing works on iPad.** iPadOS shows the share sheet as a popover and
   refuses to open one without the point it hangs from, so *Send link*, a
   shared link's *Send*, *Export as HTML file*, the theme export and the stats

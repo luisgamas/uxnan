@@ -1579,6 +1579,9 @@ export const en = {
   "settings.agentNotifications": "Idle notifications",
   "settings.agentNotificationsDesc":
     "Notify when an agent goes idle, or asks you something in a chat, while you're looking elsewhere.",
+  "settings.accessMode": "Access for new agents",
+  "settings.accessModeDesc": "How much a new agent may do before it asks you — new chats on every device, agents launched in terminals and the workers a coordinator starts. Each agent turns it into its own flag; a chat can still change its own.",
+  "settings.accessModeNoBridge": "The bridge keeps this setting: turn it on in Bridge & mobile to change it.",
   "settings.keepAwake": "Keep awake while agents work",
   "settings.keepAwakeDesc":
     "While an agent works — in a chat, from your phone or in a terminal — this computer does not go to sleep on its own (let go when they finish, and after 2 hours at most). Closing a laptop's lid still sleeps it. Shared with your phone through the bridge.",
@@ -1752,6 +1755,12 @@ export const en = {
   "hooks.installedAt": "Installed at {path}",
 
   // Agent profile editor
+  "agentEditor.accessTitle": "Access when launched",
+  "agentEditor.accessApplied": "{mode}, with this CLI's own launch flag.",
+  "agentEditor.accessLowered": "This CLI has no launch flag for {mode}; it starts in {carried}, which asks more.",
+  "agentEditor.accessEditsOnly": "{mode} reaches only this CLI's edits-only tier: shell commands and MCP tools still ask.",
+  "agentEditor.accessUnsupported": "This CLI has no launch flag for {mode}; it starts as configured.",
+  "agentEditor.accessConfigured": "Its own arguments or environment pick a mode; it starts as configured.",
   "agentEditor.namePlaceholder": "Agent name (e.g. Claude Code)",
   "agentEditor.removeAgent": "Remove agent",
   "agentEditor.commandPlaceholder": "command (e.g. claude)",
@@ -1759,10 +1768,6 @@ export const en = {
   "agentEditor.launchIn": "Launch in",
   "agentEditor.defaultTerminal": "Default terminal",
   "agentEditor.defaultShell": "Default agent shell",
-  "agentEditor.workersUnattended": "Automatic mode when launched by an agent",
-  "agentEditor.workersUnattendedReviewed": "Workers a coordinator starts run in this CLI's reviewed automatic mode; your own launches are not affected.",
-  "agentEditor.workersUnattendedEditsOnly": "Workers a coordinator starts have this CLI approve their file edits; shell commands and MCP tools still prompt. Your own launches are not affected.",
-  "agentEditor.workersUnattendedNone": "This CLI has no reviewed automatic mode; workers launch as configured.",
   "agentEditor.envTitle": "Environment variables",
   "agentEditor.addEnvVar": "Add variable",
   "agentEditor.removeEnvVar": "Remove variable",

@@ -8,8 +8,11 @@
  * resume, and whenever a notification's revision skips one.
  */
 import {
+  ACCESS_MODES,
   RpcError,
+  isAccessMode,
   isShareLifetimeDays,
+  type AccessMode,
   type ShareLifetimeDays,
   type SyncChanges,
   type Thread,
@@ -75,6 +78,7 @@ export function registerSyncHandlers(router: HandlerRouter): void {
         agentSharing: optionalBoolean(p, 'agentSharing'),
         keepAwakeWhileWorking: optionalBoolean(p, 'keepAwakeWhileWorking'),
         shareLifetimeDays: optionalShareLifetime(p),
+        accessMode: optionalAccessMode(p),
       },
       decisionTime(now, optionalAge(p)),
     );
@@ -137,6 +141,16 @@ function optionalShareLifetime(p: unknown): ShareLifetimeDays | undefined {
   if (value === undefined) return undefined;
   if (!isShareLifetimeDays(value)) {
     throw RpcError.invalidParams("'shareLifetimeDays' must be 1, 7, 30 or null");
+  }
+  return value;
+}
+
+/** `accessMode`: one of the four access modes; absent leaves it. */
+function optionalAccessMode(p: unknown): AccessMode | undefined {
+  const value = asObject(p)['accessMode'];
+  if (value === undefined) return undefined;
+  if (!isAccessMode(value)) {
+    throw RpcError.invalidParams(`'accessMode' must be one of ${ACCESS_MODES.join(' | ')}`);
   }
   return value;
 }

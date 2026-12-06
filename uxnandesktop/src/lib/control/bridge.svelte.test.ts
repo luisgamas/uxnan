@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installFakeBackend, type FakeBackend } from "../../test/tauri";
+import type { AccessMode } from "$shared/models/thread";
 
 const { terminals } = await import("$lib/state/terminals.svelte");
 const { orchestrationRun } = await import("$lib/state/orchestrationRun.svelte");
@@ -17,6 +18,7 @@ const { app } = await import("$lib/state/app.svelte");
 const { automations } = await import("$lib/state/automations.svelte");
 const { agentStatus } = await import("$lib/state/agentStatus.svelte");
 const { answer, startControlBridge } = await import("./bridge");
+const { chat } = await import("$lib/bridge/chat.svelte");
 
 const WT = "C:/repo";
 let backend: FakeBackend;
@@ -740,12 +742,12 @@ describe("terminal/close", () => {
   });
 });
 
-describe("unattended launches", () => {
+describe("access-mode launches", () => {
   /** Open a terminal with an agent through the bridge, read what went on its
    *  command line and environment, and let it go so the budget is free again. */
   async function launch(agent: string, params: Record<string, unknown> = {}) {
     const out = await answer({
-      id: `u-${agent}-${JSON.stringify(params)}`,
+      id: `u-${agent}-${JSON.stringify(params)}-${chat.sharedAccessMode}`,
       method: "terminal/create",
       params: { worktree: WT, agent, ...params },
     });
@@ -758,8 +760,23 @@ describe("unattended launches", () => {
     return { mode: r.unattended, cmd, env };
   }
 
+  /** The bridge's shared setting, as the replica would hold it. */
+  function shared(accessMode: AccessMode) {
+    chat.settings = {
+      home: "/h",
+      name: "pc",
+      relay: null,
+      hosts: [],
+      agentSharing: false,
+      keepAwakeWhileWorking: true,
+      shareLifetimeDays: 30,
+      accessMode,
+    };
+  }
+
   beforeEach(() => {
     terminals.setWorkspace(WT);
+    chat.settings = null;
     app.settings.agentProfiles = [
       { id: "a-claude", name: "Claude Code", command: "claude", args: [] },
       { id: "a-codex", name: "Codex", command: "codex", args: [] },
@@ -770,69 +787,72 @@ describe("unattended launches", () => {
       { id: "a-opencode", name: "OpenCode", command: "opencode", args: [] },
     ];
   });
+  afterEach(() => {
+    chat.settings = null;
+  });
 
-  it("adds the CLI's reviewed automatic mode on request, and says when it cannot", async () => {
-    // Applied: the mode goes on the command line.
-    const claude = await launch("claude", { unattended: true });
-    expect(claude.mode).toBe("applied");
+  it("puts the shared mode on every launch as the CLI's own flag", async () => {
+    // No bridge known: its default, approve for me.
+    const claude = await launch("claude");
     expect(claude.cmd).toContain("--permission-mode auto");
-    const codex = await launch("codex", { unattended: true });
-    expect(codex.mode).toBe("applied");
-    expect(codex.cmd).toContain("--approve-for-me");
-    // Applied through the environment, next to the profile's own variables,
-    // for the CLI that reads its mode from there.
-    const goose = await launch("goose", { unattended: true });
-    expect(goose.mode).toBe("applied");
+    // An attended launch carries the mode and the receipt says nothing.
+    expect(claude.mode).toBeUndefined();
+    expect((await launch("codex")).cmd).toContain("--approve-for-me");
+    expect((await launch("grok")).cmd).toContain("--permission-mode auto");
+    // Through the environment, next to the profile's own variables, for the
+    // CLI that reads its mode from there.
+    const goose = await launch("goose");
     expect(goose.env).toEqual({ NO_COLOR: "1", GOOSE_MODE: "smart_approve" });
     expect(goose.cmd).not.toContain("GOOSE_MODE");
-    // Not asked: nothing added, nothing reported.
-    const plain = await launch("codex");
-    expect(plain.mode).toBeUndefined();
-    expect(plain.cmd).not.toContain("--approve-for-me");
-    expect((await launch("goose")).env).toEqual({ NO_COLOR: "1" });
+
+    // Turned up to full access once, every CLI gets its own bypass.
+    shared("fullAccess");
+    expect((await launch("claude")).cmd).toContain("--dangerously-skip-permissions");
+    expect((await launch("codex")).cmd).toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect((await launch("grok")).cmd).toContain("--permission-mode bypassPermissions");
+    expect((await launch("opencode")).cmd).toBe("opencode --auto");
+    // A CLI without a bypass flag here keeps a more cautious mode, never more.
+    const vibe = await launch("vibe", { unattended: true });
+    expect(vibe.mode).toBe("partial");
+    expect(vibe.cmd).toContain("--agent accept-edits");
     // The profile already chose a mode: left alone.
     const planner = await launch("Planner", { unattended: true });
     expect(planner.mode).toBe("configured");
     expect(planner.cmd).toContain("--permission-mode plan");
-    expect(planner.cmd).not.toContain("auto");
-    // Grok's own auto mode is a reviewed tier (its classifier reviews each action).
-    const grok = await launch("grok", { unattended: true });
-    expect(grok.mode).toBe("applied");
-    expect(grok.cmd).toContain("--permission-mode auto");
-    // Only an edits-only tier for this CLI: on the command line, and said so.
-    const vibe = await launch("vibe", { unattended: true });
-    expect(vibe.mode).toBe("partial");
-    expect(vibe.cmd).toContain("--agent accept-edits");
-    // No tier known for this CLI: launched as configured, and said so.
+    expect(planner.cmd).not.toContain("--dangerously-skip-permissions");
+
+    // Request approval: the CLI's asking mode.
+    shared("requestApproval");
+    expect((await launch("claude")).cmd).toContain("--permission-mode default");
+    expect((await launch("codex")).cmd).toContain("--sandbox read-only --ask-for-approval on-request");
+    // A CLI with no launch flag for it starts as configured.
+    expect((await launch("opencode")).cmd).toBe("opencode");
+  });
+
+  it("never starts an unattended launch in a mode that waits for a person", async () => {
+    shared("requestApproval");
+    const asked = await launch("codex", { unattended: true });
+    expect(asked.mode).toBe("applied");
+    expect(asked.cmd).toContain("--approve-for-me");
+    // No flag for it on this CLI: launched as configured, and said so.
     const opencode = await launch("opencode", { unattended: true });
     expect(opencode.mode).toBe("unsupported");
     expect(opencode.cmd).toBe("opencode");
   });
 
-  it("launches a worker unattended by default, unless the caller or the agent's switch says otherwise", async () => {
-    // A worker's launch with nothing said: the per-agent default, which is on.
+  it("launches a worker unattended by default, unless the caller says otherwise", async () => {
+    shared("requestApproval");
     const worker = await launch("codex", { worker: true });
     expect(worker.mode).toBe("applied");
     expect(worker.cmd).toContain("--approve-for-me");
-    // An explicit `false` wins over the default.
+    // An explicit `false`: the shared mode as it is, and no receipt.
     const attended = await launch("codex", { worker: true, unattended: false });
     expect(attended.mode).toBeUndefined();
-    expect(attended.cmd).not.toContain("--approve-for-me");
-    // The agent's Settings switch off: the worker launches as configured, and
-    // the receipt says nothing — unless the caller asks explicitly.
-    app.settings.agentProfiles[1].workersUnattended = false;
-    const off = await launch("codex", { worker: true });
-    expect(off.mode).toBeUndefined();
-    expect(off.cmd).not.toContain("--approve-for-me");
-    const asked = await launch("codex", { worker: true, unattended: true });
-    expect(asked.mode).toBe("applied");
-    // A CLI with no tier launches as configured either way, and the default
-    // says so in the receipt.
-    const opencode = await launch("opencode", { worker: true });
-    expect(opencode.mode).toBe("unsupported");
-    expect(opencode.cmd).toBe("opencode");
-    // The default is only a worker's: a terminal an agent opens stays attended.
-    const terminal = await launch("codex");
-    expect(terminal.mode).toBeUndefined();
+    expect(attended.cmd).toContain("--ask-for-approval on-request");
+    // The default is only a worker's: a terminal an agent opens is attended.
+    expect((await launch("codex")).mode).toBeUndefined();
+    // Full access chosen by the person reaches the workers too.
+    shared("fullAccess");
+    expect((await launch("claude", { worker: true })).cmd).toContain("--dangerously-skip-permissions");
   });
 });

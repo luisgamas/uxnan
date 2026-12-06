@@ -97,7 +97,7 @@ import type {
   NativeSessionInfo,
   SendTurnOptions,
 } from '@uxnan/shared';
-import { UXNAN_CWD_HEADER, encodeCwdHeader } from '@uxnan/shared';
+import { DEFAULT_ACCESS_MODE, UXNAN_CWD_HEADER, encodeCwdHeader } from '@uxnan/shared';
 import {
   expandCustomCommand,
   scanCustomCommands,
@@ -182,7 +182,6 @@ const CODEX_TITLE_REASONING = ['-c', 'model_reasoning_effort=low'];
 
 const CODEX_CAPABILITIES: AgentCapabilities = {
   accessModes: ['requestApproval', 'approveForMe', 'fullAccess', 'plan'],
-  defaultAccessMode: 'fullAccess',
   streaming: true,
   approvals: true,
   forking: true,
@@ -657,7 +656,7 @@ export class CodexAdapter extends BaseAgentAdapter {
     const effort = reasoningValue(options);
     // The conversation's access mode (see CODEX_POLICIES).
     const { approvalPolicy, approvalsReviewer, sandbox, sandboxPolicy } =
-      CODEX_POLICIES[options.accessMode ?? 'fullAccess'];
+      CODEX_POLICIES[options.accessMode ?? DEFAULT_ACCESS_MODE];
 
     // Spawn or reuse the app-server. We await the initialization so a slow
     // first turn surfaces a clear error rather than racing the `turn/start`.

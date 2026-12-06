@@ -18,13 +18,11 @@ test('a user models list is kept as written', () => {
   const merged = resolveDaemonConfig({
     agents: {
       'claude-code': {
-        permissionMode: 'bypassPermissions',
         models: ['claude-opus-4-5', { id: 'claude-opus-4-1', displayName: 'Opus 4.1' }],
       },
     },
   });
   const claude = merged.agents['claude-code'];
-  assert.equal(claude?.permissionMode, 'bypassPermissions');
   assert.deepEqual(claude?.models, [
     'claude-opus-4-5',
     { id: 'claude-opus-4-1', displayName: 'Opus 4.1' },
@@ -70,11 +68,11 @@ test("a frozen copy of the retired Claude seed is dropped, the user's own pins k
 test('overriding one agent leaves the others alone', () => {
   const merged = resolveDaemonConfig({
     agents: {
-      codex: { permissionMode: 'default' },
+      codex: { model: 'gpt-5' },
       'claude-code': { model: 'opus' },
     },
   });
-  assert.equal(merged.agents['codex']?.permissionMode, 'default');
+  assert.equal(merged.agents['codex']?.model, 'gpt-5');
   assert.equal(merged.agents['claude-code']?.model, 'opus');
 });
 
@@ -83,7 +81,7 @@ test('retired Gemini CLI values are removed from persisted configuration', () =>
     defaultAgent: 'gemini-cli',
     agents: {
       'gemini-cli': { model: 'gemini-2.5-pro' },
-      codex: { permissionMode: 'default' },
+      codex: { model: 'gpt-5' },
     },
     projectAgents: [
       { cwd: 'C:\\legacy', agentId: 'gemini-cli', model: 'gemini-2.5-pro' },
@@ -98,7 +96,28 @@ test('retired Gemini CLI values are removed from persisted configuration', () =>
   assert.deepEqual(resolved.projectAgents, [
     { cwd: 'C:\\active', agentId: 'codex', model: 'gpt-5' },
   ]);
-  assert.equal(resolved.agents.codex?.permissionMode, 'default');
+  assert.equal(resolved.agents.codex?.model, 'gpt-5');
+});
+
+test('the retired per-agent permissionMode is dropped: the shared accessMode decides', () => {
+  const legacy = {
+    agents: {
+      'pi-agent': { permissionMode: 'default', model: 'ollama/gemma-4' },
+      'antigravity-cli': { permissionMode: 'bypassPermissions' },
+    },
+  } as unknown as Parameters<typeof resolveDaemonConfig>[0];
+  const resolved = resolveDaemonConfig(legacy);
+  assert.deepEqual(resolved.agents['pi-agent'], { model: 'ollama/gemma-4' });
+  assert.deepEqual(resolved.agents['antigravity-cli'], {});
+});
+
+test('accessMode is kept only when it names an access mode', () => {
+  assert.equal(resolveDaemonConfig({ accessMode: 'fullAccess' }).accessMode, 'fullAccess');
+  assert.equal(resolveDaemonConfig({}).accessMode, undefined);
+  const bad = { accessMode: 'bypassPermissions' } as unknown as Parameters<
+    typeof resolveDaemonConfig
+  >[0];
+  assert.equal(resolveDaemonConfig(bad).accessMode, undefined);
 });
 
 test('pushGatewayUrl is kept only when it is a gateway the bridge may post to', () => {

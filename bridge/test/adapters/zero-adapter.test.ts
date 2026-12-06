@@ -322,7 +322,6 @@ test('plan only runs Zero in its plan mode', async () => {
 test('Zero offers no full access: its sandbox cannot be lifted over ACP', () => {
   const { adapter } = setup();
   assert.deepEqual(adapter.capabilities.accessModes, ['requestApproval', 'approveForMe', 'plan']);
-  assert.equal(adapter.capabilities.defaultAccessMode, 'approveForMe');
 });
 
 test('ZeroAdapter emits a plan block from a plan update', async () => {

@@ -99,7 +99,7 @@ export async function continueConversation(
     },
     request.strategy,
   );
-  const accessMode = ctx.agentManager.defaultAccessModeOf(agentId);
+  const accessMode = ctx.agentManager.startingAccessModeOf(agentId);
   const origin = originOf(ctx, session);
   return ctx.threadStore.transferThread(
     {

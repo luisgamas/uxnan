@@ -2450,6 +2450,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t change the start folder'**
   String get bridgeHomeFailed;
 
+  /// PC details: title of the tile choosing the access mode new agent work starts in (a setting the PC's bridge owns).
+  ///
+  /// In en, this message translates to:
+  /// **'Access for new agents'**
+  String get accessModeTitle;
+
+  /// PC details: subtitle of the shared access-mode tile; {mode} is the mode's name.
+  ///
+  /// In en, this message translates to:
+  /// **'{mode} — new chats from any device, agents Uxnan Desktop launches in terminals and the workers it starts. Each agent uses its own flag for it; a chat can still change its own.'**
+  String accessModeSubtitle(String mode);
+
+  /// Snackbar when the PC refused or did not answer the access-mode change.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t change it on the PC'**
+  String get accessModeFailed;
+
   /// PC details: switch title for the PC's shared keep-awake setting.
   ///
   /// In en, this message translates to:

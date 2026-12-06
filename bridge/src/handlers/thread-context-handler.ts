@@ -128,10 +128,11 @@ export function registerThreadHandlers(router: HandlerRouter): void {
       (agentSessionId !== undefined
         ? ctx.sessionTitles.titleOf(agentId, agentSessionId)
         : undefined);
-    // The conversation starts in its agent's default mode, set here by the
-    // owner of threads — not by whichever client opened it, so every surface
-    // starts alike and the first turn never runs in a mode nobody chose.
-    const accessMode = ctx.agentManager.defaultAccessModeOf(agentId);
+    // The conversation starts in the shared mode new work starts in, resolved
+    // to one its agent offers — set here by the owner of threads, not by
+    // whichever client opened it, so every surface starts alike and the first
+    // turn never runs in a mode nobody chose.
+    const accessMode = ctx.agentManager.startingAccessModeOf(agentId);
     const thread = await ctx.threadStore.startThread(
       {
         projectId,

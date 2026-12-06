@@ -130,7 +130,7 @@ describe('Settings → Agents → Keep awake while agents work', () => {
     const toggle = await screen.findByRole('switch', { name: 'Keep awake while agents work' });
     expect(toggle).toBeChecked();
     expect(toggle).toBeDisabled();
-    expect(screen.getByText(/The bridge keeps this setting/)).toBeInTheDocument();
+    expect(screen.getAllByText(/The bridge keeps this setting/).length).toBeGreaterThan(0);
   });
 
   it('with the bridge: asks it to change the shared setting', async () => {
@@ -151,6 +151,53 @@ describe('Settings → Agents → Keep awake while agents work', () => {
   });
 });
 
+describe('Settings → Agents → Access for new agents', () => {
+  beforeEach(() => {
+    app.settingsOpen = true;
+    app.settingsSection = 'agents';
+    chat.settings = null;
+    document.body.style.pointerEvents = '';
+  });
+
+  it('without a bridge: approve for me (the shared default), and cannot change', async () => {
+    bridge.applyStatus({ state: 'off' });
+    const { screen } = mountWithProviders(Settings, {
+      commands: { detect_agents: () => [], save_settings: () => undefined, bridge_call: () => ({}) },
+    });
+    await screen.findByText('Access for new agents');
+    const menu = screen.getAllByRole('button', { name: 'Access mode' })[0]!;
+    expect(menu.textContent).toContain('Approve for me');
+    expect(menu).toBeDisabled();
+  });
+
+  it('with the bridge: picking full access asks it to change the one shared setting', async () => {
+    bridge.applyStatus({ state: 'connected', bridgeVersion: '1', instanceId: 'i', managed: true });
+    const { screen, user, backend } = mountWithProviders(Settings, {
+      commands: {
+        detect_agents: () => [],
+        save_settings: () => undefined,
+        bridge_call: (args: Record<string, unknown>) =>
+          args.method === 'settings/set' ? { ...SETTINGS, ...(args.params as object) } : {},
+      },
+    });
+    await screen.findByText('Access for new agents');
+    // jsdom has no layout: open from the keyboard and query the hidden menu.
+    const pill = screen.getAllByRole('button', { name: 'Access mode' })[0]!;
+    await until(() => !(pill as HTMLButtonElement).disabled, { label: 'enabled' });
+    pill.focus();
+    await user.keyboard('{ArrowDown}');
+    const rows = await screen.findAllByRole('menuitemradio', { hidden: true }, { timeout: 5000 });
+    await user.click(rows.find((r) => r.textContent?.includes('Full access'))!);
+    await until(() => backend.called('bridge_call'), { label: 'settings/set' });
+    expect(backend.lastCallTo('bridge_call')?.args).toEqual({
+      method: 'settings/set',
+      params: { accessMode: 'fullAccess' },
+    });
+    await until(() => chat.sharedAccessMode === 'fullAccess', { label: 'answer applied' });
+    chat.settings = null;
+  });
+});
+
 const SETTINGS = {
   home: '/h',
   name: 'pc',
@@ -159,4 +206,5 @@ const SETTINGS = {
   agentSharing: false,
   keepAwakeWhileWorking: true,
   shareLifetimeDays: 30,
+  accessMode: 'approveForMe',
 };

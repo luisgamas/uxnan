@@ -6,6 +6,7 @@ import 'package:uxnan/application/managers/action_outbox.dart';
 import 'package:uxnan/application/managers/bridge_replica.dart';
 import 'package:uxnan/application/managers/thread_manager.dart';
 import 'package:uxnan/application/processors/domain_event.dart';
+import 'package:uxnan/domain/enums/approval_mode.dart';
 import 'package:uxnan/domain/enums/client_kind.dart';
 import 'package:uxnan/domain/enums/connection_phase.dart';
 import 'package:uxnan/domain/value_objects/agent_session.dart';
@@ -109,6 +110,7 @@ void main() {
                 params?.containsKey('shareLifetimeDays') ?? false
                     ? params!['shareLifetimeDays']
                     : 30,
+            'accessMode': params?['accessMode'] ?? 'approveForMe',
           },
         'bridge/update' => {
             'version': '0.0.28',
@@ -484,6 +486,12 @@ void main() {
       expect(
         (await replica.preferencesStream.first)?.shareLifetimeDays,
         isNull,
+      );
+      await replica.setAccessMode(ApprovalMode.fullAccess);
+      expect(calls.last.$2, {'accessMode': 'fullAccess'});
+      expect(
+        (await replica.preferencesStream.first)?.accessMode,
+        ApprovalMode.fullAccess,
       );
     });
   });

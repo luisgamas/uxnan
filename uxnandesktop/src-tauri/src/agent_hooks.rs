@@ -85,7 +85,6 @@ mod tests {
             terminal_profile_id: None,
             env: Vec::new(),
             icon: None,
-            workers_unattended: None,
         };
         let wrapper_sh = in_profile("uxnan-hook-wrapper.sh");
         let wrapper_cmd = in_profile("uxnan-hook-wrapper.cmd");

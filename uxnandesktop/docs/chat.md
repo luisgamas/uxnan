@@ -368,8 +368,9 @@ has a rail of the agents' logos beside the chosen one's models (an agent not
 installed stays there, dimmed; picking another agent's model picks that agent)
 — the agent stays with the conversation, because another CLI cannot continue a
 native session, and *Default model* lets the agent decide. Beside it, the
-model's knobs and the **access mode** the conversation will start in, chosen
-before the first message. The first message starts the thread in the tab's
+model's knobs and the **access mode** the conversation will start in — the
+shared *Access for new agents* setting (Settings → Agents), resolved to a mode
+that agent offers — which can be changed before the first message. The first message starts the thread in the tab's
 folder — in that mode — and the thread is titled from that message until the
 agent writes a better name.
 
@@ -647,9 +648,10 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   shows is what the turn uses; an agent that names no default offers
   "Default") — and the access mode — only the modes the conversation's agent offers, out of
   *Request approval* / *Approve for me* / *Full access* / *Plan only* (the menu
-  is hidden for an agent with none; a new chat starts in the agent's default,
-  set by the bridge; a mode the agent no longer offers is said above the
-  composer, with the one it runs in; what each mode does per agent is in
+  is hidden for an agent with none; a new chat starts in the shared *Access
+  for new agents* mode, resolved for its agent by the bridge; a mode the agent
+  no longer offers is said above the composer, with the one it runs in — the
+  most permissive it offers that asks more; what each mode does per agent is in
   `bridge/docs/agents.md` → *Access modes*)
   — and a ring showing how full the context window is, when the agent reports
   it (amber past 75%, red past 90%; the figures are in its tooltip). For an

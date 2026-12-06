@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Added
 
+- `BridgeSettings.accessMode` / `SettingsSetParams.accessMode`: the one setting
+  that chooses the access mode new agent work starts in, on every surface (a new
+  conversation, a desktop terminal launch, a worker). `DEFAULT_ACCESS_MODE`
+  (`approveForMe`), `isAccessMode` and `resolveAccessMode(offered, wanted)` — the
+  rule every surface resolves a mode with: the mode itself, else the most
+  permissive offered mode that asks more, never more access than chosen.
 - **`BridgeSettings.keepAwakeWhileWorking`** (and `SettingsSetParams`): one
   shared setting, owned by the bridge and on by default, for keeping the
   machine awake while agents work — the bridge's own turns and the agents in
@@ -99,6 +105,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 - **`TurnSendParams.clientTurnId` is also the idempotency key of `turn/send`**:
   the bridge keeps it with the turn, and a retry with the same id answers with
   the turn already made instead of running the prompt twice.
+
+### Removed
+
+- `AgentCapabilities.defaultAccessMode` and `effectiveAccessMode`: an agent no
+  longer has a default of its own; the shared `accessMode` setting is the one
+  default, resolved per agent with `resolveAccessMode`.
 
 ## [0.0.37-alpha.20261031] - 20261031
 ### Added

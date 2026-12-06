@@ -90,8 +90,9 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     with WidgetsBindingObserver, RouteAware {
   // The conversation's stored access mode, as the bridge holds it
   // (`thread/read`; changed with `thread/setAccessMode`). Null until read, or
-  // when it has none. What it runs in is the agent's say: the stored mode if
-  // the agent offers it, else the agent's default (`effectiveAccessMode`).
+  // when it has none. What it runs in is the agent's say: the stored mode —
+  // or the PC's shared one when it has none — resolved to a mode the agent
+  // offers (`effectiveAccessMode`, the bridge's own rule).
   ApprovalMode? _storedMode;
   final ScrollController _scroll = ScrollController();
   final ConversationAutoFollowPolicy _autoFollow =
@@ -1156,7 +1157,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     final showRunOptions = connectedHere && runOptions.isNotEmpty;
     // Only the modes this agent can honor; none → no selector at all.
     final offeredModes = caps?.accessModes ?? const <ApprovalMode>[];
-    final approvalMode = caps?.effectiveAccessMode(_storedMode);
+    final sharedMode = ref.watch(pcPreferencesProvider).value?.accessMode ??
+        ApprovalMode.shared;
+    final approvalMode =
+        caps?.effectiveAccessMode(_storedMode, shared: sharedMode);
     final showApproval = approvalMode != null;
     // A mode the conversation kept that its agent no longer offers: said
     // above the composer, with the mode it runs in instead.
@@ -1492,7 +1496,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                           ),
                         ),
                       ),
+                    // An agent that cannot ask acts unasked — unless the
+                    // conversation only plans.
                     if ((caps?.autonomous ?? false) &&
+                        approvalMode != ApprovalMode.plan &&
                         showAutonomousBanner &&
                         !_autonomousBannerDismissed)
                       ComposerChromeVisibility(
@@ -1550,14 +1557,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                                     options: runOptions,
                                     showApproval: showApproval,
                                     approvalMode:
-                                        approvalMode ?? ApprovalMode.fullAccess,
+                                        approvalMode ?? ApprovalMode.shared,
                                     expanded: _turnControlsExpanded,
                                     onExpandedChanged: (value) => setState(
                                       () => _turnControlsExpanded = value,
                                     ),
                                     onApprovalTap: () => _pickApprovalMode(
                                       offeredModes,
-                                      approvalMode ?? ApprovalMode.fullAccess,
+                                      approvalMode ?? ApprovalMode.shared,
                                     ),
                                   )
                                 : null,

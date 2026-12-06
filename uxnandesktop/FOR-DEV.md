@@ -1072,13 +1072,13 @@ for the writer and the CLI's check); every launch (`terminal/create` /
 `worktree/create` with `agent`, `worker/start`) is budgeted by the resource
 policy's orchestration concurrency (`launch/admit` over the bridge; `-32005`
 *busy* with `live`/`cap` before anything is created); **a worker is
-unattended by design**: `worker/start` launches the CLI in its reviewed
-automatic mode unless the caller says `unattended: false` (`--attended`) or
-the agent's Settings switch (*Automatic mode when launched by an agent*,
-`AgentProfile.workersUnattended`) is off; the table
-(`src/lib/agentUnattended.ts`) covers every catalog CLI with a reviewed or
-edits-only tier (`claude`, `codex`, `qwen`, `ante`, `kimi`, `devin`, `goose`
-by env / `agy`, `grok`, `command-code`, `vibe`, `omp`, `autohand`), receipt
+unattended by design**: every agent launch carries the shared access mode
+(`BridgeSettings.accessMode`, Settings → Agents → *Access for new agents*) as
+the CLI's own flag (`src/lib/agentAccess.ts`: `claude`, `codex`, `grok`, `agy`,
+`opencode`, `zero`, `pi` per mode, plus the approve-for-me tier of `qwen`,
+`ante`, `kimi`, `devin`, `goose` by env and the edits-only `command-code`,
+`vibe`, `omp`, `autohand`), and `worker/start` never starts one in a mode that
+waits for a person unless the caller says `unattended: false` (`--attended`); receipt
 `applied` / `partial` / `configured` / `unsupported`; `terminal/create` and
 `worktree/create` with an agent stay opt-in — verified live (before the
 default) with an unattended Codex worker that ran the MCP tools and reported
@@ -1089,8 +1089,8 @@ workers it started with `terminal/close` (a tab the surface opened, once its
 agent is done, or any exited one; a person's live tab and a working agent are
 refused). 50 app tests (15 end to end over a real socket with Tauri's mock
 app, one creating a worktree on a real repository, one waiting on a real
-PTY), 18 protocol, 14 CLI, 17 window-bridge Vitest plus 9 for the unattended
-table and 5 for the Settings switch. **In the console**, a driven run's
+PTY), 18 protocol, 14 CLI, 27 window-bridge Vitest plus the access table
+(`agentAccess.test.ts`) and what each agent row says it carries. **In the console**, a driven run's
 detail opens with who drives it (agent + tab, reveal button; "from a shell"
 for `uxnan-cli`; outcome + summary once finished) and its inbox — the
 unacknowledged messages, by kind, step, dispatch and text — and its card in

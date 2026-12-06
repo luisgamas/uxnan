@@ -1580,6 +1580,9 @@ export const es: Record<MessageKey, string> = {
   "agentView.subagents": "{n} subagente(s)",
   "agentView.subagent": "Subagente",
   "agentView.subagentType": "Tipo de subagente",
+  "settings.accessMode": "Acceso de los agentes nuevos",
+  "settings.accessModeDesc": "Cuánto puede hacer un agente nuevo antes de preguntarte: chats nuevos en cualquier dispositivo, agentes lanzados en terminales y los workers que arranca un coordinador. Cada agente lo convierte en su propia bandera; un chat aún puede cambiar el suyo.",
+  "settings.accessModeNoBridge": "Este ajuste lo guarda el bridge: actívalo en Bridge y móvil para cambiarlo.",
   "settings.keepAwake": "Mantener despierto mientras trabajan los agentes",
   "settings.keepAwakeDesc":
     "Mientras un agente trabaja —en un chat, desde tu teléfono o en una terminal— este equipo no se suspende solo (se libera cuando terminan, y a las 2 horas como mucho). Cerrar la tapa de un portátil sí lo suspende. Se comparte con tu teléfono a través del bridge.",
@@ -1759,6 +1762,12 @@ export const es: Record<MessageKey, string> = {
   "hooks.installedAt": "Instalado en {path}",
 
   // Agent profile editor
+  "agentEditor.accessTitle": "Acceso al lanzarlo",
+  "agentEditor.accessApplied": "{mode}, con la bandera de lanzamiento de este CLI.",
+  "agentEditor.accessLowered": "Este CLI no tiene bandera de lanzamiento para {mode}; arranca en {carried}, que pregunta más.",
+  "agentEditor.accessEditsOnly": "{mode} solo alcanza el nivel de ediciones de este CLI: los comandos de shell y las herramientas MCP siguen preguntando.",
+  "agentEditor.accessUnsupported": "Este CLI no tiene bandera de lanzamiento para {mode}; arranca tal como está configurado.",
+  "agentEditor.accessConfigured": "Sus propios argumentos o entorno ya eligen un modo; arranca tal como está configurado.",
   "agentEditor.namePlaceholder": "Nombre del agente (p. ej. Claude Code)",
   "agentEditor.removeAgent": "Eliminar agente",
   "agentEditor.commandPlaceholder": "comando (p. ej. claude)",
@@ -1766,10 +1775,6 @@ export const es: Record<MessageKey, string> = {
   "agentEditor.launchIn": "Lanzar en",
   "agentEditor.defaultTerminal": "Terminal predeterminada",
   "agentEditor.defaultShell": "Shell de agente predeterminado",
-  "agentEditor.workersUnattended": "Modo automático al lanzarlo un agente",
-  "agentEditor.workersUnattendedReviewed": "Los workers que arranca un coordinador corren en el modo automático revisado de este CLI; tus propios lanzamientos no cambian.",
-  "agentEditor.workersUnattendedEditsOnly": "A los workers que arranca un coordinador este CLI les aprueba las ediciones de archivos; los comandos de shell y las herramientas MCP siguen preguntando. Tus propios lanzamientos no cambian.",
-  "agentEditor.workersUnattendedNone": "Este CLI no tiene un modo automático revisado; los workers se lanzan tal como están configurados.",
   "agentEditor.envTitle": "Variables de entorno",
   "agentEditor.addEnvVar": "Añadir variable",
   "agentEditor.removeEnvVar": "Eliminar variable",

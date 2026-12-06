@@ -89,7 +89,10 @@
 > desconectado) el interruptor aparece deshabilitado con el motivo, como el
 > acceso remoto, y las terminales siguen el ultimo valor recibido en la sesion
 > o el valor por defecto del ajuste (encendido). La duracion por defecto de un
-> enlace compartido (`shareLifetimeDays`) sigue la misma regla.
+> enlace compartido (`shareLifetimeDays`) sigue la misma regla, y tambien el
+> modo de acceso de los agentes nuevos (`accessMode`, Ajustes → Agentes →
+> *Access for new agents*): sin bridge, los lanzamientos en terminal siguen el
+> ultimo valor recibido o el valor por defecto (*Approve for me*).
 
 > **Resumen ejecutivo (1.1.0):** el desktop ya es **cliente** del bridge sin
 > empaquetarlo (§3.5): se conecta a un bridge instalado por el usuario por

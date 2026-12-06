@@ -411,15 +411,15 @@ describe("ChatConversation", () => {
           forking: false,
           images: false,
           accessModes: ["approveForMe", "fullAccess"],
-          defaultAccessMode: "fullAccess",
         },
       },
     ];
     const { screen } = mount(chatTab());
     chat.threads.set(THREAD, { ...chat.threads.get(THREAD)!, accessMode: "plan" });
     await until(() => screen.queryByText(/Codex no longer offers Plan only/) !== null);
-    expect(screen.getByText(/This conversation runs in Full access/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Access mode" }).textContent).toContain("Full access");
+    // The most cautious mode it offers, never more access than was kept.
+    expect(screen.getByText(/This conversation runs in Approve for me/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Access mode" }).textContent).toContain("Approve for me");
   });
 
   it("shows no access menu for an agent that offers no mode", async () => {

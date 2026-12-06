@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uxnan/domain/enums/approval_mode.dart';
 import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 
 void main() {
@@ -38,5 +39,25 @@ void main() {
       defaultShareLifetimeDays,
     );
     expect(shareLifetimeChoices, [1, 7, 30, null]);
+  });
+
+  test('reads the access mode new agent work starts in', () {
+    expect(
+      PcPreferences.fromSettings({
+        'keepAwakeWhileWorking': true,
+        'shareLifetimeDays': 30,
+        'accessMode': 'fullAccess',
+      })?.accessMode,
+      ApprovalMode.fullAccess,
+    );
+    // Absent or unknown: the shared default, never full access.
+    expect(
+      PcPreferences.fromSettings({
+        'keepAwakeWhileWorking': true,
+        'shareLifetimeDays': 30,
+        'accessMode': 'yolo',
+      })?.accessMode,
+      ApprovalMode.approveForMe,
+    );
   });
 }

@@ -273,7 +273,7 @@ struct Launch {
     /// A file whose contents become the agent's first message (needs --agent).
     #[arg(long)]
     prompt_file: Option<std::path::PathBuf>,
-    /// Launch the agent in its CLI's reviewed automatic mode (no per-tool prompts).
+    /// Nobody watches the terminal: never start in a mode that waits for a person.
     #[arg(long)]
     unattended: bool,
     /// A caller-chosen key: repeating the call with it returns the first receipt.
@@ -616,12 +616,12 @@ enum WorkerCmd {
         /// For `new`: the project (`current` by default).
         #[arg(long)]
         project: Option<String>,
-        /// Launch the worker in its CLI's reviewed automatic mode, whatever the
-        /// agent's setting says (the default already follows that setting).
+        /// Launch the worker unattended: never in a mode that waits for a person
+        /// (the default for a worker).
         #[arg(long, conflicts_with = "attended")]
         unattended: bool,
-        /// Launch the worker as configured, with its usual prompts, even when the
-        /// agent's setting makes workers unattended.
+        /// Launch the worker in the shared access mode as it is, even when that
+        /// mode asks the person before it acts.
         #[arg(long)]
         attended: bool,
         /// A caller-chosen key: repeating the call with it returns the first receipt.
@@ -1531,7 +1531,7 @@ fn plan(command: Command) -> Result<Plan, String> {
 const PROMPT_MAX_BYTES: u64 = 64 * 1024;
 
 /// What `worker start` says about `unattended`: nothing when neither flag was
-/// given (the agent's own setting decides), `true` for `--unattended`, `false`
+/// given (a worker is unattended by default), `true` for `--unattended`, `false`
 /// for `--attended`. Clap already refuses both at once.
 fn worker_mode(unattended: bool, attended: bool) -> Option<bool> {
     match (unattended, attended) {
@@ -2034,8 +2034,8 @@ mod tests {
         .is_ok());
     }
 
-    /// `worker start` leaves `unattended` out unless a flag says, so the agent's
-    /// own setting decides; `--attended` is an explicit `false`, and the two
+    /// `worker start` leaves `unattended` out unless a flag says, so the
+    /// window's default for a worker decides; `--attended` is an explicit `false`, and the two
     /// flags refuse each other.
     #[test]
     fn worker_start_says_unattended_only_when_a_flag_does() {

@@ -1438,6 +1438,17 @@ class AppLocalizationsEs extends AppLocalizations {
   String get bridgeHomeFailed => 'No se pudo cambiar la carpeta de inicio';
 
   @override
+  String get accessModeTitle => 'Acceso de los agentes nuevos';
+
+  @override
+  String accessModeSubtitle(String mode) {
+    return '$mode — chats nuevos desde cualquier dispositivo, agentes que Uxnan Desktop lanza en terminales y los workers que arranca. Cada agente usa su propia bandera para ello; un chat aún puede cambiar el suyo.';
+  }
+
+  @override
+  String get accessModeFailed => 'No se pudo cambiar en el PC';
+
+  @override
   String get keepAwakeTitle =>
       'Mantener despierto mientras trabajan los agentes';
 

@@ -10,6 +10,7 @@ import 'package:uxnan/application/processors/incoming_message_processor.dart';
 import 'package:uxnan/core/utils/logger.dart';
 import 'package:uxnan/domain/entities/paired_phone.dart';
 import 'package:uxnan/domain/entities/project.dart';
+import 'package:uxnan/domain/enums/approval_mode.dart';
 import 'package:uxnan/domain/enums/client_kind.dart';
 import 'package:uxnan/domain/enums/connection_phase.dart';
 import 'package:uxnan/domain/repositories/i_bridge_replica_repository.dart';
@@ -113,8 +114,9 @@ class BridgeReplica {
   /// The PC's shared start folder, when known.
   Stream<String?> get homeStream => _home.stream;
 
-  /// The connected PC's keep-awake and default link lifetime, as its bridge
-  /// last said; `null` until it has, or when it predates them.
+  /// The connected PC's keep-awake, default link lifetime and the access mode
+  /// new agent work starts in, as its bridge last said; `null` until it has,
+  /// or when it predates them.
   Stream<PcPreferences?> get preferencesStream => _preferences.stream;
 
   /// The phones paired to the connected PC — this one among them.
@@ -519,6 +521,12 @@ class BridgeReplica {
   /// revoked) — for every client. Throws the bridge's [RpcError].
   Future<void> setShareLifetime(int? days) =>
       _setPreference({'shareLifetimeDays': days});
+
+  /// The access mode new agent work starts in on the connected PC
+  /// (`settings/set`) — every client's new conversations, its desktop's
+  /// terminal launches and its workers. Throws the bridge's [RpcError].
+  Future<void> setAccessMode(ApprovalMode mode) =>
+      _setPreference({'accessMode': mode.name});
 
   Future<void> _setPreference(Map<String, dynamic> change) async {
     final response = await _sendRequest('settings/set', change);

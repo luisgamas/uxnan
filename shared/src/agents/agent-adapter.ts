@@ -86,9 +86,9 @@ export interface SendTurnOptions {
   cwd?: string;
   /**
    * The access mode this turn runs in (see {@link AccessMode}), always one the
-   * adapter declares in `capabilities.accessModes`: the bridge resolves a
-   * stored mode the agent does not offer to its `defaultAccessMode` before the
-   * adapter sees it. The adapter maps it onto its CLI's own permission flags
+   * adapter declares in `capabilities.accessModes`: the bridge resolves the
+   * conversation's mode (or the shared `BridgeSettings.accessMode` for one
+   * that has none) with `resolveAccessMode` before the adapter sees it. The adapter maps it onto its CLI's own permission flags
    * on every turn. Absent: the agent offers no mode, and runs as configured.
    */
   accessMode?: AccessMode;

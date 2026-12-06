@@ -579,7 +579,6 @@ test('Claude Code always offers "request approval": asks come over the stream, n
     'fullAccess',
     'plan',
   ]);
-  assert.equal(adapter.capabilities.defaultAccessMode, 'fullAccess');
 });
 
 test('a turn the CLI runs in another mode than asked says so', async () => {

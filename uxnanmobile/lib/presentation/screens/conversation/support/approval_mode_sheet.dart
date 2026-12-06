@@ -52,37 +52,41 @@ class ApprovalModeSheet extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final textTheme = Theme.of(context).textTheme;
 
+    // Scrolls when four modes do not fit — a phone in landscape, a folded
+    // cover screen — instead of overflowing the sheet.
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          UxnanSpacing.lg,
-          0,
-          UxnanSpacing.lg,
-          UxnanSpacing.lg,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: UxnanSpacing.sm),
-              child: Text(l10n.approvalQuestion, style: textTheme.titleSmall),
-            ),
-            for (final mode in offered)
-              _ApprovalOption(
-                icon: approvalModeIcon(mode),
-                title: approvalModeTitle(l10n, mode),
-                body: switch (mode) {
-                  ApprovalMode.requestApproval => l10n.approvalRequestBody,
-                  ApprovalMode.approveForMe => l10n.approvalAutoBody,
-                  ApprovalMode.fullAccess => l10n.approvalFullBody,
-                  ApprovalMode.plan => l10n.approvalPlanBody,
-                },
-                selected: current == mode,
-                onTap: () => Navigator.of(context).pop(mode),
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            UxnanSpacing.lg,
+            0,
+            UxnanSpacing.lg,
+            UxnanSpacing.lg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: UxnanSpacing.sm),
+                child: Text(l10n.approvalQuestion, style: textTheme.titleSmall),
               ),
-          ],
+              for (final mode in offered)
+                _ApprovalOption(
+                  icon: approvalModeIcon(mode),
+                  title: approvalModeTitle(l10n, mode),
+                  body: switch (mode) {
+                    ApprovalMode.requestApproval => l10n.approvalRequestBody,
+                    ApprovalMode.approveForMe => l10n.approvalAutoBody,
+                    ApprovalMode.fullAccess => l10n.approvalFullBody,
+                    ApprovalMode.plan => l10n.approvalPlanBody,
+                  },
+                  selected: current == mode,
+                  onTap: () => Navigator.of(context).pop(mode),
+                ),
+            ],
+          ),
         ),
       ),
     );

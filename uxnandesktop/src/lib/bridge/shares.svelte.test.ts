@@ -101,6 +101,7 @@ describe('ShareStore', () => {
       agentSharing: false,
       keepAwakeWhileWorking: true,
       shareLifetimeDays: null,
+      accessMode: "approveForMe",
     };
     expect(store.defaultLifetime).toBeNull();
     chat.settings = { ...chat.settings, shareLifetimeDays: 7 };

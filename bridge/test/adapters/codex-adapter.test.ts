@@ -594,9 +594,11 @@ test('CodexAdapter initializes the app-server and runs the thread/turn handshake
   // A person started this from their phone, so Codex classifies it like any
   // other human-started thread (its own clients all set this).
   assert.equal(threadStart.params.threadSource, 'user');
-  // No mode given → Codex's default access mode, full access.
-  assert.equal(threadStart.params.approvalPolicy, 'never');
-  assert.equal(threadStart.params.sandbox, 'danger-full-access');
+  // No mode given → the shared default, approve for me: Codex's own
+  // reviewer inside its workspace sandbox.
+  assert.equal(threadStart.params.approvalPolicy, 'on-request');
+  assert.equal(threadStart.params.approvalsReviewer, 'auto_review');
+  assert.equal(threadStart.params.sandbox, 'workspace-write');
 });
 
 test('CodexAdapter keeps two conversations apart: a notification reaches the turn of the thread it names', async () => {
