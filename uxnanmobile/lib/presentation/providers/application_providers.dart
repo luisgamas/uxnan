@@ -17,6 +17,7 @@ import 'package:uxnan/application/managers/share_manager.dart';
 import 'package:uxnan/application/managers/thread_manager.dart';
 import 'package:uxnan/application/managers/workspace_browser.dart';
 import 'package:uxnan/application/processors/incoming_message_processor.dart';
+import 'package:uxnan/application/services/connection_log.dart';
 import 'package:uxnan/application/services/git_status_bus.dart';
 import 'package:uxnan/application/services/session_title_follow_up.dart';
 import 'package:uxnan/application/services/workspace_grouping.dart';
@@ -50,6 +51,7 @@ import 'package:uxnan/domain/services/pairing_validator.dart';
 import 'package:uxnan/domain/value_objects/agent_session.dart';
 import 'package:uxnan/domain/value_objects/bridge_update.dart';
 import 'package:uxnan/domain/value_objects/client_presence.dart';
+import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/domain/value_objects/custom_theme.dart';
 import 'package:uxnan/domain/value_objects/git/git_action_progress.dart';
 import 'package:uxnan/domain/value_objects/git/git_status_change.dart'
@@ -106,8 +108,44 @@ final transportSelectorProvider = Provider<TransportSelector>(
     lanFinder: MdnsLanBridgeFinder(),
     onLocalNetwork: () =>
         ref.read(networkChangeMonitorProvider).isOnLocalNetwork(),
+    log: ref.watch(connectionLogProvider).record,
   ),
 );
+
+/// The phone's redacted connection log: what reaching each PC took, kept
+/// across app runs (`ConnectionLog`). The transport writes its steps here,
+/// [connectionLogRecorderProvider] the session's, and the troubleshooting
+/// screen reads it.
+final connectionLogProvider = Provider<ConnectionLog>((ref) {
+  final log = ConnectionLog(
+    repository: ref.watch(connectionLogRepositoryProvider),
+  );
+  unawaited(log.load());
+  ref.onDispose(() => unawaited(log.dispose()));
+  return log;
+});
+
+/// Every entry of the connection log, oldest first, for the UI.
+final connectionLogEntriesProvider = StreamProvider<List<ConnectionLogEntry>>(
+  (ref) => ref.watch(connectionLogProvider).stream,
+);
+
+/// Writes what the session does (gained, lost, retrying, gave up) to the
+/// connection log. Read once at startup so it follows the session for the
+/// app's whole life.
+final connectionLogRecorderProvider = Provider<ConnectionLogRecorder>((ref) {
+  final coordinator = ref.watch(sessionCoordinatorProvider);
+  final recorder = ConnectionLogRecorder(ref.watch(connectionLogProvider))
+    ..start(
+      phases: coordinator.connectionPhaseStream,
+      recovery: coordinator.recoveryStateStream,
+      activeDevice: coordinator.activeMacStream,
+      connectedDevice: coordinator.connectedDeviceStream,
+      connectedRoute: coordinator.connectedRouteStream,
+    );
+  ref.onDispose(() => unawaited(recorder.dispose()));
+  return recorder;
+});
 
 /// Validates pairing QR payloads.
 final pairingValidatorProvider =

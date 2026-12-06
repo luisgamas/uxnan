@@ -1,11 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_highlight/flutter_highlight.dart';
-import 'package:flutter_highlight/themes/atom-one-dark.dart';
-import 'package:flutter_highlight/themes/atom-one-light.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -38,6 +34,8 @@ import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
 import 'package:uxnan/presentation/widgets/attachment_chip.dart';
 import 'package:uxnan/presentation/widgets/expressive_progress.dart';
+import 'package:uxnan/presentation/widgets/highlighted_source.dart';
+import 'package:uxnan/presentation/widgets/message_image_bytes.dart';
 import 'package:uxnan/presentation/widgets/ne_filled_field.dart';
 import 'package:uxnan/presentation/widgets/ux_icon.dart';
 
@@ -84,7 +82,7 @@ class MessageContentView extends StatelessWidget {
       final CommandExecutionContent c => _CommandCard(content: c),
       final SystemContent c => _SystemBanner(content: c),
       final DiffContent c => _DiffBlock(content: c),
-      final ImageContent c => _ImageBlock(content: c),
+      final ImageContent c => _ImageBlock(content: c, threadId: threadId),
       final ViewContent c => ViewBlock(content: c, threadId: threadId),
       final AttachedFileContent c => AttachmentChip(attachment: c),
       final ToolUseContent c =>
@@ -1253,33 +1251,63 @@ String _formatAnsweredTimestamp(int epochMs, String prefix) {
   return '$prefix · $m ${when.day} · $hh:$mm';
 }
 
-/// Renders an [ImageContent]: an inline-base64 image as a bounded thumbnail, or
-/// a path/placeholder when only a workspace path is known (no bytes inline).
+/// Renders an [ImageContent] as a bounded thumbnail — its bytes inline, or
+/// kept by the bridge and fetched on demand — or a path/placeholder when there
+/// are no bytes to show.
+///
+/// The bytes come through [MessageImageBytes], the one decode path of message
+/// images, so the thumbnail is the same image on every build: a reply that
+/// carries one used to decode it in full on every streamed delta. It is
+/// decoded at the size it is drawn ([ResizeImage] fitted to the box at the
+/// screen's pixel ratio), not at the size it was taken.
 class _ImageBlock extends StatelessWidget {
-  const _ImageBlock({required this.content});
+  const _ImageBlock({required this.content, this.threadId});
   final ImageContent content;
+  final String? threadId;
+
+  /// The thumbnail's bounds, in logical pixels.
+  static const double _maxExtent = 280;
 
   @override
   Widget build(BuildContext context) {
-    final data = content.base64Data;
-    if (data == null) {
+    final bridgeKept = content.attachmentId != null && threadId != null;
+    if (content.base64Data == null && !bridgeKept) {
       return _Placeholder(
         icon: UxIcons.image,
         label: content.path ?? 'Image',
       );
     }
+    final decodeExtent =
+        (_maxExtent * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipRRect(
       borderRadius: const BorderRadius.all(UxnanRadius.md),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 280, maxWidth: 280),
-        child: Image.memory(
-          base64Decode(data),
-          fit: BoxFit.contain,
-          gaplessPlayback: true,
-          errorBuilder: (context, _, __) => _Placeholder(
-            icon: UxIcons.brokenImage,
-            label: content.mimeType,
-          ),
+        constraints: const BoxConstraints(
+          maxHeight: _maxExtent,
+          maxWidth: _maxExtent,
+        ),
+        child: MessageImageBytes(
+          image: content,
+          threadId: threadId,
+          builder: (context, bytes, {required loading}) => bytes == null
+              ? _Placeholder(
+                  icon: loading ? UxIcons.image : UxIcons.brokenImage,
+                  label: content.path ?? content.mimeType,
+                )
+              : Image(
+                  image: ResizeImage(
+                    MemoryImage(bytes),
+                    width: decodeExtent,
+                    height: decodeExtent,
+                    policy: ResizeImagePolicy.fit,
+                  ),
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  errorBuilder: (context, _, __) => _Placeholder(
+                    icon: UxIcons.brokenImage,
+                    label: content.mimeType,
+                  ),
+                ),
         ),
       ),
     );
@@ -1705,6 +1733,10 @@ UxIconData _subagentActionIcon(SubagentActionKind kind) => switch (kind) {
       SubagentActionKind.unknown => UxIcons.bolt,
     };
 
+// FOR-DEV: a bubble scrolled far out of view is disposed, so its Markdown is
+// parsed again when it returns (linear, bounded by the open window). Needs a
+// renderer that takes a parsed document, or keep-alive bubbles — see
+// FOR-DEV.md.
 class _TextBlock extends StatelessWidget {
   const _TextBlock({
     required this.content,
@@ -1743,7 +1775,6 @@ class _CodeBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final label = content.filename ?? content.language ?? 'code';
 
     return DecoratedBox(
@@ -1779,12 +1810,13 @@ class _CodeBlock extends StatelessWidget {
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: HighlightView(
-              content.code,
+            child: HighlightedSource(
+              source: content.code,
               language: content.language ?? 'plaintext',
-              theme: isDark ? atomOneDarkTheme : atomOneLightTheme,
+              // Not a text field in the timeline: the copy button above
+              // copies the whole block.
+              selectable: false,
               padding: const EdgeInsets.all(UxnanSpacing.md),
-              textStyle: UxnanTypography.codeBody,
             ),
           ),
         ],

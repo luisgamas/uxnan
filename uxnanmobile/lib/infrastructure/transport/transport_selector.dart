@@ -4,8 +4,11 @@ import 'dart:collection';
 import 'package:uxnan/core/errors/transport_exception.dart';
 import 'package:uxnan/domain/entities/discovered_bridge.dart';
 import 'package:uxnan/domain/entities/trusted_device.dart';
+import 'package:uxnan/domain/enums/connection_route.dart';
 import 'package:uxnan/domain/enums/relay_reason.dart';
+import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/infrastructure/discovery/bridge_discovery_service.dart';
+import 'package:uxnan/infrastructure/transport/connection_error_reason.dart';
 import 'package:uxnan/infrastructure/transport/relay_client.dart';
 import 'package:uxnan/infrastructure/transport/websocket_transport.dart';
 
@@ -113,6 +116,13 @@ abstract class TransportSelector {
 /// candidate and then the relay. A stored address is always tried before an
 /// announced one: an mDNS announcement is unsigned, so it only gets a turn
 /// once no stored address is still in play.
+///
+/// **Every step is written to the connection log** ([log]): each address
+/// dialed (its route, whether its socket opened, how long it took), a
+/// sighting on the local network, each handshake, the relay's answer, and
+/// "no route" when there was nothing left to try. Entries name the route and
+/// a reason from a closed vocabulary ([connectionErrorReason]) — never the
+/// address, the relay's path or an error's own text.
 class DirectTransportSelector implements TransportSelector {
   /// Creates a [DirectTransportSelector]. `createTransport` builds a fresh
   /// transport per direct attempt (injected so tests can supply an in-memory
@@ -120,26 +130,31 @@ class DirectTransportSelector implements TransportSelector {
   /// hosts are tried. [directTimeout] bounds each direct socket;
   /// [directHandshakeTimeout] the handshake over it. [lanFinder] and
   /// [onLocalNetwork] enable the mDNS look-up; without both, only the stored
-  /// addresses are tried.
+  /// addresses are tried. [log] receives every step tried.
   DirectTransportSelector(
     this._createTransport, {
     RelayClient? relayClient,
     LanBridgeFinder? lanFinder,
     LocalNetworkCheck? onLocalNetwork,
+    ConnectionLogSink? log,
     Duration directTimeout = const Duration(seconds: 2),
     Duration directHandshakeTimeout = const Duration(seconds: 8),
     Duration mdnsWindow = const Duration(milliseconds: 2500),
   })  : _relayClient = relayClient,
         _lanFinder = lanFinder,
         _onLocalNetwork = onLocalNetwork,
+        _log = log ?? _discard,
         _directTimeout = directTimeout,
         _directHandshakeTimeout = directHandshakeTimeout,
         _mdnsWindow = mdnsWindow;
+
+  static void _discard(ConnectionLogEntry _) {}
 
   final WebSocketTransport Function() _createTransport;
   final RelayClient? _relayClient;
   final LanBridgeFinder? _lanFinder;
   final LocalNetworkCheck? _onLocalNetwork;
+  final ConnectionLogSink _log;
   final Duration _directTimeout;
   final Duration _directHandshakeTimeout;
   final Duration _mdnsWindow;
@@ -164,6 +179,13 @@ class DirectTransportSelector implements TransportSelector {
     final relay = device.relay;
     final relayClient = _relayClient;
     if (relay == null || !relay.enabled || relayClient == null) {
+      _log(
+        ConnectionLogEntry(
+          at: DateTime.now(),
+          kind: ConnectionLogKind.noRoute,
+          deviceId: device.macDeviceId,
+        ),
+      );
       final handshakeError = direct.handshakeError;
       if (handshakeError != null) {
         Error.throwWithStackTrace(
@@ -176,14 +198,71 @@ class DirectTransportSelector implements TransportSelector {
         'No reachable transport: every direct host failed and no relay is on',
       );
     }
-    final transport = await relayClient.connect(relay, ticket: relayTicket);
-    final secured = await secure(transport);
+    final relayClock = Stopwatch()..start();
+    final WebSocketTransport transport;
+    try {
+      transport = await relayClient.connect(relay, ticket: relayTicket);
+    } on Object catch (error) {
+      _logStep(
+        ConnectionLogKind.relay,
+        device,
+        ConnectionRoute.relay,
+        relayClock,
+        error: error,
+      );
+      rethrow;
+    }
+    _logStep(
+      ConnectionLogKind.relay,
+      device,
+      ConnectionRoute.relay,
+      relayClock,
+    );
+    final handshakeClock = Stopwatch()..start();
+    final S secured;
+    try {
+      secured = await secure(transport);
+    } on Object catch (error) {
+      _logStep(
+        ConnectionLogKind.handshake,
+        device,
+        ConnectionRoute.relay,
+        handshakeClock,
+        error: error,
+      );
+      rethrow;
+    }
+    _logStep(
+      ConnectionLogKind.handshake,
+      device,
+      ConnectionRoute.relay,
+      handshakeClock,
+    );
     return TransportSelection(
       transport,
       secured,
       relayReason: direct.relayReason,
     );
   }
+
+  void _logStep(
+    ConnectionLogKind kind,
+    TrustedDevice device,
+    ConnectionRoute route,
+    Stopwatch clock, {
+    Object? error,
+  }) =>
+      _log(
+        ConnectionLogEntry(
+          at: DateTime.now(),
+          kind: kind,
+          deviceId: device.macDeviceId,
+          route: route,
+          ok: error == null,
+          reason: error == null ? null : connectionErrorReason(error),
+          elapsed: clock.elapsed,
+        ),
+      );
 
   @override
   Future<DirectSelection<S>> selectDirect<S>(
@@ -208,6 +287,8 @@ class DirectTransportSelector implements TransportSelector {
       secure,
       _directTimeout,
       _directHandshakeTimeout,
+      _log,
+      device.macDeviceId,
     )..dialStored(device.hosts);
     final finder = _lanFinder;
     final onLocalNetwork = _onLocalNetwork;
@@ -263,12 +344,15 @@ class _DirectOutcome<S> {
 
 /// A direct address whose socket is open, waiting for its handshake.
 class _Candidate {
-  _Candidate(this.transport, {required this.announced});
+  _Candidate(this.transport, {required this.announced, required this.route});
 
   final WebSocketTransport transport;
 
   /// Revealed by mDNS rather than stored.
   final bool announced;
+
+  /// The route the address is on (the LAN or a tailnet).
+  final ConnectionRoute route;
 }
 
 /// One attempt at a PC's direct addresses.
@@ -290,12 +374,16 @@ class _DirectRace<S> {
     this._secure,
     this._socketTimeout,
     this._handshakeTimeout,
+    this._log,
+    this._deviceId,
   );
 
   final WebSocketTransport Function() _createTransport;
   final TransportSecurer<S> _secure;
   final Duration _socketTimeout;
   final Duration _handshakeTimeout;
+  final ConnectionLogSink _log;
+  final String _deviceId;
   final Completer<_DirectOutcome<S>> _decided = Completer<_DirectOutcome<S>>();
   final Set<String> _dialed = {};
   final Set<WebSocketTransport> _open = {};
@@ -336,6 +424,15 @@ class _DirectRace<S> {
       }
       _lookup = sightings.listen(
         (sighting) {
+          if (!_seenNearby) {
+            _log(
+              ConnectionLogEntry(
+                at: DateTime.now(),
+                kind: ConnectionLogKind.nearby,
+                deviceId: _deviceId,
+              ),
+            );
+          }
           _seenNearby = true;
           for (final host in sighting.directHosts) {
             _dial(host, announced: true);
@@ -359,14 +456,31 @@ class _DirectRace<S> {
     announced ? _announcedDialing++ : _storedDialing++;
     final transport = _createTransport();
     _open.add(transport);
+    final route = routeOfEndpoint(url) ?? ConnectionRoute.lan;
+    final clock = Stopwatch()..start();
+    void logDial([Object? error]) => _log(
+          ConnectionLogEntry(
+            at: DateTime.now(),
+            kind: ConnectionLogKind.dial,
+            deviceId: _deviceId,
+            route: route,
+            ok: error == null,
+            reason: error == null ? null : connectionErrorReason(error),
+            elapsed: clock.elapsed,
+            announced: announced,
+          ),
+        );
     transport.connect(url).timeout(_socketTimeout).then((_) {
       if (_decided.isCompleted) {
         _close(transport); // the attempt already ended
         return;
       }
+      logDial();
       (announced ? _announcedReady : _storedReady)
-          .add(_Candidate(transport, announced: announced));
-    }).catchError((Object _) {
+          .add(_Candidate(transport, announced: announced, route: route));
+    }).catchError((Object error) {
+      // An attempt another address already won is not a failure to report.
+      if (!_decided.isCompleted) logDial(error);
       _close(transport);
     }).whenComplete(() {
       announced ? _announcedDialing-- : _storedDialing--;
@@ -401,10 +515,25 @@ class _DirectRace<S> {
   void _handshake(_Candidate candidate) {
     _securing = true;
     final transport = candidate.transport;
+    final clock = Stopwatch()..start();
+    void logHandshake([Object? error]) => _log(
+          ConnectionLogEntry(
+            at: DateTime.now(),
+            kind: ConnectionLogKind.handshake,
+            deviceId: _deviceId,
+            route: candidate.route,
+            ok: error == null,
+            reason: error == null ? null : connectionErrorReason(error),
+            elapsed: clock.elapsed,
+            announced: candidate.announced,
+          ),
+        );
     _secure(transport).timeout(_handshakeTimeout).then((secured) {
       _securing = false;
+      logHandshake();
       _finish(transport, secured);
     }).catchError((Object error, StackTrace stackTrace) {
+      logHandshake(error);
       // Not the PC this phone trusts, or not finishing: closed, skipped.
       _handshakeError = (
         error is TimeoutException

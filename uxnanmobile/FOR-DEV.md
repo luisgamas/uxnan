@@ -242,6 +242,32 @@ pass.
   against the real relay on the Workers runtime (opt-in, see
   [`docs/testing.md`](docs/testing.md)). **Not yet device-verified** against a
   relay deployed to Cloudflare.
+- **Connection log + diagnosis** (architecture/02c §11.5). `ConnectionLog`
+  (`application/services/connection_log.dart`) keeps the last 200 redacted
+  steps of reaching each PC across app runs (`PreferencesConnectionLogRepository`):
+  `DirectTransportSelector` writes every dial (route, outcome, time), mDNS
+  sighting, handshake, relay answer and *no route*; `ConnectionLogRecorder`
+  writes sessions gained / lost, retries and giving up from the coordinator's
+  public streams (the coordinator itself knows nothing about the log), and
+  the app writes resume / network-change triggers. Failures are named by
+  `connectionErrorReason` from a closed vocabulary — never an address, routing
+  path or error text. `diagnoseConnection` (`domain/services/`) maps the log to
+  one likely cause; `ConnectionDetailsScreen` shows it, the log, *Test
+  connection* and *Copy log* (`connectionLogReport`: ages, not clock times).
+  Reached from the threads list's offline banner and the PC's details. Covered
+  by `connection_diagnosis_test`, `connection_log_test`,
+  `connection_error_reason_test`, `connection_log_entry_test`, the selector's
+  *connection log* group and `connection_details_screen_test`. **Not yet
+  device-verified** — see *App+bridge seams*.
+- **Rendering cost of a streamed reply.** `ConversationMessageList` keeps each
+  message's bubble while its `Message`, `running` and `steered` stay equal, so a
+  delta builds the live reply only (harness:
+  `conversation_message_list_rebuild_test` — 8 settled bubbles × 40 deltas:
+  320 → 0 bubble rebuilds, 37 760 → 0 element rebuilds). Message images decode
+  through one path (`MessageImageBytes` + `Base64BytesCache`, the chat
+  thumbnail through `ResizeImage` at its drawn size: 41 → 1 decode over 40
+  deltas); code blocks highlight through `HighlightedSource`, which parses once
+  per element and shares the last parses (`HighlightParseCache`).
 - **Multi-PC connection-targeting** — all live actions target the PC we actually
   hold a channel to; browsing is read-only. The devices card shows the **real connected
   endpoint** (the direct host that won the dial race, or the relay — carried on
@@ -542,6 +568,26 @@ shipping.
       remains an independent renderer task (`architecture/02a` §5.4.7).
 - [ ] **Project drift repository** — the `projects` table exists; the repository +
       `AgentConfig` wiring lands with the projects module.
+- [ ] **FOR-DEV: measure the 2026-12 rendering changes on a phone.** The
+      settled-bubble, image and highlight savings are counted in widget tests
+      (`conversation_message_list_rebuild_test`), not timed on a device: no
+      phone was attached, and an emulator's software renderer does not give
+      frame times worth comparing. Re-run the profile recipe in
+      [`docs/testing.md`](docs/testing.md) → *Measuring how a reply renders
+      while it streams* on the Galaxy A55 baseline, with a long reply that
+      carries code, and record build p95 / dropped frames next to the
+      baseline there. Site: `ConversationMessageList`
+      (`presentation/screens/conversation/messages/conversation_message_list.dart`).
+- [ ] **Scrolling back re-parses a message's Markdown.** The timeline is lazy
+      (`SliverList.builder`), so a bubble scrolled far out of view is disposed
+      and its `MarkdownBody` parses again when it returns. Linear, not
+      quadratic, and bounded by the open window; code blocks no longer pay it
+      (`HighlightParseCache`). Removing it needs a Markdown renderer that
+      accepts an already-parsed document (`flutter_markdown_plus` parses in
+      its own state) or keep-alive bubbles, which trade memory on long
+      conversations. Site: `_TextBlock`
+      (`presentation/screens/conversation/messages/message_content_view.dart`).
+      Decide with the device measurement above.
 - [ ] **OPTIONAL — a display buffer for streamed prose, decoupled from arrival.**
       Nothing is broken; this is *perception*, not throughput, and it is written
       down only so the reasoning is not lost. On a long reply the text lands at
@@ -650,6 +696,22 @@ shipping.
       the desktop offers it on file tabs; the phone offers Share on views only
       (the brief's scope for this cycle). Where: the file viewer's header
       (`docs/file-viewer.md`), reusing `ShareManager` with a file source.
+- [ ] **FOR-DEV: the connection log and its diagnosis, on a phone.** The
+      steps the transport writes and the causes `diagnoseConnection` names are
+      tested against fakes that throw what the transport throws; they have not
+      been read off a real phone failing for real. Drive each case against a
+      scratch bridge and the user's relay: phone on cellular with remote access
+      off (*Different networks*), a guest Wi-Fi with client isolation (*This
+      Wi-Fi keeps devices apart*), the bridge stopped (*The bridge isn't
+      running*), the phone removed on the PC — over the LAN (the bridge closes
+      the socket after the hello) and over the relay (4010) — and the PC asleep
+      behind the relay (*Your PC is offline*). The LAN refusal is inferred from
+      the socket closing before the bridge's answer (`StateError` →
+      `closedDuringHandshake`); a typed refusal from the bridge would make it
+      certain, and belongs with the handshake work. Site:
+      `infrastructure/transport/connection_error_reason.dart`,
+      `domain/services/connection_diagnosis.dart`. Supports the owed
+      on-device relay runs.
 
 - [ ] **Conversations catalog and continuing a conversation, on a device.**
       The catalog's content search, *Continue with another agent…*, *Fork*,

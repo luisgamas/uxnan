@@ -162,6 +162,37 @@ When you add a feature that can only be fully verified this way, leave a
 `FOR-DEV:` marker and note it in [`../FOR-DEV.md`](../FOR-DEV.md) rather than
 claiming it verified.
 
+## Counting what a delta rebuilds
+
+Frame times need a phone; *how much is rebuilt* does not.
+`test/widget/presentation/conversation_message_list_rebuild_test.dart` streams
+40 deltas into a reply below 8 settled messages (Markdown with a fenced block),
+the reply carrying a code block and a 640×640 image, and counts — by widget
+identity, element by element — what each delta built again inside the settled
+bubbles, how many image byte buffers the reply's image went through, how many
+base64 payloads were decoded (`Base64BytesCache.decodes`) and how many syntax
+parses ran (`HighlightParseCache.parses`). It prints one line:
+
+```
+rebuild harness: settled bubble rebuilds=0 settled element rebuilds=0
+  image byte buffers=1 base64 decodes=0 highlight parses=0 live rebuilds=40
+  pump total=360.4ms
+```
+
+and asserts the zeros. Before `ConversationMessageList` kept settled bubbles
+(2026-12-05) the same harness gave 320 bubble and 37 760 element rebuilds, 41
+image buffers (a full decode per delta) and 39 highlight parses; the pump total
+(debug JIT, relative only) went from 1.7–2.5 s to 0.34–0.40 s. A change to the
+timeline's render path keeps these at zero or says why.
+
+The connection log has its own layers: `connection_error_reason_test` (what
+the transport throws → reason), the *connection log* group of
+`transport_selector_test` (each dial, sighting, handshake, relay answer and
+*no route*, and that no address, routing id or error text is ever stored),
+`connection_log_test` (capacity, persistence, the recorder's reading of the
+session's streams, the copied report), `connection_diagnosis_test` (one test
+per cause) and `connection_details_screen_test`.
+
 ## Measuring how a reply renders while it streams
 
 Streaming smoothness cannot be asserted from a widget test — it is frames on a

@@ -9,6 +9,7 @@ import 'package:uxnan/domain/enums/relay_reason.dart';
 import 'package:uxnan/domain/value_objects/profile_metrics.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
+import 'package:uxnan/presentation/screens/devices/connection_details_screen.dart';
 import 'package:uxnan/presentation/screens/profile/agent_activity_section.dart';
 import 'package:uxnan/presentation/screens/profile/profile_metrics_widgets.dart';
 import 'package:uxnan/presentation/screens/profile/remote_access_section.dart';
@@ -23,6 +24,7 @@ import 'package:uxnan/presentation/widgets/expressive_progress.dart';
 import 'package:uxnan/presentation/widgets/ne_card.dart';
 import 'package:uxnan/presentation/widgets/ne_entrance_scope.dart';
 import 'package:uxnan/presentation/widgets/ne_top_bar.dart';
+import 'package:uxnan/presentation/widgets/settings_tiles.dart';
 import 'package:uxnan/presentation/widgets/transport_badge.dart';
 import 'package:uxnan/presentation/widgets/ux_icon.dart';
 
@@ -130,6 +132,15 @@ class PcDetailsScreen extends ConsumerWidget {
                 isConnected: isConnected,
                 route: route,
                 relayReason: relayReason,
+              ),
+            ),
+            const SizedBox(height: UxnanSpacing.sm),
+            NeEntranceRow(
+              index: 1,
+              child: NeNavTile(
+                icon: UxIcons.router,
+                title: l10n.connectionDetailsOpen,
+                onTap: () => ConnectionDetailsScreen.push(context, deviceId),
               ),
             ),
             if (isConnected) ...[
