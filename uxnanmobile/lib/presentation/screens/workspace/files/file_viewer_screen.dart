@@ -19,6 +19,7 @@ import 'package:uxnan/presentation/screens/workspace/files/widgets/file_diff_vie
 import 'package:uxnan/presentation/screens/workspace/files/widgets/file_preview_media.dart';
 import 'package:uxnan/presentation/screens/workspace/files/widgets/markdown_blocks.dart';
 import 'package:uxnan/presentation/theme/colors.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/markdown.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
@@ -161,6 +162,7 @@ class _FileViewerScreenState extends ConsumerState<FileViewerScreen> {
     final l10n = AppLocalizations.of(context);
     return showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (context) => AlertDialog(
         title: Text(l10n.fileViewerDiscardTitle),
         content: Text(l10n.fileViewerDiscardBody),

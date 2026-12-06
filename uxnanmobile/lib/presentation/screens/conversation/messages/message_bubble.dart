@@ -234,7 +234,6 @@ class _UserBubbleState extends ConsumerState<_UserBubble> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
-    final maxWidth = MediaQuery.sizeOf(context).width * 0.82;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final message = widget.message;
     // The BRIDGE owns the queue, so its state is what decides whether this is a
@@ -274,8 +273,7 @@ class _UserBubbleState extends ConsumerState<_UserBubble> {
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         if (hasBubble)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
+          _BubbleWidth(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               // A waiting message is a pending action, not conversation:
@@ -415,6 +413,32 @@ class _UserBubbleState extends ConsumerState<_UserBubble> {
 
 /// The user bubble's shape, shared by its fill and its queued dashed outline so
 /// the dashes trace the bubble exactly.
+/// How much of its column a user bubble may take, leaving the reply side's
+/// gutter visible so a sent message never reads as a full-width block.
+const double _bubbleWidthFactor = 0.82;
+
+/// Caps a user bubble at [_bubbleWidthFactor] of the column it sits IN —
+/// never of the window. Beside a permanent drawer, or in a pane cut at a fold,
+/// the window is far wider than the conversation, and a share of the window
+/// let a bubble run the whole width of its column.
+class _BubbleWidth extends StatelessWidget {
+  const _BubbleWidth({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: constraints.maxWidth * _bubbleWidthFactor,
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
 const BorderRadius _bubbleRadius = BorderRadius.only(
   topLeft: Radius.circular(14),
   topRight: Radius.circular(14),

@@ -9,6 +9,7 @@ import 'package:uxnan/domain/value_objects/window_pace.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/profile/usage_format.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/agent_logo.dart';
@@ -311,6 +312,7 @@ class _ResetsState extends ConsumerState<_Resets> {
     final next = widget.resets.entries.firstOrNull;
     final ok = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (context) => AlertDialog(
         title: Text(l10n.usageRedeemTitle),
         content: Text(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 
 /// Asks for a device's name — a paired PC's, or this phone's — prefilled with
 /// the current one. Resolves to the trimmed name, or null when cancelled.
@@ -22,6 +23,7 @@ class DeviceNameDialog extends StatefulWidget {
   }) {
     return showDialog<String>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (_) => DeviceNameDialog(initial: initial, title: title),
     );
   }

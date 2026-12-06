@@ -63,7 +63,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             SafeArea(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
+                  constraints:
+                      const BoxConstraints(maxWidth: UxnanSpacing.maxFormWidth),
                   child: Column(
                     children: [
                       Row(

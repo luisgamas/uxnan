@@ -236,6 +236,16 @@ spec, the spec wins.
   can be rendered **inside a pane** must use `UxnanBreakpoint.fromWidth` with its
   own `constraints.maxWidth`, because `MediaQuery` still reports the whole
   window there. `NeScaffold` and `TwoPaneScaffold` already do the latter.
+- **Read folds through `WindowFold`, never `displayFeatures` directly.**
+  `presentation/theme/display_features.dart` decides what a seam is and what
+  the layout does about it ([`neural-expressive-design.md`](neural-expressive-design.md)
+  §3, *Folds and hinges*). Every `showDialog` / `showModalBottomSheet` passes
+  `anchorPoint: context.displayAnchor`, so on a folded window it opens on the
+  side of what opened it; every system share passes
+  `sharePositionOrigin: context.shareOrigin` (read before any `await`), which
+  iPadOS requires to show the share popover at all. Content measures that are
+  not window classes are tokens too: `UxnanSpacing.maxContentWidth` (760 dp,
+  reading) and `UxnanSpacing.maxFormWidth` (560 dp, forms and step flows).
 - Prefer current M3 widgets over Material 2 equivalents. Keep modal sheets
   scrollable so they fit short screens (and the 800×600 test window).
 - **UI is proposed, not committed unilaterally.** Implement → verify once

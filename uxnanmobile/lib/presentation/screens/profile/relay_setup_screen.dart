@@ -141,7 +141,8 @@ class _RelaySetupScreenState extends ConsumerState<RelaySetupScreen> {
               // One entrance, not a stagger: a form arrives as one thing.
               child: NeEnterTransition(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
+                  constraints:
+                      const BoxConstraints(maxWidth: UxnanSpacing.maxFormWidth),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

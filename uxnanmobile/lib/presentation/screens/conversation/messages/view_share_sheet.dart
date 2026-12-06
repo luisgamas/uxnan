@@ -12,6 +12,7 @@ import 'package:uxnan/domain/value_objects/share_link.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/profile/shared_links_section.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/widgets/expressive_progress.dart';
@@ -29,6 +30,7 @@ Future<void> showViewShareSheet(
 }) =>
     showModalBottomSheet<void>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       showDragHandle: true,
       isScrollControlled: true,
@@ -44,6 +46,7 @@ Future<void> showViewShareSheet(
 Future<bool> exportHtmlFile({
   required String title,
   required String html,
+  required Rect origin,
 }) async {
   try {
     final dir = await getTemporaryDirectory();
@@ -55,6 +58,7 @@ Future<bool> exportHtmlFile({
     await Share.shareXFiles(
       [XFile(file.path, mimeType: 'text/html')],
       subject: title,
+      sharePositionOrigin: origin,
     );
     return true;
   } on Object catch (error, stackTrace) {
@@ -104,6 +108,8 @@ class _ViewShareSheetState extends ConsumerState<ViewShareSheet> {
 
   Future<void> _create() async {
     final l10n = AppLocalizations.of(context);
+    // Read now: the sheet is laid out here, and may not be once this returns.
+    final origin = context.shareOrigin;
     setState(() => _creating = true);
     try {
       final link = await ref.read(shareManagerProvider).shareView(
@@ -116,7 +122,7 @@ class _ViewShareSheetState extends ConsumerState<ViewShareSheet> {
           );
       if (!mounted) return;
       // Straight to the system sheet: what the person came to do.
-      await sendShareLink(link);
+      await sendShareLink(link, origin: origin);
     } on RpcError catch (error) {
       if (mounted) _say(error.message);
     } on Object catch (error, stackTrace) {
@@ -129,12 +135,14 @@ class _ViewShareSheetState extends ConsumerState<ViewShareSheet> {
 
   Future<void> _export() async {
     final l10n = AppLocalizations.of(context);
+    final origin = context.shareOrigin;
     setState(() => _exporting = true);
     var shown = false;
     try {
       shown = await exportHtmlFile(
         title: widget.title,
         html: await widget.readHtml(),
+        origin: origin,
       );
     } on Object catch (error, stackTrace) {
       AppLogger.warn('view export: page not read', error, stackTrace);
@@ -167,7 +175,9 @@ class _ViewShareSheetState extends ConsumerState<ViewShareSheet> {
             icon: UxIcons.iosShare,
             onPressed: existing.url == null
                 ? null
-                : () => unawaited(sendShareLink(existing)),
+                : () => unawaited(
+                      sendShareLink(existing, origin: context.shareOrigin),
+                    ),
           ),
           const SizedBox(height: UxnanSpacing.sm),
           Row(

@@ -41,6 +41,24 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   reopen it, with *Undo*; *Close* and *Reopen* are also in its long-press menu. Sending a
   message reopens it. Nothing is deleted. Works offline: the decision waits
   and is sent, dated, when the PC is back. The catalog marks closed ones.
+- **Foldables: the layout follows the fold.** On a foldable half open like a
+  book (a 7.6" inner screen is 841 dp wide — an expanded window), the
+  permanent drawer now ends at the fold and the conversation starts after it,
+  instead of a 320 dp drawer leaving the crease 100 dp into the conversation.
+  The split follows the fold only when both sides keep at least the drawer's
+  320 dp; a fold opened flat, or one near an edge, keeps the usual layout.
+  Settings' own two panes follow it the same way. Half open like a laptop
+  (tabletop), the conversation stops above the fold and the composer keeps
+  the lower half; with the keyboard up the composer rides above it as on any
+  phone. Folding, unfolding, rotating or resizing re-lays the screen out
+  without losing the scroll position, the open conversation or a half-typed
+  message.
+- **Dialogs and sheets open beside what opened them.** On a folded window a
+  dialog or sheet always stays on one side of the fold; it used to pick the
+  left side whatever was tapped, which beside a drawer aligned to the fold
+  meant over the drawer. Every dialog and sheet now opens on the side of the
+  control that opened it — and on an unfolded window nothing changes.
+
 - **Connection details: why the phone can't reach a PC.** A new screen,
   opened from the PC's *Not connected* banner (*Connection details*) and from
   the PC's details, names the most likely cause — different networks with
@@ -88,12 +106,41 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   last parses app-wide, so a block scrolled back into view is not parsed
   again. Its text now follows the system font size like the rest of the
   reply.
+- **Streaming a reply rebuilds only the reply.** Every streamed delta used to
+  rebuild every message on screen — Markdown, code and images of answers long
+  finished (measured: 8 settled messages, 40 deltas → 320 message rebuilds and
+  37 760 widget rebuilds; now 0 and 0). A message that did not change keeps its
+  widget, so the conversation builds only the reply being written.
+- **Code blocks are highlighted once.** A conversation code block re-ran the
+  syntax highlighter on every rebuild (39 times over 40 deltas in the live
+  reply; now 0 after the first). Conversation code blocks now use the same
+  highlighted-source view as the file viewer, which parses once and shares the
+  last parses app-wide, so a block scrolled back into view is not parsed
+  again. Its text now follows the system font size like the rest of the
+  reply.
 - **Grok offers every access mode.** The picker shows *Approve for me* and
   *Plan only* for Grok as well (the bridge now sets each on Grok's own session);
   nothing in the app changed — it draws what the agent says it can keep.
 
 ### Fixed
 
+- **Sharing works on iPad.** iPadOS shows the share sheet as a popover and
+  refuses to open one without the point it hangs from, so *Send link*, a
+  shared link's *Send*, *Export as HTML file*, the theme export and the stats
+  backup did nothing on an iPad. Each now passes the control (or screen) it
+  was opened from.
+- **A sent message's bubble is sized by its column, not the window.** It took
+  82 % of the window's width, so beside the tablet's drawer (or in a pane cut
+  at a fold) a long message ran the whole width of the conversation column.
+
+- **An image in a reply no longer decodes again on every streamed word.**
+  The chat image block decoded its picture in full on each rebuild — every
+  delta of a reply that carried one (measured: 41 decodes over 40 deltas; now
+  1). Every message image now goes through one path that hands out the same
+  bytes for the same image, and the chat thumbnail is decoded at the size it
+  is drawn. Images the bridge keeps (not inline) now show in the chat too,
+  instead of a placeholder. The attachment sheet, the workspace image
+  preview, Markdown images and the profile picture share the same cache.
 - **An image in a reply no longer decodes again on every streamed word.**
   The chat image block decoded its picture in full on each rebuild — every
   delta of a reply that carried one (measured: 41 decodes over 40 deltas; now

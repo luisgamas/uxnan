@@ -13,6 +13,7 @@ import 'package:uxnan/presentation/screens/profile/usage_format.dart';
 import 'package:uxnan/presentation/screens/threads/conversation_continuity.dart';
 import 'package:uxnan/presentation/screens/workspace/git/diff_files_section.dart';
 import 'package:uxnan/presentation/theme/colors.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -170,6 +171,7 @@ class TurnChangesCard extends ConsumerWidget {
     unawaited(
       showModalBottomSheet<void>(
         context: context,
+        anchorPoint: context.displayAnchor,
         useRootNavigator: true,
         isScrollControlled: true,
         showDragHandle: true,
@@ -188,6 +190,7 @@ class TurnChangesCard extends ConsumerWidget {
         (changes.overlapped ? '\n\n${l10n.turnUndoOverlapped}' : '');
     final ok = await showDialog<bool>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.turnUndoTitle),
         content: Text(body),

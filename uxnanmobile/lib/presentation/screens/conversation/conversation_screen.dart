@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -50,6 +51,7 @@ import 'package:uxnan/presentation/screens/conversation/support/model_picker_she
 import 'package:uxnan/presentation/screens/threads/conversation_continuity.dart';
 import 'package:uxnan/presentation/screens/workspace/files/file_viewer_screen.dart';
 import 'package:uxnan/presentation/theme/colors.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -156,6 +158,27 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   /// pill while content scrolls under its translucent veil; the jump-to-latest
   /// button is lifted by the same amount.
   double _bottomChromeHeight = 0;
+
+  /// How much of the screen lies at and below a tabletop fold — 0 unless the
+  /// window is folded that way with the keyboard down
+  /// ([WindowFold.tabletopReserve]). Resolved on every layout.
+  ///
+  /// Half open like a laptop, the lower half lies flat on the table: that is
+  /// where hands are, and the upper half is where eyes are. So the timeline
+  /// stops at the fold — no message is ever read across the crease — and the
+  /// composer keeps the lower half, on the surface it floats over anyway.
+  double _foldReserve = 0;
+
+  /// The part of the bottom chrome that overlaps the timeline, which the
+  /// timeline reserves room for at its end. All of it on an unfolded window;
+  /// on a tabletop fold only what the chrome reaches above the fold (a tall
+  /// drafts palette), since the timeline already ends there.
+  double get _chromeOverTimeline =>
+      math.max(0, _bottomChromeHeight - _foldReserve);
+
+  /// Where the timeline's own floating controls (jump to latest, the scroll
+  /// rail) must stay above: the chrome, or the fold when that is higher.
+  double get _timelineFloor => math.max(_bottomChromeHeight, _foldReserve);
 
   /// Whether the initial scroll position has been restored for this open.
   /// Guards the one-time restore so later timeline updates don't re-yank the
@@ -382,7 +405,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     final baseline = _jumpChromeBaselineHeight;
     final collapsedChrome = baseline == null
         ? 0.0
-        : (baseline - _bottomChromeHeight).clamp(0.0, double.infinity);
+        : (baseline - _chromeOverTimeline).clamp(0.0, double.infinity);
     return raw + collapsedChrome;
   }
 
@@ -418,7 +441,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     if (visible != _showJumpToBottom) {
       setState(() {
         _showJumpToBottom = visible;
-        _jumpChromeBaselineHeight = visible ? _bottomChromeHeight : null;
+        _jumpChromeBaselineHeight = visible ? _chromeOverTimeline : null;
       });
     }
   }
@@ -872,6 +895,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     final manager = ref.read(threadManagerProvider);
     await showModalBottomSheet<void>(
       context: context,
+      anchorPoint: context.displayAnchor,
       useRootNavigator: true,
       showDragHandle: true,
       builder: (_) => _SessionInfoSheet(
@@ -889,6 +913,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     final controller = TextEditingController(text: current);
     final newTitle = await showDialog<String>(
       context: context,
+      anchorPoint: context.displayAnchor,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.threadRenameTitle),
         content: TextField(
@@ -1206,6 +1231,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     }
 
     final topInset = NeTopBar.preferredHeight(context);
+    _foldReserve = WindowFold.tabletopReserve(
+      MediaQuery.of(context),
+      height: constraints.maxHeight,
+    );
 
     return Scaffold(
       body: Stack(
@@ -1217,139 +1246,147 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
           // both the transparent top bar and the floating composer (reserved
           // for by a bottom spacer of the composer's measured height).
           // Tapping the message area dismisses the keyboard; dragging scrolls.
-          GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: () => FocusScope.of(context).unfocus(),
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onScrollNotification,
-              child: CustomScrollView(
-                controller: _scroll,
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-                slivers: [
-                  // Spacer so the first content sits below the transparent top
-                  // bar (it overlays the scroll).
-                  SliverToBoxAdapter(child: SizedBox(height: topInset)),
-                  // Where this conversation came from (§5.8.21) — at its
-                  // beginning, so only once the beginning is what is shown.
-                  if (thread?.transfer != null &&
-                      timeline.loaded &&
-                      !timeline.hasMore)
-                    SliverToBoxAdapter(
-                      child: _Centered(
-                        child: Padding(
-                          padding: const EdgeInsets.only(
-                            top: UxnanSpacing.sm,
-                            bottom: UxnanSpacing.md,
-                          ),
-                          child: TransferOriginCard(thread: thread!),
-                        ),
-                      ),
-                    ),
-                  // "Load earlier" header when the rendered window does not yet
-                  // cover the whole local history.
-                  if (timeline.loaded && !timeline.empty && timeline.hasMore)
-                    SliverToBoxAdapter(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: UxnanSpacing.sm,
-                          ),
-                          child: TextButton.icon(
-                            onPressed: () => unawaited(_loadEarlier()),
-                            icon: const UxIcon(UxIcons.history, size: 18),
-                            label: Text(l10n.conversationLoadEarlier),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (!timeline.loaded)
-                    const SliverFillRemaining(
-                      child: Center(child: PolygonLoader(size: 48)),
-                    )
-                  else if (timeline.empty)
-                    const SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: _EmptyState(),
-                    )
-                  else
-                    // The one part of the screen that rebuilds with each
-                    // streamed delta.
-                    Consumer(
-                      builder: (context, ref, _) {
-                        final snapshot = ref
-                            .watch(threadTimelineProvider(widget.threadId))
-                            .value;
-                        if (snapshot == null) {
-                          return const SliverToBoxAdapter();
-                        }
-                        _newestOnOpen ??= snapshot.messages.isEmpty
-                            ? null
-                            : snapshot.messages.last.orderIndex;
-                        final newestOnOpen = _newestOnOpen;
-                        // Keep the bubble keys to the user messages shown.
-                        final shownUsers = {
-                          for (final m in snapshot.messages)
-                            if (m.role == MessageRole.user) m.id,
-                        };
-                        _userMessageKeys.removeWhere(
-                          (id, _) => !shownUsers.contains(id),
-                        );
-                        return ConversationMessageList(
-                          snapshot: snapshot,
-                          padding: EdgeInsets.fromLTRB(
-                            contentInset,
-                            UxnanSpacing.sm,
-                            contentInset,
-                            UxnanSpacing.lg,
-                          ),
-                          // User bubbles carry a stable GlobalKey so the
-                          // scroll rail can jump precisely to them; other
-                          // roles keep a lightweight ValueKey.
-                          keyFor: (message) => message.role == MessageRole.user
-                              ? _userMessageKeys.putIfAbsent(
-                                  message.id,
-                                  GlobalKey.new,
-                                )
-                              : ValueKey(message.id),
-                          // A message that arrives while the conversation is
-                          // open fades and lifts into place; one that was
-                          // already stored is just there (see
-                          // [_newestOnOpen]).
-                          arrived: (message) =>
-                              newestOnOpen != null &&
-                              message.orderIndex > newestOnOpen,
-                          onTapLink: (href) =>
-                              unawaited(_openMessageLink(href, cwd)),
-                          // A settled answer ends with what its turn
-                          // changed and the limit it stopped on, when the
-                          // bridge measured either.
-                          afterAnswer: (answer, {required latest}) =>
-                              TurnOutcomeCards(
-                            threadId: widget.threadId,
-                            turnId: answer.turnId,
-                            latest: latest,
-                          ),
-                        );
-                      },
-                    ),
-                  // Where it went on (§5.8.21): after its last message.
-                  if (thread != null && thread.continuations.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _Centered(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: UxnanSpacing.md),
-                          child: ContinuationsCard(thread: thread),
-                        ),
-                      ),
-                    ),
-                  // Reserve room for the floating composer + its banners so
-                  // the last message rests above the pill, not behind it.
-                  SliverToBoxAdapter(
-                    child: SizedBox(height: _bottomChromeHeight),
+          // On a tabletop fold it ends at the fold (see [_foldReserve]); the
+          // padding is there, at 0, on every other window, so folding never
+          // remounts the list and its scroll position.
+          Padding(
+            padding: EdgeInsets.only(bottom: _foldReserve),
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onScrollNotification,
+                child: CustomScrollView(
+                  controller: _scroll,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
                   ),
-                ],
+                  slivers: [
+                    // Spacer so the first content sits below the transparent
+                    // top bar (it overlays the scroll).
+                    SliverToBoxAdapter(child: SizedBox(height: topInset)),
+                    // Where this conversation came from (§5.8.21) — at its
+                    // beginning, so only once the beginning is what is shown.
+                    if (thread?.transfer != null &&
+                        timeline.loaded &&
+                        !timeline.hasMore)
+                      SliverToBoxAdapter(
+                        child: _Centered(
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              top: UxnanSpacing.sm,
+                              bottom: UxnanSpacing.md,
+                            ),
+                            child: TransferOriginCard(thread: thread!),
+                          ),
+                        ),
+                      ),
+                    // "Load earlier" header when the rendered window does not
+                    // yet cover the whole local history.
+                    if (timeline.loaded && !timeline.empty && timeline.hasMore)
+                      SliverToBoxAdapter(
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: UxnanSpacing.sm,
+                            ),
+                            child: TextButton.icon(
+                              onPressed: () => unawaited(_loadEarlier()),
+                              icon: const UxIcon(UxIcons.history, size: 18),
+                              label: Text(l10n.conversationLoadEarlier),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (!timeline.loaded)
+                      const SliverFillRemaining(
+                        child: Center(child: PolygonLoader(size: 48)),
+                      )
+                    else if (timeline.empty)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _EmptyState(),
+                      )
+                    else
+                      // The one part of the screen that rebuilds with each
+                      // streamed delta.
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final snapshot = ref
+                              .watch(threadTimelineProvider(widget.threadId))
+                              .value;
+                          if (snapshot == null) {
+                            return const SliverToBoxAdapter();
+                          }
+                          _newestOnOpen ??= snapshot.messages.isEmpty
+                              ? null
+                              : snapshot.messages.last.orderIndex;
+                          final newestOnOpen = _newestOnOpen;
+                          // Keep the bubble keys to the user messages shown.
+                          final shownUsers = {
+                            for (final m in snapshot.messages)
+                              if (m.role == MessageRole.user) m.id,
+                          };
+                          _userMessageKeys.removeWhere(
+                            (id, _) => !shownUsers.contains(id),
+                          );
+                          return ConversationMessageList(
+                            snapshot: snapshot,
+                            padding: EdgeInsets.fromLTRB(
+                              contentInset,
+                              UxnanSpacing.sm,
+                              contentInset,
+                              UxnanSpacing.lg,
+                            ),
+                            // User bubbles carry a stable GlobalKey so the
+                            // scroll rail can jump precisely to them; other
+                            // roles keep a lightweight ValueKey.
+                            keyFor: (message) =>
+                                message.role == MessageRole.user
+                                    ? _userMessageKeys.putIfAbsent(
+                                        message.id,
+                                        GlobalKey.new,
+                                      )
+                                    : ValueKey(message.id),
+                            // A message that arrives while the conversation is
+                            // open fades and lifts into place; one that was
+                            // already stored is just there (see
+                            // [_newestOnOpen]).
+                            arrived: (message) =>
+                                newestOnOpen != null &&
+                                message.orderIndex > newestOnOpen,
+                            onTapLink: (href) =>
+                                unawaited(_openMessageLink(href, cwd)),
+                            // A settled answer ends with what its turn
+                            // changed and the limit it stopped on, when the
+                            // bridge measured either.
+                            afterAnswer: (answer, {required latest}) =>
+                                TurnOutcomeCards(
+                              threadId: widget.threadId,
+                              turnId: answer.turnId,
+                              latest: latest,
+                            ),
+                          );
+                        },
+                      ),
+                    // Where it went on (§5.8.21): after its last message.
+                    if (thread != null && thread.continuations.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: _Centered(
+                          child: Padding(
+                            padding:
+                                const EdgeInsets.only(top: UxnanSpacing.md),
+                            child: ContinuationsCard(thread: thread),
+                          ),
+                        ),
+                      ),
+                    // Reserve room for the floating composer + its banners so
+                    // the last message rests above the pill, not behind it.
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: _chromeOverTimeline),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1370,7 +1407,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                 top: topInset + UxnanSpacing.sm,
                 left: 0,
                 right: 0,
-                bottom: _bottomChromeHeight + UxnanSpacing.xxl,
+                bottom: _timelineFloor + UxnanSpacing.xxl,
                 child: MessageScrollRail(
                   items: railAnchors.items,
                   currentIndex: _currentRailTick,
@@ -1407,7 +1444,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
             // The same 8 dp the palettes and banners leave between themselves
             // and the pill, so everything that floats above the composer sits
             // on one rhythm instead of three.
-            bottom: _bottomChromeHeight + UxnanSpacing.sm,
+            bottom: _timelineFloor + UxnanSpacing.sm,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

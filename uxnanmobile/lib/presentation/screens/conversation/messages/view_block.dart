@@ -15,6 +15,7 @@ import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/providers/composer_handoff_provider.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/view_host_session.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/view_share_sheet.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
@@ -656,6 +657,7 @@ class _FullscreenViewState extends ConsumerState<_FullscreenView> {
 Future<bool> _confirmViewOpenLink(BuildContext context, Uri uri) async {
   final confirmed = await showDialog<bool>(
     context: context,
+    anchorPoint: context.displayAnchor,
     builder: (context) => AlertDialog(
       title: Text(AppLocalizations.of(context).conversationViewLinkTitle),
       content: Text(uri.toString()),
@@ -883,6 +885,7 @@ Future<ViewAnnotationSheetResult?> showViewAnnotationSheet(
 }) =>
     showModalBottomSheet<ViewAnnotationSheetResult>(
       context: context,
+      anchorPoint: context.displayAnchor,
       isScrollControlled: true,
       useRootNavigator: true,
       builder: (_) => _ViewAnnotationSheet(

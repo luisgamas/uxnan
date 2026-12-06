@@ -25,6 +25,16 @@ expanded widths; **pending the maintainer's on-device review**, and the swipe
 gesture itself is not yet exercised by a widget test (it acts through the real
 `ThreadManager`).
 
+**Tablets and foldables (2026-12):** every screen holds on compact, medium
+and expanded windows through `UxnanBreakpoint`; on a foldable the shell's (and
+Settings') two panes follow a half-open book fold when both sides keep 320 dp,
+the conversation keeps its composer below a tabletop fold, dialogs and sheets
+open on the side of what opened them, and the iPad share popover gets its
+origin. Verified with widget tests that simulate folds and resize the window
+across classes, and with rendered previews; **not yet run on a foldable
+device or emulator** (no Android system image is installed on the dev Mac) —
+see the foldable item below.
+
 **Turn outcomes (2026-12):** under a settled answer the conversation shows what
 the turn changed (bridge-measured, `Turn.changes`) with *Review* (the turn's
 diff in a sheet, the commit detail's file cards — `DiffFilesSection`) and
@@ -598,6 +608,21 @@ shipping.
       (`presentation/screens/workspace/files/widgets/markdown_blocks.dart`).
       Agent-view WebView support does not render Markdown diagrams; Mermaid
       remains an independent renderer task (`architecture/02a` §5.4.7).
+- [ ] **FOR-DEV: run the foldable layout on a foldable.** The fold-aware split,
+      the anchored dialogs/sheets and the tabletop composer
+      (`WindowFold` / `WidgetPlacement` in
+      `presentation/theme/display_features.dart`, `TwoPaneScaffold`,
+      `ConversationScreen._foldReserve`) are verified by widget tests with
+      simulated display features and by rendered previews only: the dev Mac has
+      no Android system image installed, so neither the 7.6" foldable AVD nor
+      the existing `uxnan_phone` / `uxnan_tablet` could boot. Create a
+      foldable AVD (`pixel_fold` or *7.6" Fold-in with outer display*), then
+      check book posture (drawer ends at the fold), tabletop posture in a
+      conversation (timeline above, composer below; keyboard up), fold ↔ unfold
+      with a half-typed message, and a sheet opened from the conversation. The
+      tabletop conversation in particular has no widget test: the screen needs a
+      live session to pump. Also check the iPad share popover on a real iPad.
+
 - [ ] **Project drift repository** — the `projects` table exists; the repository +
       `AgentConfig` wiring lands with the projects module.
 - [ ] **FOR-DEV: measure the 2026-12 rendering changes on a phone.** The
