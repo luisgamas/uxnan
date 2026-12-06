@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
-
+## [0.0.89] - 20261206
 ### Added
 
 - **Settings → Agents → Access for new agents**: the one place to choose how much
