@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +32,7 @@ import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
 import 'package:uxnan/presentation/widgets/attachment_chip.dart';
 import 'package:uxnan/presentation/widgets/expressive_progress.dart';
+import 'package:uxnan/presentation/widgets/highlighted_source.dart';
 
 import '../../support/ux_icon_finder.dart';
 
@@ -107,7 +107,7 @@ void main() {
 
     expect(find.byType(MessageContentView), findsNWidgets(2));
     expect(find.byType(MarkdownBody), findsOneWidget);
-    expect(find.byType(HighlightView), findsOneWidget);
+    expect(find.byType(HighlightedSource), findsOneWidget);
   });
 
   testWidgets(

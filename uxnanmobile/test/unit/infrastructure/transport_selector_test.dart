@@ -9,7 +9,9 @@ import 'package:uxnan/core/errors/transport_exception.dart';
 import 'package:uxnan/domain/entities/discovered_bridge.dart';
 import 'package:uxnan/domain/entities/phone_identity.dart';
 import 'package:uxnan/domain/entities/trusted_device.dart';
+import 'package:uxnan/domain/enums/connection_route.dart';
 import 'package:uxnan/domain/enums/relay_reason.dart';
+import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/domain/value_objects/relay_endpoint.dart';
 import 'package:uxnan/infrastructure/crypto/key_generation.dart';
 import 'package:uxnan/infrastructure/discovery/bridge_discovery_service.dart';
@@ -814,6 +816,132 @@ void main() {
       expect(direct.transport, isNull);
       expect(direct.secured, isNull);
       expect(direct.relayReason, RelayReason.directHandshakeFailed);
+    });
+  });
+
+  group('DirectTransportSelector connection log', () {
+    DirectTransportSelector logging(
+      List<ConnectionLogEntry> log,
+      _FakeTransport Function() create, {
+      bool withRelay = true,
+      List<DiscoveredBridge> sightings = const [],
+    }) =>
+        DirectTransportSelector(
+          create,
+          relayClient: withRelay
+              ? RelayClient(
+                  createTransport: create,
+                  identity: () async => phone,
+                )
+              : null,
+          lanFinder: _StaticFinder(sightings),
+          onLocalNetwork: () async => true,
+          log: log.add,
+          directTimeout: const Duration(milliseconds: 200),
+          mdnsWindow: const Duration(milliseconds: 50),
+        );
+
+    test('records each dial by route, then the relay and its handshake',
+        () async {
+      final log = <ConnectionLogEntry>[];
+      await logging(
+        log,
+        () => _FakeTransport((url) async {
+          if (url.contains('192.168.')) {
+            throw const SocketException('Connection refused');
+          }
+          if (url.contains('100.64.')) return Completer<void>().future;
+        }),
+      ).pick(_device(hosts: const ['192.168.1.5:8765', '100.64.0.2:8765']));
+
+      final dials = log.where((e) => e.kind == ConnectionLogKind.dial);
+      expect(
+        {for (final d in dials) d.route: d.reason},
+        {
+          ConnectionRoute.lan: ConnectionLogReason.refused,
+          ConnectionRoute.tailscale: ConnectionLogReason.timeout,
+        },
+      );
+      expect(dials.every((d) => d.deviceId == 'mac-1'), isTrue);
+      final relay = log.singleWhere((e) => e.kind == ConnectionLogKind.relay);
+      expect(relay.ok, isTrue);
+      final handshake =
+          log.singleWhere((e) => e.kind == ConnectionLogKind.handshake);
+      expect(handshake.route, ConnectionRoute.relay);
+      expect(handshake.ok, isTrue);
+      expect(handshake.elapsed, isNotNull);
+    });
+
+    test('records the relay refusing the phone, by its reason', () async {
+      final log = <ConnectionLogEntry>[];
+      await expectLater(
+        logging(
+          log,
+          () => _FakeTransport((_) async {}, relayClose: 4010),
+        ).pick(_device()),
+        throwsA(isA<RelayException>()),
+      );
+      final relay = log.singleWhere((e) => e.kind == ConnectionLogKind.relay);
+      expect(relay.ok, isFalse);
+      expect(relay.reason, ConnectionLogReason.relayRevoked);
+    });
+
+    test('records "no route" when nothing answered and there is no relay',
+        () async {
+      final log = <ConnectionLogEntry>[];
+      await expectLater(
+        logging(
+          log,
+          () => _FakeTransport((_) async => throw StateError('unreachable')),
+          withRelay: false,
+        ).pick(_device(relay: null, hosts: const ['192.168.1.5:8765'])),
+        throwsA(isA<TransportException>()),
+      );
+      expect(log.map((e) => e.kind), [
+        ConnectionLogKind.dial,
+        ConnectionLogKind.noRoute,
+      ]);
+    });
+
+    test('records a sighting on the local network once', () async {
+      final log = <ConnectionLogEntry>[];
+      await expectLater(
+        logging(
+          log,
+          () => _FakeTransport((_) async => throw StateError('unreachable')),
+          withRelay: false,
+          sightings: [
+            _advertised(id: 'mac-1', addresses: const ['192.168.1.9']),
+            _advertised(id: 'mac-1', addresses: const ['192.168.1.10']),
+          ],
+        ).pick(_device(relay: null, hosts: const ['192.168.1.5:8765'])),
+        throwsA(isA<TransportException>()),
+      );
+      expect(
+        log.where((e) => e.kind == ConnectionLogKind.nearby),
+        hasLength(1),
+      );
+      expect(
+        log.where((e) => e.kind == ConnectionLogKind.dial && e.announced),
+        hasLength(2),
+      );
+    });
+
+    test('never writes an address, a routing id or an error text', () async {
+      final log = <ConnectionLogEntry>[];
+      await logging(
+        log,
+        () => _FakeTransport((url) async {
+          if (url.startsWith('ws://')) {
+            throw const SocketException('Connection refused 192.168.1.5');
+          }
+        }),
+      ).pick(_device(hosts: const ['192.168.1.5:8765']));
+      final stored = jsonEncode([for (final e in log) e.toJson()]);
+      expect(stored, isNot(contains('192.168')));
+      expect(stored, isNot(contains(_relay.routingId)));
+      expect(stored, isNot(contains('relay.test')));
+      expect(stored, isNot(contains('refused 192')));
     });
   });
 }

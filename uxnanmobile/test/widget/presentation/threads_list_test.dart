@@ -17,6 +17,7 @@ import 'package:uxnan/domain/enums/thread_activity.dart';
 import 'package:uxnan/domain/enums/thread_status.dart';
 import 'package:uxnan/domain/enums/thread_sync_state.dart';
 import 'package:uxnan/domain/value_objects/client_presence.dart';
+import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/domain/value_objects/thread_origin.dart';
 import 'package:uxnan/domain/value_objects/thread_queue_state.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
@@ -25,6 +26,7 @@ import 'package:uxnan/presentation/providers/open_thread_provider.dart';
 import 'package:uxnan/presentation/providers/thread_preview_provider.dart';
 import 'package:uxnan/presentation/providers/workspace_git_provider.dart';
 import 'package:uxnan/presentation/router/app_router.dart';
+import 'package:uxnan/presentation/screens/devices/connection_details_screen.dart';
 import 'package:uxnan/presentation/screens/threads/space_rows.dart';
 import 'package:uxnan/presentation/screens/threads/threads_screen.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
@@ -188,6 +190,27 @@ Widget _wrap({
 }
 
 void main() {
+  testWidgets('the offline banner opens the connection details', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          connectionLogEntriesProvider.overrideWith(
+            (ref) => Stream.value(const <ConnectionLogEntry>[]),
+          ),
+        ],
+        child: _wrap(threads: [_thread('a', 'One', 'codex')]),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.text('Connection details'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConnectionDetailsScreen), findsOneWidget);
+  });
+
   testWidgets('the offline banner says why the relay refused this PC', (
     tester,
   ) async {

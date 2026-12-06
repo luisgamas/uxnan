@@ -55,6 +55,7 @@ class _AttachmentSheet extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final maxPreview = MediaQuery.sizeOf(context).height * 0.5;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     final name = attachmentLabel(attachment, l10n);
 
     final Widget preview = switch (attachment) {
@@ -78,8 +79,15 @@ class _AttachmentSheet extends StatelessWidget {
                               ),
                       ),
                     )
-                  : Image.memory(
-                      bytes,
+                  // Decoded at the size it is shown, not at the size the
+                  // camera took it.
+                  : Image(
+                      image: ResizeImage(
+                        MemoryImage(bytes),
+                        width: (MediaQuery.sizeOf(context).width * dpr).round(),
+                        height: (maxPreview * dpr).round(),
+                        policy: ResizeImagePolicy.fit,
+                      ),
                       fit: BoxFit.contain,
                       gaplessPlayback: true,
                     ),

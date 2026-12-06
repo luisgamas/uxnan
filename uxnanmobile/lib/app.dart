@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uxnan/application/managers/push_registrar.dart';
 import 'package:uxnan/core/utils/logger.dart';
 import 'package:uxnan/domain/entities/trusted_device.dart';
+import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/domain/value_objects/elicitation_resolution.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
@@ -160,11 +161,12 @@ class _PushHostState extends ConsumerState<_PushHost>
     // The phone moved to another network: the session looks for a better path
     // to its PC — back home, the relay gives way to the LAN — and confirms the
     // one it holds survived the move.
-    _networkSub = ref.read(networkChangeMonitorProvider).changes.listen(
-          (_) => unawaited(
-            ref.read(sessionCoordinatorProvider).handleNetworkChange(),
-          ),
-        );
+    // The connection log follows the session from the first frame on.
+    final connectionLog = ref.read(connectionLogRecorderProvider);
+    _networkSub = ref.read(networkChangeMonitorProvider).changes.listen((_) {
+      connectionLog.trigger(ConnectionLogReason.networkChanged);
+      unawaited(ref.read(sessionCoordinatorProvider).handleNetworkChange());
+    });
     // Cold start: if a tapped notification launched the app, deep-link once the
     // first frame is laid out (so the router is mounted).
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -189,6 +191,9 @@ class _PushHostState extends ConsumerState<_PushHost>
     // Ensure the connection is healthy again (reconnect now if it dropped or a
     // backoff was pending) and re-sync the open conversation so messages that
     // landed while away appear without leaving + re-entering it.
+    ref
+        .read(connectionLogRecorderProvider)
+        .trigger(ConnectionLogReason.appResumed);
     unawaited(ref.read(sessionCoordinatorProvider).resume());
     unawaited(ref.read(threadManagerProvider).resyncActive());
     // Catch the PC's copy up too: conversations and projects another client

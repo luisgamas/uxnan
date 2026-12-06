@@ -40,7 +40,7 @@ import 'package:uxnan/presentation/screens/conversation/composer/composer_submit
 import 'package:uxnan/presentation/screens/conversation/composer/plan_chip.dart';
 import 'package:uxnan/presentation/screens/conversation/composer/rescued_drafts_card.dart';
 import 'package:uxnan/presentation/screens/conversation/composer/turn_control_shelf.dart';
-import 'package:uxnan/presentation/screens/conversation/messages/message_bubble.dart';
+import 'package:uxnan/presentation/screens/conversation/messages/conversation_message_list.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/workspace_path_links.dart';
 import 'package:uxnan/presentation/screens/conversation/session_environment.dart';
 import 'package:uxnan/presentation/screens/conversation/support/access_mode_notice.dart';
@@ -58,7 +58,6 @@ import 'package:uxnan/presentation/widgets/icon_surface.dart';
 import 'package:uxnan/presentation/widgets/measure_size.dart';
 import 'package:uxnan/presentation/widgets/message_scroll_rail.dart';
 import 'package:uxnan/presentation/widgets/ne_circular_button.dart';
-import 'package:uxnan/presentation/widgets/ne_enter_transition.dart';
 import 'package:uxnan/presentation/widgets/ne_pill_button.dart';
 import 'package:uxnan/presentation/widgets/ne_top_bar.dart';
 import 'package:uxnan/presentation/widgets/session_handoff_message.dart';
@@ -1288,9 +1287,6 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                             ? null
                             : snapshot.messages.last.orderIndex;
                         final newestOnOpen = _newestOnOpen;
-                        // User messages the agent took while it was still
-                        // answering, so their bubble can say so.
-                        final steeredTurnIds = snapshot.steeredTurnIds;
                         // Keep the bubble keys to the user messages shown.
                         final shownUsers = {
                           for (final m in snapshot.messages)
@@ -1299,47 +1295,32 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                         _userMessageKeys.removeWhere(
                           (id, _) => !shownUsers.contains(id),
                         );
-                        return SliverPadding(
+                        return ConversationMessageList(
+                          snapshot: snapshot,
                           padding: EdgeInsets.fromLTRB(
                             contentInset,
                             UxnanSpacing.sm,
                             contentInset,
                             UxnanSpacing.lg,
                           ),
-                          sliver: SliverList.builder(
-                            itemCount: snapshot.messages.length,
-                            itemBuilder: (context, index) {
-                              final message = snapshot.messages[index];
-                              // User bubbles carry a stable GlobalKey so
-                              // the scroll rail can jump precisely to them;
-                              // other roles keep a lightweight ValueKey.
-                              final key = message.role == MessageRole.user
-                                  ? _userMessageKeys.putIfAbsent(
-                                      message.id,
-                                      GlobalKey.new,
-                                    )
-                                  : ValueKey(message.id);
-                              // A message that arrives while the
-                              // conversation is open fades and lifts into
-                              // place; one that was already stored is just
-                              // there (see [_newestOnOpen]).
-                              final arrived = newestOnOpen != null &&
-                                  message.orderIndex > newestOnOpen;
-                              final bubble = MessageBubble(
-                                key: key,
-                                message: message,
-                                running:
-                                    message.turnId == snapshot.streamingTurnId,
-                                steered: message.role == MessageRole.user &&
-                                    steeredTurnIds.contains(message.turnId),
-                                onTapLink: (href) =>
-                                    unawaited(_openMessageLink(href, cwd)),
-                              );
-                              return arrived
-                                  ? NeEnterTransition(child: bubble)
-                                  : bubble;
-                            },
-                          ),
+                          // User bubbles carry a stable GlobalKey so the
+                          // scroll rail can jump precisely to them; other
+                          // roles keep a lightweight ValueKey.
+                          keyFor: (message) => message.role == MessageRole.user
+                              ? _userMessageKeys.putIfAbsent(
+                                  message.id,
+                                  GlobalKey.new,
+                                )
+                              : ValueKey(message.id),
+                          // A message that arrives while the conversation is
+                          // open fades and lifts into place; one that was
+                          // already stored is just there (see
+                          // [_newestOnOpen]).
+                          arrived: (message) =>
+                              newestOnOpen != null &&
+                              message.orderIndex > newestOnOpen,
+                          onTapLink: (href) =>
+                              unawaited(_openMessageLink(href, cwd)),
                         );
                       },
                     ),

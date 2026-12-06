@@ -1,6 +1,6 @@
-import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:uxnan/core/utils/base64_bytes_cache.dart';
 import 'package:uxnan/domain/value_objects/profile_avatar.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/widgets/ux_icon.dart';
@@ -82,12 +82,10 @@ class ProfileAvatarView extends StatelessWidget {
     );
   }
 
+  /// The same buffer for the same avatar on every build, so the image cache
+  /// decodes it once ([Base64BytesCache]).
   static Uint8List? _decode(String? base64Data) {
     if (base64Data == null || base64Data.isEmpty) return null;
-    try {
-      return base64Decode(base64Data);
-    } on Object {
-      return null;
-    }
+    return Base64BytesCache.shared.decode(base64Data);
   }
 }

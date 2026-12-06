@@ -648,12 +648,64 @@ and composed in `application_providers.dart`. The important ones:
    assistant message as `Message.turnDuration`), else **Show the work**, and
    opens through the same segment builder as the answer (`_responseSegments`:
    prose + collapsed work-log groups).
+   **A delta builds the live reply and nothing else.** The timeline's messages
+   are drawn by `ConversationMessageList` (one lazy `SliverList.builder`),
+   which keeps each message's bubble widget with what it was built from — the
+   `Message`, whether its turn is running, whether it was steered — and hands
+   the same instance back while those stay equal; Flutter skips an identical
+   widget without building it. Settled messages are the very same objects
+   from one snapshot to the next (`ThreadManager` keeps the stored window and
+   rebuilds only the live message), and a message read again from the store
+   compares equal, so it is kept too. Counted, not timed, in
+   `conversation_message_list_rebuild_test` (8 settled bubbles, 40 deltas:
+   320 → 0 bubble rebuilds, 37 760 → 0 element rebuilds). Images decode once:
+   every message image goes through `MessageImageBytes`, whose inline bytes
+   come from `Base64BytesCache` — the same buffer for the same payload, so the
+   image cache hits — and the chat thumbnail is a `ResizeImage` at its drawn
+   size. Code blocks use `HighlightedSource`, which parses per element once and
+   keeps the last parses in `HighlightParseCache`. A Markdown body parses when
+   it mounts and again only if its text or style sheet changes
+   (`flutter_markdown_plus`), which is why `uxnanMarkdownStyleSheet` must give
+   equal sheets for an equal theme (`markdown_style_sheet_stability_test`).
 8. Assistant prose sends explicit Markdown links, detected bare local paths and
    inline-code paths through one callback. `FileBrowserManager` asks the bridge
    to resolve the citation on the PC, then opens `FileViewerScreen` with the
    returned `cwd + path`. A relative citation stays rooted at the conversation;
    an absolute or parent-relative citation may switch the viewer to a sibling
    worktree's Git root. Mobile never tries to reinterpret PC paths locally.
+
+## Connection log and diagnosis
+
+Why the phone cannot reach a PC is answered from the phone's own record of
+trying (architecture/02c §11.5):
+
+- **One log.** `ConnectionLog` (`application/services/connection_log.dart`)
+  keeps the last 200 `ConnectionLogEntry`s, oldest first, across app runs
+  (`PreferencesConnectionLogRepository`, one write per burst after 2 s). Each
+  entry names its PC (`deviceId`, never copied out), a kind, the route (LAN /
+  Tailscale / relay), whether it worked, a `ConnectionLogReason` and a time.
+- **Three writers, none of them the session.** `DirectTransportSelector`
+  writes what it tries — each dial, a local-network sighting, each handshake,
+  the relay's answer, *no route*; `ConnectionLogRecorder` follows the
+  coordinator's public streams for sessions gained and lost, retries and
+  giving up; `app.dart` writes the resume / network-change triggers (a resume
+  only while disconnected). `SessionCoordinator` does not know the log
+  exists.
+- **Redacted by construction.** A failure is named by `connectionErrorReason`
+  (`infrastructure/transport/`) from a closed vocabulary — socket refused /
+  unreachable / timed out / name not found, the bridge closing the socket
+  during the handshake, an expired handshake (clocks), another device at the
+  address, the relay's close codes. No address, routing id, key, code or
+  exception text is ever stored, so the log is copied as it is
+  (`connectionLogReport`, with ages instead of clock times).
+- **One diagnosis.** `diagnoseConnection` (`domain/services/`) reads one PC's
+  entries since it was last connected and names the most likely
+  `ConnectionCause`, from stated refusals (version, phone removed, clocks,
+  relay full, PC offline) down to inferences from silence (Wi-Fi isolation,
+  bridge not listening, different networks, phone offline, PC asleep).
+  `ConnectionDetailsScreen` shows it with the log, *Test connection* (a timed
+  `bridge/status` round trip, or a retry) and *Copy log*; it opens from the
+  offline banner on a PC's conversation list and from the PC's details.
 
 Conversation titles come from the bridge only: a provisional one from the first
 prompt, then a generated one, the same for the phone and the desktop. The app

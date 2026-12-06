@@ -5,6 +5,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+
+- **Connection details: why the phone can't reach a PC.** A new screen,
+  opened from the PC's *Not connected* banner (*Connection details*) and from
+  the PC's details, names the most likely cause — different networks with
+  remote access off, a Wi-Fi that keeps devices apart, the PC offline or its
+  bridge stopped, this phone removed from the PC, clocks that disagree, the
+  relay full, the phone itself offline — with what to do about it, read by
+  fixed rules from the phone's own **connection log**. The log keeps the last
+  200 steps across app runs: each direct address tried (LAN or Tailscale) and
+  how it ended, a sighting on the local network, each security check, the
+  relay's answer, sessions gained and lost, retries and their wait, with
+  timings. It holds no address, key, pairing code or message, so *Copy log*
+  puts it on the clipboard as it is (ages, not clock times) for support.
+  *Test connection* times a round trip to the bridge, or tries again when
+  disconnected. English and Spanish.
+
+### Fixed
+
+- **An image in a reply no longer decodes again on every streamed word.**
+  The chat image block decoded its picture in full on each rebuild — every
+  delta of a reply that carried one (measured: 41 decodes over 40 deltas; now
+  1). Every message image now goes through one path that hands out the same
+  bytes for the same image, and the chat thumbnail is decoded at the size it
+  is drawn. Images the bridge keeps (not inline) now show in the chat too,
+  instead of a placeholder. The attachment sheet, the workspace image
+  preview, Markdown images and the profile picture share the same cache.
+
+### Changed
+
+- **Streaming a reply rebuilds only the reply.** Every streamed delta used to
+  rebuild every message on screen — Markdown, code and images of answers long
+  finished (measured: 8 settled messages, 40 deltas → 320 message rebuilds and
+  37 760 widget rebuilds; now 0 and 0). A message that did not change keeps its
+  widget, so the conversation builds only the reply being written.
+- **Code blocks are highlighted once.** A conversation code block re-ran the
+  syntax highlighter on every rebuild (39 times over 40 deltas in the live
+  reply; now 0 after the first). Conversation code blocks now use the same
+  highlighted-source view as the file viewer, which parses once and shares the
+  last parses app-wide, so a block scrolled back into view is not parsed
+  again. Its text now follows the system font size like the rest of the
+  reply.
 
 
 ### Added

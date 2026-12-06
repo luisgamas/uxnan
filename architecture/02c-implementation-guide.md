@@ -1,8 +1,13 @@
 # Uxnan — Guia de Implementacion
 
-> **Version:** 1.0.4
-> **Fecha:** 2026-10-02
+> **Version:** 1.0.5
+> **Fecha:** 2026-12-05
 > **Estado:** En desarrollo
+> **Executive summary (1.0.5):** the phone keeps a redacted connection log of
+> every step of reaching each PC (routes tried, handshakes, the relay's
+> answers, sessions gained and lost, retries) and a rule-based diagnosis over
+> it, shown on a *Connection details* screen with a copyable report (§11.5).
+> Phone-only; no contract changes.
 > **Executive summary (1.0.4):** there is no official relay and no relay on a
 > VPS: §8 now describes the user's own relay, which the bridge deploys into the
 > user's Cloudflare account (`uxnan-bridge relay setup`, `02a` §5.10). The app
@@ -2825,6 +2830,44 @@ class OutboundMessageBuffer {
 // 4. Emitir ConnectionPhase.connected
 // 5. Notificar a ComposerManager para reenviar drafts encolados
 ```
+
+### 11.5 Connection log and diagnosis
+
+The phone keeps its own record of reaching each PC so "why can't I connect?"
+has an answer after the fact, on the phone, with no PC involved:
+
+- **The log** (`ConnectionLog`, `lib/application/services/connection_log.dart`)
+  holds the last 200 `ConnectionLogEntry`s across app runs. An entry is a PC
+  id (kept on the phone, never copied out), a kind — `trigger`, `dial`,
+  `nearby`, `handshake`, `relay`, `noRoute`, `connected`, `lost`, `retry`,
+  `gaveUp`, `probe` —, the route (`lan` / `tailscale` / `relay`, the same
+  classification as `ConnectionRoute`), whether it worked, a reason from a
+  closed vocabulary and a duration.
+- **Writers.** The transport selector writes every step it tries; a recorder
+  follows the session coordinator's public streams (connected, lost, retry,
+  gave up); the app writes resume and network-change triggers. The
+  coordinator does not write to the log.
+- **Redaction is structural**, per §5 of `02b` and AGENTS.md (*nothing a
+  service prints is private*): failures are mapped to reasons
+  (`connectionErrorReason`), never copied as text, so no address, relay
+  routing id, key, pairing code or message can reach the log. The copied
+  report gives ages ("3m 12s ago"), not clock times.
+- **Diagnosis** (`diagnoseConnection`, `lib/domain/services/`) is pure and
+  rule-based over one PC's entries since its last connection: stated
+  refusals first (incompatible version; phone removed — relay 4003/4010/4001
+  or the bridge closing the socket during the hello; expired handshake →
+  clocks; another device at the address; relay full 4011; PC offline
+  4004/4005/4006), then inferences from silence (seen by mDNS but no answer →
+  Wi-Fi isolation; every address refused → bridge not listening; no route and
+  no relay → different networks; relay and addresses silent → phone offline;
+  addresses silent → PC asleep or unreachable).
+- **Screen.** *Connection details* shows the cause and its next step, the
+  log newest first, *Test connection* (a timed `bridge/status` round trip
+  when connected, a retry otherwise) and *Copy log*. It opens from the
+  offline banner of a PC's conversation list and from the PC's details.
+
+No contract changes: the log is phone-only and nothing about it crosses the
+wire.
 
 ---
 

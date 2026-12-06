@@ -16,6 +16,7 @@ import 'package:uxnan/presentation/providers/update_providers.dart';
 import 'package:uxnan/presentation/router/app_router.dart';
 import 'package:uxnan/presentation/router/pane_navigation.dart';
 import 'package:uxnan/presentation/screens/devices/connect_failure_text.dart';
+import 'package:uxnan/presentation/screens/devices/connection_details_screen.dart';
 import 'package:uxnan/presentation/screens/threads/conversation_catalog_screen.dart';
 import 'package:uxnan/presentation/screens/threads/new_conversation_screen.dart';
 import 'package:uxnan/presentation/screens/threads/space_rows.dart';
@@ -259,6 +260,8 @@ class _ThreadsScreenState extends ConsumerState<ThreadsScreen> {
           child: _OfflineBanner(
             connecting: connectingHere,
             onConnect: _connectHere,
+            onDetails: () =>
+                ConnectionDetailsScreen.push(context, widget.deviceId),
             reason: reconnectingHere && recovery != null
                 ? recoveryFailureText(l10n, _title(devices), recovery)
                 : null,
@@ -632,10 +635,15 @@ class _OfflineBanner extends StatelessWidget {
   const _OfflineBanner({
     required this.connecting,
     required this.onConnect,
+    required this.onDetails,
     this.reason,
   });
   final bool connecting;
   final VoidCallback onConnect;
+
+  /// Opens the PC's connection details: why it cannot be reached, and its
+  /// connection log.
+  final VoidCallback onDetails;
   final String? reason;
 
   @override
@@ -664,11 +672,24 @@ class _OfflineBanner extends StatelessWidget {
           ),
           const SizedBox(width: UxnanSpacing.sm),
           Expanded(
-            child: Text(
-              reason ?? l10n.threadsNotConnected,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  reason ?? l10n.threadsNotConnected,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                ),
+                TextButton(
+                  onPressed: onDetails,
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
                   ),
+                  child: Text(l10n.connectionDetailsOpen),
+                ),
+              ],
             ),
           ),
           const SizedBox(width: UxnanSpacing.sm),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:jovial_svg/jovial_svg.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:uxnan/application/managers/file_browser_manager.dart';
+import 'package:uxnan/core/utils/base64_bytes_cache.dart';
 import 'package:uxnan/core/utils/logger.dart';
 import 'package:uxnan/domain/entities/file_browser.dart';
 import 'package:uxnan/infrastructure/media/remote_resource_service.dart';
@@ -31,13 +32,16 @@ class WorkspaceImagePreview extends StatelessWidget {
         child: ZoomableMedia(
           minScale: 1,
           clipBehavior: Clip.none,
-          child: WorkspaceImageBytes(
-            bytes: base64Decode(image.base64Data),
-            mimeType: image.mimeType,
-            fit: BoxFit.contain,
-            width: double.infinity,
-            height: double.infinity,
-          ),
+          child: switch (Base64BytesCache.shared.decode(image.base64Data)) {
+            final bytes? => WorkspaceImageBytes(
+                bytes: bytes,
+                mimeType: image.mimeType,
+                fit: BoxFit.contain,
+                width: double.infinity,
+                height: double.infinity,
+              ),
+            null => _BrokenImage(message: image.mimeType),
+          },
         ),
       ),
     );
@@ -301,8 +305,10 @@ class _MarkdownResourceImageState extends State<MarkdownResourceImage> {
           if (snapshot.hasError) return const _BrokenImage();
           final image = snapshot.data;
           if (image == null) return const _ImageLoading();
+          final bytes = Base64BytesCache.shared.decode(image.base64Data);
+          if (bytes == null) return _BrokenImage(message: image.mimeType);
           return WorkspaceImageBytes(
-            bytes: base64Decode(image.base64Data),
+            bytes: bytes,
             mimeType: image.mimeType,
             fit: BoxFit.contain,
             width: width,

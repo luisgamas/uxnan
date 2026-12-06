@@ -4287,4 +4287,238 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shareKindMarkdown => 'Markdown';
+
+  @override
+  String get connectionDetailsTitle => 'Connection details';
+
+  @override
+  String get connectionDetailsOpen => 'Connection details';
+
+  @override
+  String get connectionDetailsCause => 'Likely cause';
+
+  @override
+  String get connectionDetailsEvents => 'Recent events';
+
+  @override
+  String get connectionDetailsNoEvents =>
+      'Nothing has been recorded for this PC yet.';
+
+  @override
+  String get connectionDetailsPrivacy =>
+      'The log keeps only routes, outcomes and timings — never addresses, keys, pairing codes or messages.';
+
+  @override
+  String get connectionDetailsCopy => 'Copy log';
+
+  @override
+  String get connectionDetailsCopied => 'Connection log copied';
+
+  @override
+  String get connectionDetailsTest => 'Test connection';
+
+  @override
+  String get connectionDetailsTesting => 'Testing…';
+
+  @override
+  String connectionDetailsAnswered(int ms) {
+    return 'The bridge answered in $ms ms';
+  }
+
+  @override
+  String get connectionDetailsNoAnswer =>
+      'The bridge didn\'t answer; reconnecting';
+
+  @override
+  String get connectionCauseConnectedTitle => 'Connected';
+
+  @override
+  String get connectionCauseConnectedBody =>
+      'This phone is connected to the PC. Nothing needs fixing.';
+
+  @override
+  String get connectionCauseNoAttemptsTitle => 'Nothing to report yet';
+
+  @override
+  String get connectionCauseNoAttemptsBody =>
+      'The phone hasn\'t tried to reach this PC since the log began. Tap Test connection to try now.';
+
+  @override
+  String get connectionCauseIncompatibleTitle => 'The versions don\'t match';
+
+  @override
+  String get connectionCauseIncompatibleBody =>
+      'The PC\'s bridge and this app speak different versions. Update both to the latest version.';
+
+  @override
+  String get connectionCausePhoneRemovedTitle =>
+      'This phone was removed from the PC';
+
+  @override
+  String get connectionCausePhoneRemovedBody =>
+      'The PC no longer trusts this phone: it was removed from the PC\'s paired devices, or the PC was set up again. Pair this phone again from the PC.';
+
+  @override
+  String get connectionCauseClockTitle => 'The clocks don\'t agree';
+
+  @override
+  String get connectionCauseClockBody =>
+      'This phone\'s clock and the PC\'s are too far apart for a secure connection. Turn on automatic date and time on both.';
+
+  @override
+  String get connectionCauseOtherDeviceTitle => 'Another device answered';
+
+  @override
+  String get connectionCauseOtherDeviceBody =>
+      'A different device now uses the PC\'s network address. Open Uxnan on the PC so the phone learns where it is now, or pair again.';
+
+  @override
+  String get connectionCauseRelayFullTitle => 'Your relay is full';
+
+  @override
+  String get connectionCauseRelayFullBody =>
+      'Your relay already has as many phones connected as it allows. Disconnect another phone and try again.';
+
+  @override
+  String get connectionCausePcOfflineTitle => 'Your PC is offline';
+
+  @override
+  String get connectionCausePcOfflineBody =>
+      'Your relay is working, but the PC\'s bridge isn\'t connected to it. Check that the PC is on and awake and that Uxnan\'s bridge is running.';
+
+  @override
+  String get connectionCauseSameNetworkTitle =>
+      'This Wi-Fi keeps devices apart';
+
+  @override
+  String get connectionCauseSameNetworkBody =>
+      'The PC is on this Wi-Fi, but the network doesn\'t let the phone reach it — guest networks and some routers isolate devices. Use another network, or turn on remote access on the PC.';
+
+  @override
+  String get connectionCauseBridgeStoppedTitle => 'The bridge isn\'t running';
+
+  @override
+  String get connectionCauseBridgeStoppedBody =>
+      'The PC answered, but nothing is listening for Uxnan there. Start Uxnan\'s bridge on the PC, or open Uxnan Desktop.';
+
+  @override
+  String get connectionCauseDifferentNetworksTitle => 'Different networks';
+
+  @override
+  String get connectionCauseDifferentNetworksBody =>
+      'Your phone and PC are on different networks and remote access is off. Join the PC\'s Wi-Fi, or turn on remote access on the PC.';
+
+  @override
+  String get connectionCausePhoneOfflineTitle => 'This phone seems offline';
+
+  @override
+  String get connectionCausePhoneOfflineBody =>
+      'Neither the PC nor your relay could be reached. Check that this phone is connected to the internet.';
+
+  @override
+  String get connectionCausePcUnreachableTitle => 'Your PC didn\'t answer';
+
+  @override
+  String get connectionCausePcUnreachableBody =>
+      'The PC may be asleep, off, or on a network this phone can\'t reach. Wake it and try again.';
+
+  @override
+  String get connectionCauseUnknownTitle => 'No clear cause';
+
+  @override
+  String get connectionCauseUnknownBody =>
+      'The recent attempts don\'t point at one reason. Try again, and copy the log if it keeps failing.';
+
+  @override
+  String get connectionEventAppResumed => 'App opened again';
+
+  @override
+  String get connectionEventNetworkChanged => 'Network changed';
+
+  @override
+  String get connectionEventRetryRequested => 'Retry requested';
+
+  @override
+  String connectionEventDial(String route) {
+    return 'Direct address · $route';
+  }
+
+  @override
+  String get connectionEventNearby => 'PC seen on this network';
+
+  @override
+  String connectionEventHandshake(String route) {
+    return 'Security check · $route';
+  }
+
+  @override
+  String get connectionEventRelay => 'Relay';
+
+  @override
+  String get connectionEventNoRoute => 'No route left to try';
+
+  @override
+  String connectionEventConnected(String route) {
+    return 'Connected · $route';
+  }
+
+  @override
+  String get connectionEventLost => 'Connection lost';
+
+  @override
+  String connectionEventRetry(int attempt, int max, String wait) {
+    return 'Retry $attempt of $max in $wait';
+  }
+
+  @override
+  String get connectionEventGaveUp => 'Stopped retrying';
+
+  @override
+  String get connectionEventProbe => 'Connection test';
+
+  @override
+  String get connectionOutcomeOk => 'ok';
+
+  @override
+  String get connectionReasonTimeout => 'timed out';
+
+  @override
+  String get connectionReasonRefused => 'refused';
+
+  @override
+  String get connectionReasonUnreachable => 'unreachable';
+
+  @override
+  String get connectionReasonLookupFailed => 'name not found';
+
+  @override
+  String get connectionReasonClosed => 'closed';
+
+  @override
+  String get connectionReasonClosedDuringHandshake =>
+      'PC closed the connection';
+
+  @override
+  String get connectionReasonIdentityMismatch => 'not this PC';
+
+  @override
+  String get connectionReasonClockSkew => 'clocks disagree';
+
+  @override
+  String get connectionReasonIncompatible => 'version mismatch';
+
+  @override
+  String get connectionReasonNotPaired => 'phone not paired';
+
+  @override
+  String get connectionReasonPcOffline => 'PC offline';
+
+  @override
+  String get connectionReasonRelayFull => 'relay full';
+
+  @override
+  String get connectionReasonRelayUnreachable => 'relay unreachable';
+
+  @override
+  String get connectionReasonFailed => 'failed';
 }

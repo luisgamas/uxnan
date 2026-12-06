@@ -7375,6 +7375,414 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Markdown'**
   String get shareKindMarkdown;
+
+  /// Title of the screen that explains why the phone can or cannot reach a PC, with its redacted connection log.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection details'**
+  String get connectionDetailsTitle;
+
+  /// Link that opens the connection details / troubleshooting screen of a PC.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection details'**
+  String get connectionDetailsOpen;
+
+  /// Section label above the rule-based diagnosis of the connection.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely cause'**
+  String get connectionDetailsCause;
+
+  /// Section label above the list of recent connection events (newest first).
+  ///
+  /// In en, this message translates to:
+  /// **'Recent events'**
+  String get connectionDetailsEvents;
+
+  /// Shown instead of the event list when the log has no entries for this PC.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing has been recorded for this PC yet.'**
+  String get connectionDetailsNoEvents;
+
+  /// Note under the event list explaining what the connection log contains.
+  ///
+  /// In en, this message translates to:
+  /// **'The log keeps only routes, outcomes and timings — never addresses, keys, pairing codes or messages.'**
+  String get connectionDetailsPrivacy;
+
+  /// Action that copies the redacted connection log to the clipboard for support.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy log'**
+  String get connectionDetailsCopy;
+
+  /// Snackbar after copying the connection log.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection log copied'**
+  String get connectionDetailsCopied;
+
+  /// Button that round-trips the bridge (when connected) or retries the connection (when not).
+  ///
+  /// In en, this message translates to:
+  /// **'Test connection'**
+  String get connectionDetailsTest;
+
+  /// Label of the test-connection button while the test runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Testing…'**
+  String get connectionDetailsTesting;
+
+  /// Snackbar after a successful connection test.
+  ///
+  /// In en, this message translates to:
+  /// **'The bridge answered in {ms} ms'**
+  String connectionDetailsAnswered(int ms);
+
+  /// Snackbar after a failed connection test.
+  ///
+  /// In en, this message translates to:
+  /// **'The bridge didn\'t answer; reconnecting'**
+  String get connectionDetailsNoAnswer;
+
+  /// Diagnosis title when the phone is connected to the PC.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get connectionCauseConnectedTitle;
+
+  /// Diagnosis body when connected.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone is connected to the PC. Nothing needs fixing.'**
+  String get connectionCauseConnectedBody;
+
+  /// Diagnosis title when the log holds no attempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to report yet'**
+  String get connectionCauseNoAttemptsTitle;
+
+  /// Diagnosis body when the log holds no attempt.
+  ///
+  /// In en, this message translates to:
+  /// **'The phone hasn\'t tried to reach this PC since the log began. Tap Test connection to try now.'**
+  String get connectionCauseNoAttemptsBody;
+
+  /// Diagnosis title: bridge and app speak different protocol versions.
+  ///
+  /// In en, this message translates to:
+  /// **'The versions don\'t match'**
+  String get connectionCauseIncompatibleTitle;
+
+  /// Diagnosis body for incompatible versions.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC\'s bridge and this app speak different versions. Update both to the latest version.'**
+  String get connectionCauseIncompatibleBody;
+
+  /// Diagnosis title: the PC no longer trusts this phone.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone was removed from the PC'**
+  String get connectionCausePhoneRemovedTitle;
+
+  /// Diagnosis body when the phone is no longer trusted.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC no longer trusts this phone: it was removed from the PC\'s paired devices, or the PC was set up again. Pair this phone again from the PC.'**
+  String get connectionCausePhoneRemovedBody;
+
+  /// Diagnosis title: phone and PC clocks too far apart.
+  ///
+  /// In en, this message translates to:
+  /// **'The clocks don\'t agree'**
+  String get connectionCauseClockTitle;
+
+  /// Diagnosis body for clock skew.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone\'s clock and the PC\'s are too far apart for a secure connection. Turn on automatic date and time on both.'**
+  String get connectionCauseClockBody;
+
+  /// Diagnosis title: a different device answered at the PC's address.
+  ///
+  /// In en, this message translates to:
+  /// **'Another device answered'**
+  String get connectionCauseOtherDeviceTitle;
+
+  /// Diagnosis body when another device answered.
+  ///
+  /// In en, this message translates to:
+  /// **'A different device now uses the PC\'s network address. Open Uxnan on the PC so the phone learns where it is now, or pair again.'**
+  String get connectionCauseOtherDeviceBody;
+
+  /// Diagnosis title: too many phones connected through the relay.
+  ///
+  /// In en, this message translates to:
+  /// **'Your relay is full'**
+  String get connectionCauseRelayFullTitle;
+
+  /// Diagnosis body for a full relay.
+  ///
+  /// In en, this message translates to:
+  /// **'Your relay already has as many phones connected as it allows. Disconnect another phone and try again.'**
+  String get connectionCauseRelayFullBody;
+
+  /// Diagnosis title: relay works but the PC's bridge isn't connected to it.
+  ///
+  /// In en, this message translates to:
+  /// **'Your PC is offline'**
+  String get connectionCausePcOfflineTitle;
+
+  /// Diagnosis body for an offline PC.
+  ///
+  /// In en, this message translates to:
+  /// **'Your relay is working, but the PC\'s bridge isn\'t connected to it. Check that the PC is on and awake and that Uxnan\'s bridge is running.'**
+  String get connectionCausePcOfflineBody;
+
+  /// Diagnosis title: PC seen on the Wi-Fi but unreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'This Wi-Fi keeps devices apart'**
+  String get connectionCauseSameNetworkTitle;
+
+  /// Diagnosis body for device isolation on the same Wi-Fi.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC is on this Wi-Fi, but the network doesn\'t let the phone reach it — guest networks and some routers isolate devices. Use another network, or turn on remote access on the PC.'**
+  String get connectionCauseSameNetworkBody;
+
+  /// Diagnosis title: the PC answered but nothing listens for Uxnan.
+  ///
+  /// In en, this message translates to:
+  /// **'The bridge isn\'t running'**
+  String get connectionCauseBridgeStoppedTitle;
+
+  /// Diagnosis body when the bridge is not listening.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC answered, but nothing is listening for Uxnan there. Start Uxnan\'s bridge on the PC, or open Uxnan Desktop.'**
+  String get connectionCauseBridgeStoppedBody;
+
+  /// Diagnosis title: phone and PC on different networks with no relay.
+  ///
+  /// In en, this message translates to:
+  /// **'Different networks'**
+  String get connectionCauseDifferentNetworksTitle;
+
+  /// Diagnosis body for different networks without remote access.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone and PC are on different networks and remote access is off. Join the PC\'s Wi-Fi, or turn on remote access on the PC.'**
+  String get connectionCauseDifferentNetworksBody;
+
+  /// Diagnosis title: neither the PC nor the relay could be reached.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone seems offline'**
+  String get connectionCausePhoneOfflineTitle;
+
+  /// Diagnosis body when the phone seems offline.
+  ///
+  /// In en, this message translates to:
+  /// **'Neither the PC nor your relay could be reached. Check that this phone is connected to the internet.'**
+  String get connectionCausePhoneOfflineBody;
+
+  /// Diagnosis title: the PC did not answer in time.
+  ///
+  /// In en, this message translates to:
+  /// **'Your PC didn\'t answer'**
+  String get connectionCausePcUnreachableTitle;
+
+  /// Diagnosis body when the PC did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC may be asleep, off, or on a network this phone can\'t reach. Wake it and try again.'**
+  String get connectionCausePcUnreachableBody;
+
+  /// Diagnosis title when the log does not point at one reason.
+  ///
+  /// In en, this message translates to:
+  /// **'No clear cause'**
+  String get connectionCauseUnknownTitle;
+
+  /// Diagnosis body when the cause is unclear.
+  ///
+  /// In en, this message translates to:
+  /// **'The recent attempts don\'t point at one reason. Try again, and copy the log if it keeps failing.'**
+  String get connectionCauseUnknownBody;
+
+  /// Connection log event: the app came back to the foreground while disconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'App opened again'**
+  String get connectionEventAppResumed;
+
+  /// Connection log event: the phone's network changed.
+  ///
+  /// In en, this message translates to:
+  /// **'Network changed'**
+  String get connectionEventNetworkChanged;
+
+  /// Connection log event: the person asked to retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry requested'**
+  String get connectionEventRetryRequested;
+
+  /// Connection log event: a direct address of the PC was dialed over a route (LAN / Tailscale).
+  ///
+  /// In en, this message translates to:
+  /// **'Direct address · {route}'**
+  String connectionEventDial(String route);
+
+  /// Connection log event: the PC announced itself on the phone's network.
+  ///
+  /// In en, this message translates to:
+  /// **'PC seen on this network'**
+  String get connectionEventNearby;
+
+  /// Connection log event: the end-to-end handshake over a route.
+  ///
+  /// In en, this message translates to:
+  /// **'Security check · {route}'**
+  String connectionEventHandshake(String route);
+
+  /// Connection log event: the user's relay was asked to connect the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Relay'**
+  String get connectionEventRelay;
+
+  /// Connection log event: nothing else to try (no direct answer, no relay).
+  ///
+  /// In en, this message translates to:
+  /// **'No route left to try'**
+  String get connectionEventNoRoute;
+
+  /// Connection log event: the session is live over a route.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected · {route}'**
+  String connectionEventConnected(String route);
+
+  /// Connection log event: a live session dropped.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection lost'**
+  String get connectionEventLost;
+
+  /// Connection log event: next reconnection attempt scheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry {attempt} of {max} in {wait}'**
+  String connectionEventRetry(int attempt, int max, String wait);
+
+  /// Connection log event: reconnection attempts ran out.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped retrying'**
+  String get connectionEventGaveUp;
+
+  /// Connection log event: a manual round trip to the bridge.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection test'**
+  String get connectionEventProbe;
+
+  /// Connection log outcome of a step that succeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'ok'**
+  String get connectionOutcomeOk;
+
+  /// Connection log reason.
+  ///
+  /// In en, this message translates to:
+  /// **'timed out'**
+  String get connectionReasonTimeout;
+
+  /// Connection log reason: nothing listens at the address.
+  ///
+  /// In en, this message translates to:
+  /// **'refused'**
+  String get connectionReasonRefused;
+
+  /// Connection log reason.
+  ///
+  /// In en, this message translates to:
+  /// **'unreachable'**
+  String get connectionReasonUnreachable;
+
+  /// Connection log reason: the address's name could not be resolved.
+  ///
+  /// In en, this message translates to:
+  /// **'name not found'**
+  String get connectionReasonLookupFailed;
+
+  /// Connection log reason: the other end closed the socket.
+  ///
+  /// In en, this message translates to:
+  /// **'closed'**
+  String get connectionReasonClosed;
+
+  /// Connection log reason: the PC closed the connection during the handshake.
+  ///
+  /// In en, this message translates to:
+  /// **'PC closed the connection'**
+  String get connectionReasonClosedDuringHandshake;
+
+  /// Connection log reason: the device that answered is not the paired PC.
+  ///
+  /// In en, this message translates to:
+  /// **'not this PC'**
+  String get connectionReasonIdentityMismatch;
+
+  /// Connection log reason: the handshake expired (clock skew).
+  ///
+  /// In en, this message translates to:
+  /// **'clocks disagree'**
+  String get connectionReasonClockSkew;
+
+  /// Connection log reason.
+  ///
+  /// In en, this message translates to:
+  /// **'version mismatch'**
+  String get connectionReasonIncompatible;
+
+  /// Connection log reason: the relay or bridge does not trust this phone.
+  ///
+  /// In en, this message translates to:
+  /// **'phone not paired'**
+  String get connectionReasonNotPaired;
+
+  /// Connection log reason: the PC's bridge is not on the relay.
+  ///
+  /// In en, this message translates to:
+  /// **'PC offline'**
+  String get connectionReasonPcOffline;
+
+  /// Connection log reason.
+  ///
+  /// In en, this message translates to:
+  /// **'relay full'**
+  String get connectionReasonRelayFull;
+
+  /// Connection log reason.
+  ///
+  /// In en, this message translates to:
+  /// **'relay unreachable'**
+  String get connectionReasonRelayUnreachable;
+
+  /// Connection log reason when no more specific one is known.
+  ///
+  /// In en, this message translates to:
+  /// **'failed'**
+  String get connectionReasonFailed;
 }
 
 class _AppLocalizationsDelegate

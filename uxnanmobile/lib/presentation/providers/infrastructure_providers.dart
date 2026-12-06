@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uxnan/domain/entities/discovered_bridge.dart';
 import 'package:uxnan/domain/repositories/i_bridge_replica_repository.dart';
 import 'package:uxnan/domain/repositories/i_composer_draft_repository.dart';
+import 'package:uxnan/domain/repositories/i_connection_log_repository.dart';
 import 'package:uxnan/domain/repositories/i_connection_session_repository.dart';
 import 'package:uxnan/domain/repositories/i_git_action_log_repository.dart';
 import 'package:uxnan/domain/repositories/i_message_repository.dart';
@@ -25,6 +26,7 @@ import 'package:uxnan/infrastructure/repositories/drift_message_repository.dart'
 import 'package:uxnan/infrastructure/repositories/drift_metrics_repository.dart';
 import 'package:uxnan/infrastructure/repositories/drift_thread_repository.dart';
 import 'package:uxnan/infrastructure/repositories/phone_profile_repository.dart';
+import 'package:uxnan/infrastructure/repositories/preferences_connection_log_repository.dart';
 import 'package:uxnan/infrastructure/repositories/trusted_device_repository.dart';
 import 'package:uxnan/infrastructure/speech/speech_to_text_service.dart';
 import 'package:uxnan/infrastructure/storage/appearance_preferences_store.dart';
@@ -91,6 +93,12 @@ final gitActionLogRepositoryProvider = Provider<IGitActionLogRepository>(
 final connectionSessionRepositoryProvider =
     Provider<IConnectionSessionRepository>(
   (ref) => DriftConnectionSessionRepository(ref.watch(databaseProvider)),
+);
+
+/// Where the phone's redacted connection log is kept across app runs
+/// (`ConnectionLog`).
+final connectionLogRepositoryProvider = Provider<IConnectionLogRepository>(
+  (ref) => PreferencesConnectionLogRepository(),
 );
 
 /// Read-only metrics aggregation over the local data (threads, messages, git
