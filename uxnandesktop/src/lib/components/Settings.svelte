@@ -83,6 +83,7 @@
     SHORTCUT_GROUPS,
     eventToChord,
     formatChord,
+    isDefaultBinding,
     resolveBinding,
     resolveTerminalPolicy,
     resolveLeaderChord,
@@ -1021,7 +1022,7 @@
                             variant="ghost"
                             size="icon"
                             class={iconButton.action}
-                            disabled={chord === action.default}
+                            disabled={isDefaultBinding(action.id)}
                             onclick={() => resetBinding(action.id)}
                           >
                             <Icon icon={RotateCcwIcon} class={icon.button} />

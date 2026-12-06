@@ -31,6 +31,7 @@ export { runAppAction } from "./run";
 export {
   actionForChord,
   handleWindowKey,
+  isDefaultBinding,
   resolveBinding,
   resolveLeaderChord,
   resolveTerminalPolicy,

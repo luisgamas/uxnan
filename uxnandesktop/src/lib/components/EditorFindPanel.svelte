@@ -2,7 +2,8 @@
   // The file editor's find / replace bar (Mod+F), drawn with the app's own
   // controls. CodeMirror still does the searching — the query, the match
   // highlights, next / previous, replace — through `@codemirror/search`; this
-  // is only its face, mounted as the editor's top panel (`lib/editorFind.svelte.ts`).
+  // is only its face — the shared `FindBar` plus a replace row — mounted as the
+  // editor's top panel (`lib/editorFind.svelte.ts`).
 
   import type { EditorView } from "@codemirror/view";
   import {
@@ -17,15 +18,12 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Icon } from "$lib/components/ui/icon";
-  import { SegmentedToggles } from "$lib/components/ui/segmented";
   import { TooltipSimple } from "$lib/components/ui/tooltip";
+  import FindBar, { type FindCount, type FindOption } from "./FindBar.svelte";
   import { divider, icon, iconButton, text } from "$lib/design";
   import { i18n } from "$lib/i18n";
   import { cn } from "$lib/utils";
-  import ArrowDownIcon from "@hugeicons/core-free-icons/ArrowDown01Icon";
   import ArrowRightIcon from "@hugeicons/core-free-icons/ArrowRight01Icon";
-  import ArrowUpIcon from "@hugeicons/core-free-icons/ArrowUp01Icon";
-  import XIcon from "@hugeicons/core-free-icons/Cancel01Icon";
 
   let {
     view,
@@ -48,11 +46,11 @@
       live.query.caseSensitive && "case",
       live.query.wholeWord && "word",
       live.query.regexp && "regexp",
-    ].filter(Boolean) as string[],
+    ].filter(Boolean) as FindOption[],
   );
 
   /** Change the query (CodeMirror highlights the matches as it goes). */
-  function update(change: Partial<{ search: string; replace: string; options: string[] }>): void {
+  function update(change: Partial<{ search: string; replace: string; options: FindOption[] }>): void {
     const q = live.query;
     const opts = change.options ?? options;
     view.dispatch({
@@ -71,7 +69,7 @@
   /** Matches in the document and which one the selection is on — counted up to
    *  a ceiling, so a huge file never stalls the bar. */
   const MAX_COUNT = 999;
-  const matches = $derived.by(() => {
+  const matches = $derived.by<FindCount | null>(() => {
     void live.rev;
     const q = live.query;
     if (!q.search || !q.valid) return null;
@@ -84,30 +82,12 @@
       if (!current && next.value.from >= from) current = total;
       if (total > MAX_COUNT) break;
     }
-    return { total, current };
-  });
-
-  const countLabel = $derived.by(() => {
-    if (!matches) return "";
-    if (matches.total === 0) return i18n.t("editor.search.noResults");
-    const total = matches.total > MAX_COUNT ? `${MAX_COUNT}+` : String(matches.total);
-    return i18n.t("editor.search.count", { current: matches.current || 1, total });
+    return total > MAX_COUNT ? { total: MAX_COUNT, current, capped: true } : { total, current };
   });
 
   function close(): void {
     closeSearchPanel(view);
     view.focus();
-  }
-
-  function onFindKey(e: KeyboardEvent): void {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      if (e.shiftKey) findPrevious(view);
-      else findNext(view);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      close();
-    }
   }
 
   function onReplaceKey(e: KeyboardEvent): void {
@@ -121,66 +101,36 @@
   }
 </script>
 
-{#snippet action(title: string, glyph: typeof XIcon, run: () => void, disabled = false)}
-  <TooltipSimple {title}>
-    {#snippet children(tp)}
-      <Button
-        {...tp}
-        variant="ghost"
-        size="icon-xs"
-        class={cn(iconButton.xs, "text-muted-foreground")}
-        aria-label={title}
-        {disabled}
-        onclick={run}
-      >
-        <Icon icon={glyph} class={icon.action} />
-      </Button>
-    {/snippet}
-  </TooltipSimple>
-{/snippet}
-
 <div class={cn("flex flex-col gap-1.5 bg-background px-2 py-1.5", divider.bottom)}>
-  <div class="flex min-w-0 items-center gap-1.5">
-    <TooltipSimple title={i18n.t(replaceOpen ? "editor.search.hideReplace" : "editor.search.showReplace")}>
-      {#snippet children(tp)}
-        <Button
-          {...tp}
-          variant="ghost"
-          size="icon-xs"
-          class={cn(iconButton.xs, "text-muted-foreground")}
-          aria-label={i18n.t("editor.search.showReplace")}
-          aria-expanded={replaceOpen}
-          onclick={() => (replaceOpen = !replaceOpen)}
-        >
-          <Icon icon={ArrowRightIcon} class={cn(icon.action, "transition-transform", replaceOpen && "rotate-90")} />
-        </Button>
-      {/snippet}
-    </TooltipSimple>
-    <Input
-      density="compact"
-      class={cn("h-7 min-w-0 flex-1", text.body)}
-      placeholder={i18n.t("editor.search.find")}
-      aria-label={i18n.t("editor.search.find")}
-      {...MAIN_FIELD}
-      value={live.query.search}
-      oninput={(e) => update({ search: e.currentTarget.value })}
-      onkeydown={onFindKey}
-    />
-    <span class={cn(text.meta, "min-w-16 shrink-0 text-right tabular-nums")} aria-live="polite">{countLabel}</span>
-    <SegmentedToggles
-      value={options}
-      label={i18n.t("editor.search.options")}
-      options={[
-        { value: "case", glyph: "Aa", tooltip: i18n.t("editor.search.matchCase") },
-        { value: "word", glyph: "ab", tooltip: i18n.t("editor.search.byWord"), class: "underline underline-offset-2" },
-        { value: "regexp", glyph: ".*", tooltip: i18n.t("editor.search.regexp"), class: "font-mono" },
-      ]}
-      onValueChange={(next) => update({ options: next })}
-    />
-    {@render action(i18n.t("editor.search.previous"), ArrowUpIcon, () => findPrevious(view), !matches?.total)}
-    {@render action(i18n.t("editor.search.next"), ArrowDownIcon, () => findNext(view), !matches?.total)}
-    {@render action(i18n.t("editor.search.close"), XIcon, close)}
-  </div>
+  <FindBar
+    query={live.query.search}
+    {options}
+    count={matches}
+    inputAttrs={MAIN_FIELD}
+    onquery={(search) => update({ search })}
+    onoptions={(next) => update({ options: next })}
+    onnext={() => findNext(view)}
+    onprevious={() => findPrevious(view)}
+    onclose={close}
+  >
+    {#snippet leading()}
+      <TooltipSimple title={i18n.t(replaceOpen ? "editor.search.hideReplace" : "editor.search.showReplace")}>
+        {#snippet children(tp)}
+          <Button
+            {...tp}
+            variant="ghost"
+            size="icon-xs"
+            class={cn(iconButton.xs, "text-muted-foreground")}
+            aria-label={i18n.t("editor.search.showReplace")}
+            aria-expanded={replaceOpen}
+            onclick={() => (replaceOpen = !replaceOpen)}
+          >
+            <Icon icon={ArrowRightIcon} class={cn(icon.action, "transition-transform", replaceOpen && "rotate-90")} />
+          </Button>
+        {/snippet}
+      </TooltipSimple>
+    {/snippet}
+  </FindBar>
   {#if replaceOpen}
     <div class="flex min-w-0 items-center gap-1.5 pl-[34px]">
       <Input

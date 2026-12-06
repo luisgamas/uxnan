@@ -232,6 +232,56 @@ describe('Conversation', () => {
     }
   });
 
+  it('holds streamed text while no view shows it, and lands it whole when one does', () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = conversation();
+      const tab = {};
+      const split = {};
+      c.setOnScreen(tab, false);
+      expect(c.hidden).toBe(true);
+      c.apply(note('stream/turn/created', { turn: turn('x', 'go', 'pending') }));
+      c.apply(note('stream/turn/started', { turnId: 'x' }));
+      for (let i = 0; i < 200; i += 1) {
+        c.apply(note('stream/message/delta', { turnId: 'x', messageId: 'x-a', delta: `w${i} ` }));
+      }
+      // No timer while hidden: nothing lands, however long the agent writes.
+      vi.advanceTimersByTime(10_000);
+      expect(assistantOf(c.turns[0])?.content ?? '').toBe('');
+      // A block still lands at once — the text before it first, in order.
+      const read = { type: 'tool', toolName: 'Read', index: 1, input: {} };
+      c.apply(note('stream/content/block', { turnId: 'x', messageId: 'x-a', content: read, index: 1 }));
+      const before = Array.from({ length: 200 }, (_, i) => `w${i} `).join('');
+      expect(assistantOf(c.turns[0])?.segments).toEqual([{ type: 'text', text: before }, read]);
+      c.apply(note('stream/message/delta', { turnId: 'x', messageId: 'x-a', delta: 'after' }));
+      vi.advanceTimersByTime(1_000);
+      expect(assistantOf(c.turns[0])?.content).toBe(before);
+      // A second view that is also hidden changes nothing; one shown lands it.
+      c.setOnScreen(split, false);
+      expect(assistantOf(c.turns[0])?.content).toBe(before);
+      c.setOnScreen(split, true);
+      expect(c.hidden).toBe(false);
+      expect(assistantOf(c.turns[0])?.content).toBe(`${before}after`);
+      // Shown again, streaming goes back to one render per window — a view
+      // reporting its size again (it does on every update) lands nothing early.
+      c.apply(note('stream/message/delta', { turnId: 'x', messageId: 'x-a', delta: '!' }));
+      c.setOnScreen(split, true);
+      expect(assistantOf(c.turns[0])?.content).toBe(`${before}after`);
+      vi.advanceTimersByTime(100);
+      expect(assistantOf(c.turns[0])?.content).toBe(`${before}after!`);
+      // The last view showing it goes away: hidden again, with no timer left.
+      c.forgetView(split);
+      c.apply(note('stream/message/delta', { turnId: 'x', messageId: 'x-a', delta: '?' }));
+      vi.advanceTimersByTime(1_000);
+      expect(assistantOf(c.turns[0])?.content).toBe(`${before}after!`);
+      c.forgetView(tab);
+      // No view at all is "seen" (a chat being started): it lands.
+      expect(assistantOf(c.turns[0])?.content).toBe(`${before}after!?`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('adopts the stored turn when one ends, and keeps the usage', async () => {
     const stored = turn('x', 'go', 'completed', 'final answer');
     const { c, call } = conversation(vi.fn(async () => stored as never));

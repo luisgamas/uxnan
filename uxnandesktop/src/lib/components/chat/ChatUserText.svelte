@@ -58,6 +58,7 @@
 <div class={cn("flex max-w-[85%] flex-col items-end", className)}>
   <div
     bind:this={body}
+    data-chat-find=""
     data-folded={folded ? "" : undefined}
     class={cn(
       queued ? chat.queuedBubble : chat.userBubble,

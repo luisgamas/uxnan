@@ -445,6 +445,24 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   first. A place you left in history (and saved across a restart) gets the
   whole loaded page, so it reopens exactly where it was
   (`src/lib/components/chat/chatWindow.ts`).
+- **Find in a chat** (`⌘F` / Ctrl+F while the chat has the focus — the same
+  *Find* shortcut as a terminal's, `docs/keyboard.md`): a bar over the timeline
+  that searches what you can read — your messages and the agent's prose, not
+  the timeline's own labels — across every turn loaded (the window opens to all
+  of them while the bar is open), with case, whole-word and regex, a count, and
+  Enter / Shift+Enter to step. Every match is marked in place with the CSS
+  Custom Highlight API (ranges over the text already there, so nothing
+  re-renders), the current one stronger; the marks follow a reply still
+  streaming. Older history the bridge has not sent yet is not searched — load
+  it first (*Load earlier messages*) (`src/lib/components/chat/chatFind.ts`).
+- **A terminal's output, quoted.** *Send selection to chat* (a terminal's
+  context menu, or ⌘⇧L / Ctrl+Shift+L) puts what is selected in the terminal
+  at the end of the composer of the workspace's most recently used chat — as a
+  fenced `text` block, so the agent reads it as quoted output — and brings that
+  chat forward; with no chat in the workspace it opens a new one in the
+  terminal's folder with the quote as its draft (`terminals.sendSelectionToChat`,
+  `src/lib/terminal/selectionQuote.ts`). It is plain text, so every agent gets it
+  the same way.
 - **Timeline, once a turn settles**: the work that led to the answer — and,
   when the agent answered in several responses (Codex's commentary before its
   final answer), its earlier responses — folds behind one line — *Worked for 1m 3s* (or *Stopped after …* / *Failed after
@@ -709,12 +727,35 @@ short) — followed by a card of the **files the turn changed** (+/− per file;
   bridge's 25 ms batch in a browser with the CPU throttled (6×) and compare
   script time, long tasks and the worst frame before and after. Components:
   `src/lib/components/chat/`.
+  - **A chat nobody can see applies nothing.** Each mounted view tells its
+    conversation whether it is on screen (`Conversation.setOnScreen`, from the
+    timeline's own size: a hidden tab has none); while no view is, streamed
+    text waits in the conversation's buffer with no timer and lands in one
+    render when a view shows again. Every other event (a block, a turn ending,
+    the queue, an approval) still applies at once, the buffer first, so the
+    state and its order are exactly what they would have been.
+  - **Parsed once, highlighted once.** `renderMarkdown` keeps an LRU of parsed
+    documents (600 / 4 M characters; a document over 200 K characters is not
+    kept) and `highlightMarkdownCode` one of highlighted blocks (600 / 4 M
+    characters; a block over 250 K characters stays plain), so a turn scrolled
+    back into the window, a tab shown again or a remount costs a lookup. The
+    chunk a reply is still writing is `live`: it is parsed without filling the
+    cache, and its open code block is highlighted incrementally
+    (`highlightLiveCode`: Lezer re-parses from the previous tree and only the
+    lines from the last complete one are emitted again); once the turn settles
+    it is highlighted from scratch, once. The results are shared and read-only.
+  - **Off-screen turns are not laid out.** A settled turn carries
+    `content-visibility: auto` with a remembered intrinsic size
+    (`.chat-turn-settled` in `app.css`); the streaming turn does not. Chat
+    images load lazily and decode off the main thread.
 - The conversation model is the bridge's own, imported **type-only** from
   `shared/src` through the `$shared` alias (`svelte.config.js`): no copy that can
   drift.
 - A chat tab (`ChatTab` in `terminals.svelte.ts`) persists only `cwd`,
   `threadId` and the preselected `agentId`.
 - Tests: `src/lib/bridge/*.svelte.test.ts`, `src/lib/bridge/timeline.test.ts`,
+  `src/lib/markdownHighlight.test.ts` (the incremental highlight equals a full
+  one at every step of a growing block), `src/lib/components/chat/chatFind.svelte.test.ts`,
   `src/lib/components/ChatRow.svelte.test.ts`,
   `src/lib/components/BridgeSettings.svelte.test.ts`,
   `src/lib/state/chatTabs.svelte.test.ts`,

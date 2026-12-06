@@ -218,10 +218,11 @@ async fn local_worktree(
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
 
-    let mut cmd = crate::winproc::command("git");
-    cmd.args(["-C", &automation.working_dir])
-        .args(["worktree", "add", "-b", branch, &path, &base])
-        .stdin(Stdio::null())
+    let mut cmd = uxnan_workspace_engine::git::git_command(
+        &automation.working_dir,
+        &["worktree", "add", "-b", branch, &path, &base],
+    );
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);

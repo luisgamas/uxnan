@@ -411,3 +411,24 @@ input[type="time"] {
     transition: none;
   }
 }
+
+/* A settled chat turn off screen is not laid out or painted: the browser keeps
+   its last measured height (`auto`) and only renders it again as it scrolls
+   near the view. A turn never measured yet stands in at a typical turn's
+   height. The streaming turn is left alone: it changes on every update. */
+/* Find in chat (`chatFind.ts`): every match, and the one in view — the
+   terminal's find marks in amber too. Literal colours: a `::highlight` is
+   painted outside any component, and Tailwind only emits the variables of
+   colours a class uses. */
+::highlight(chat-find) {
+  background-color: oklch(82.8% 0.189 84.429 / 0.35);
+}
+::highlight(chat-find-active) {
+  background-color: oklch(82.8% 0.189 84.429);
+  color: oklch(14.5% 0 0);
+}
+
+.chat-turn-settled {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}

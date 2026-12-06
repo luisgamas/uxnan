@@ -35,6 +35,8 @@ spends the natural chord, the registry gives a `{ mac, other }` pair:
 | Next / previous tab | ⌃⇥ / ⌃⇧⇥ | Ctrl+Tab / Ctrl+Shift+Tab | ⌘⇥ is the app switcher and never reaches an app |
 | Next / previous split | ⌥⌘→ / ⌥⌘← | Alt+→ / Alt+← | Ctrl+Alt+arrows switch desktops on GNOME and rotate the screen on some Windows drivers |
 | Clear terminal | ⌘K | Ctrl+K goes to the shell (kill-line) unless you choose otherwise | ⌘K is the Mac convention |
+| Find | ⌘F | Ctrl+F in a terminal goes to the shell (forward-char) unless you choose otherwise; elsewhere it finds | One action for every surface: the focused terminal's find bar, the chat's, and the editor's own (its keymap answers first) |
+| Send selection to chat | ⌘⇧L | Ctrl+Shift+L | Acts only while the focused terminal has a selection; otherwise the key goes on |
 | Sleep workspace | — | — | It ends the workspace's shells and idle agents: no chord you could hit by accident (it used to be Redo's). Assign one, or use the worktree row's menu |
 
 Everything is rebindable in **Settings → Keyboard shortcuts**; an empty binding
@@ -60,6 +62,14 @@ The router looks at the focused element:
   action uses that chord. A key the editor's own keymap handled (save, find) is
   left alone.
 - **Anywhere else**, a bound chord runs its action.
+
+**Find** (`findInPane`) acts on what has focus: a terminal opens its find bar
+(xterm's search addon — every match marked, the count, case / whole word /
+regex), a chat opens its own (see `docs/chat.md` → *Find in a chat*), and the
+file editor's CodeMirror keymap handles it before the window does. Without a
+focused pane it acts on the active region's tab. Pressing it again with the bar
+open selects the query; Enter / Shift+Enter step through the matches and Escape
+closes the bar and gives the focus back.
 
 Copy and paste in a terminal: ⌘C / ⌘V on macOS; Ctrl+C (with a selection —
 without one it is SIGINT) / Ctrl+V, and the terminal convention Ctrl+Shift+C /

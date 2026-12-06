@@ -157,6 +157,8 @@
   <img
     src={`data:${str(b.mimeType)};base64,${str(b.base64Data)}`}
     alt=""
+    loading="lazy"
+    decoding="async"
     class="my-1 max-h-72 max-w-full rounded-md border border-border/50"
   />
 {:else if type === "compaction"}

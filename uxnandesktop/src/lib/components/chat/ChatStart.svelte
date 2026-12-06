@@ -20,7 +20,7 @@
   // The screen is composer-first: the hero and the composer sit at a fixed
   // anchor of the pane, and the history below them has a reserved box of its
   // own, so no amount of history — or the moment it arrives — moves them.
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { hosts } from "$lib/state/hosts.svelte";
   import { sshHostId } from "$lib/target";
   import type { Thread, TransferStrategy } from "$shared/models/thread";
@@ -72,6 +72,12 @@
   // The composer's text is the tab's draft (persisted with the layout).
   let draft = $state(untrack(() => tab.draft ?? ""));
   let composer = $state<ReturnType<typeof ChatComposer> | null>(null);
+  // A terminal sending its selection here adds it to the draft.
+  const handles = {
+    quote: (text: string) => (draft = draft ? `${draft}\n\n${text}` : text),
+  };
+  terminals.registerChatController(untrack(() => tab.id), handles);
+  onDestroy(() => terminals.unregisterChatController(tab.id, handles));
   $effect(() => {
     const text = draft;
     const timer = setTimeout(() => (tab.draft = text || undefined), 300);

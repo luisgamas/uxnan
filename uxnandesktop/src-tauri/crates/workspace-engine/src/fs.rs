@@ -332,11 +332,23 @@ pub async fn is_dir(path: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// The metadata of `path` (symlinks followed), refused unless it is a regular
+/// file. Every reader that opens a path the person or an agent named goes
+/// through this first: opening a named pipe, a socket or a device blocks (or
+/// never ends), which would pin a blocking worker for good.
+async fn regular_file(path: &str) -> Result<std::fs::Metadata, Error> {
+    let meta = tokio::fs::metadata(path).await?;
+    if !meta.is_file() {
+        return Err(Error::Invalid(format!("{path} is not a regular file")));
+    }
+    Ok(meta)
+}
+
 /// Read a single file for the editor. Refuses (via flags, not an error) to load
 /// a file larger than [`MAX_EDIT_BYTES`] or one that isn't valid UTF-8 text, so
 /// the editor can show an honest notice instead of garbage.
 pub async fn read_file(path: &str) -> Result<FileContent, Error> {
-    let meta = tokio::fs::metadata(path).await?;
+    let meta = regular_file(path).await?;
     if meta.len() > MAX_EDIT_BYTES {
         return Ok(FileContent {
             content: String::new(),
@@ -374,7 +386,7 @@ pub async fn read_file(path: &str) -> Result<FileContent, Error> {
 pub async fn read_data_url(path: &str) -> Result<String, Error> {
     use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 
-    let meta = tokio::fs::metadata(path).await?;
+    let meta = regular_file(path).await?;
     if meta.len() > MAX_PREVIEW_BYTES {
         return Err(Error::Invalid("the file is too large to preview".into()));
     }
@@ -404,10 +416,7 @@ pub struct FileAttachment {
 pub async fn read_attachment(path: &str) -> Result<FileAttachment, Error> {
     use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 
-    let meta = tokio::fs::metadata(path).await?;
-    if !meta.is_file() {
-        return Err(Error::Invalid(format!("{path} is not a file")));
-    }
+    let meta = regular_file(path).await?;
     if meta.len() > MAX_ATTACHMENT_BYTES {
         return Err(Error::Invalid(format!(
             "the file is larger than {} MB",
@@ -1081,6 +1090,31 @@ mod tests {
         assert!(entries.iter().all(|e| e.name != ".git"));
         // Paths are forward-slash normalized.
         assert!(entries[0].path.ends_with("/alpha"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn refuses_what_is_not_a_regular_file_without_blocking() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fifo = tmp.path().join("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let fifo = fifo.to_string_lossy().into_owned();
+        let dir = tmp.path().to_string_lossy().into_owned();
+        // Opening a FIFO with no writer blocks forever; each reader must refuse
+        // it from its metadata instead, so the whole check returns at once.
+        let checks = async {
+            assert!(read_file(&fifo).await.is_err());
+            assert!(read_data_url(&fifo).await.is_err());
+            assert!(read_attachment(&fifo).await.is_err());
+            assert!(read_file(&dir).await.is_err());
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), checks)
+            .await
+            .expect("a reader blocked on a named pipe");
     }
 
     #[tokio::test]

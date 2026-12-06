@@ -9,6 +9,7 @@
 //! vector, never interpolated), which libgit2 supports only partially.
 
 use std::path::Path;
+use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -137,24 +138,51 @@ pub struct CommitInfo {
     pub refs: Vec<String>,
 }
 
+/// The environment every `git` the app runs carries, whoever asked for it:
+///
+/// - `GIT_OPTIONAL_LOCKS=0` — the app's git is background reading (the status
+///   watcher, diffs, the history), and a plain `git status` otherwise rewrites
+///   the index and takes `index.lock` to do it. An agent committing in the same
+///   worktree at that moment fails with "index.lock exists". A command that has
+///   to lock (stage, commit) still does: only the *optional* writes are skipped.
+/// - `GIT_TERMINAL_PROMPT=0` — nothing here has a terminal to answer a
+///   username/password prompt, so git must fail at once instead of waiting
+///   forever for one. Credential helpers (the system keychain) still answer.
+pub const GIT_ENV: [(&str, &str); 2] = [("GIT_OPTIONAL_LOCKS", "0"), ("GIT_TERMINAL_PROMPT", "0")];
+
+/// How long a network `git` (fetch, pull) may run before it is killed. A
+/// stalled connection or a server that never answers otherwise pins the call —
+/// and the button that started it — for good.
+pub const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How long a `git push` may run before it is killed. Longer than a fetch: an
+/// upload is bounded by the person's upstream bandwidth, not the server's.
+pub const PUSH_TIMEOUT: Duration = Duration::from_secs(600);
+
 /// Build the `git` invocation for `repo_path`. A normal path runs the native
 /// `git -C <path> …`; a WSL UNC path (`\\wsl.localhost\<distro>\…`) is routed
-/// through `wsl.exe -d <distro> git -C <linux-path> …` so the distro's own Linux
-/// git runs against the repo (spec `02c` §3.2). Any further arg that is itself a
-/// WSL UNC path (e.g. a worktree path) is translated to its Linux form;
+/// through `wsl.exe -d <distro> env … git -C <linux-path> …` so the distro's own
+/// Linux git runs against the repo (spec `02c` §3.2). Any further arg that is
+/// itself a WSL UNC path (e.g. a worktree path) is translated to its Linux form;
 /// everything else (subcommands, flags, relative file paths) passes through
-/// untouched. Off Windows the WSL branch compiles out.
-fn git_command(repo_path: &str, args: &[&str]) -> Command {
+/// untouched. Off Windows the WSL branch compiles out. Either way the child
+/// carries [`GIT_ENV`] — inside WSL through `env`, because a Windows
+/// environment variable does not cross into the distro.
+///
+/// This is the one place the app builds a `git` process: callers outside this
+/// module (automations creating their run worktree) use it too, so every git
+/// the app runs shares the same environment.
+pub fn git_command(repo_path: &str, args: &[&str]) -> Command {
     // Runtime `cfg!(windows)` (not `#[cfg]`) so the WSL branch compiles — and
     // lints — identically on every platform; it's simply never taken off Windows.
     if cfg!(windows) {
         if let Some(w) = crate::wsl::parse(repo_path) {
             let mut cmd = crate::winproc::command("wsl.exe");
-            cmd.arg("-d")
-                .arg(&w.distro)
-                .arg("git")
-                .arg("-C")
-                .arg(&w.linux);
+            cmd.arg("-d").arg(&w.distro).arg("env");
+            for (key, value) in GIT_ENV {
+                cmd.arg(format!("{key}={value}"));
+            }
+            cmd.arg("git").arg("-C").arg(&w.linux);
             for a in args {
                 match crate::wsl::parse(a) {
                     Some(p) => {
@@ -170,6 +198,7 @@ fn git_command(repo_path: &str, args: &[&str]) -> Command {
     }
     let mut cmd = crate::winproc::command("git");
     cmd.arg("-C").arg(repo_path).args(args);
+    cmd.envs(GIT_ENV);
     cmd
 }
 
@@ -180,6 +209,28 @@ async fn git(repo_path: &str, args: &[&str]) -> Result<String, Error> {
         .output()
         .await
         .map_err(|e| Error::Git(e.to_string()))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(Error::Git(stderr.trim().to_string()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+/// [`git`] for a command that talks to a remote: killed (not left running)
+/// once `limit` passes, with an error that says so.
+async fn git_network(repo_path: &str, args: &[&str], limit: Duration) -> Result<String, Error> {
+    let mut cmd = git_command(repo_path, args);
+    cmd.kill_on_drop(true);
+    let output = match tokio::time::timeout(limit, cmd.output()).await {
+        Ok(output) => output.map_err(|e| Error::Git(e.to_string()))?,
+        Err(_) => {
+            return Err(Error::Git(format!(
+                "git {} did not finish in {} s; the remote did not answer",
+                args.first().copied().unwrap_or_default(),
+                limit.as_secs()
+            )))
+        }
+    };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(Error::Git(stderr.trim().to_string()));
@@ -332,7 +383,9 @@ pub async fn current_branch(repo_path: &str) -> Result<String, Error> {
 /// materialize a PR's head commit before adding a worktree at it. Targeted
 /// fetches skip tags because neither PR nor issue worktree creation uses them.
 pub async fn fetch(repo_path: &str, refspec: &str) -> Result<(), Error> {
-    git(repo_path, &fetch_args(refspec)).await.map(|_| ())
+    git_network(repo_path, &fetch_args(refspec), FETCH_TIMEOUT)
+        .await
+        .map(|_| ())
 }
 
 fn fetch_args(refspec: &str) -> [&str; 5] {
@@ -1047,10 +1100,14 @@ async fn delete_remote_branch(repo_path: &str, branch: &str) -> Result<(), Remot
     {
         return Err(RemoteDeleteError::NoSuchBranch);
     }
-    git(repo_path, &["push", "origin", "--delete", branch])
-        .await
-        .map(|_| ())
-        .map_err(|e| RemoteDeleteError::Failed(e.to_string()))
+    git_network(
+        repo_path,
+        &["push", "origin", "--delete", branch],
+        FETCH_TIMEOUT,
+    )
+    .await
+    .map(|_| ())
+    .map_err(|e| RemoteDeleteError::Failed(e.to_string()))
 }
 
 /// Whether `branch`'s work already landed in the repo's default base — either as
@@ -1637,18 +1694,24 @@ pub async fn staged_diff(worktree_path: &str) -> Result<String, Error> {
 /// user check whether there are new upstream commits to pull. Errors (offline, no
 /// remote configured) surface to the caller.
 pub async fn fetch_remote(worktree_path: &str) -> Result<(), Error> {
-    git(worktree_path, &["fetch"]).await.map(|_| ())
+    git_network(worktree_path, &["fetch"], FETCH_TIMEOUT)
+        .await
+        .map(|_| ())
 }
 
 /// Push the current branch (`git push`). Never retried (not idempotent).
 pub async fn push(worktree_path: &str) -> Result<(), Error> {
-    git(worktree_path, &["push"]).await.map(|_| ())
+    git_network(worktree_path, &["push"], PUSH_TIMEOUT)
+        .await
+        .map(|_| ())
 }
 
 /// Pull with fast-forward only (`git pull --ff-only`), so a pull never starts a
 /// surprise merge; the user resolves diverged history explicitly.
 pub async fn pull(worktree_path: &str) -> Result<(), Error> {
-    git(worktree_path, &["pull", "--ff-only"]).await.map(|_| ())
+    git_network(worktree_path, &["pull", "--ff-only"], FETCH_TIMEOUT)
+        .await
+        .map(|_| ())
 }
 
 // --- History log & commit show (right-panel "History" tab) -----------------
@@ -1899,6 +1962,52 @@ mod tests {
             .replace('\\', "/");
         let leaf = repo.file_name().unwrap().to_string_lossy();
         format!("{}/{leaf}--{name}", parent.trim_end_matches('/'))
+    }
+
+    #[test]
+    fn every_git_carries_the_background_environment() {
+        let cmd = git_command("/repo", &["status"]);
+        let envs: Vec<(String, Option<String>)> = cmd
+            .as_std()
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        for (key, value) in GIT_ENV {
+            assert!(
+                envs.contains(&(key.to_string(), Some(value.to_string()))),
+                "{key} not set"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_network_git_that_never_answers_is_killed_at_its_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().to_string_lossy().into_owned();
+        git(&repo, &["init", "-q"]).await.unwrap();
+        // A "remote" whose transport never says a word: fetch would wait on it
+        // forever without the limit.
+        let started = std::time::Instant::now();
+        let err = git_network(
+            &repo,
+            &[
+                "-c",
+                "protocol.ext.allow=always",
+                "fetch",
+                "ext::sh -c sleep% 20",
+            ],
+            Duration::from_millis(800),
+        )
+        .await
+        .unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(err.to_string().contains("did not finish"), "{err}");
     }
 
     #[test]

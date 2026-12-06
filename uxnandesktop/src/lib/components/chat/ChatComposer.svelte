@@ -389,6 +389,11 @@
     void tick().then(() => editor?.setCaret(draft.text.length));
   }
 
+  /** Put the caret back in the composer (a closing find bar hands it back). */
+  export function focus() {
+    if (!disabled) ref?.focus();
+  }
+
   /** What the composer holds: its text and its attachments, in order. */
   export function snapshot(): { text: string; attachments: ComposerAttachment[] } {
     return { text: value, attachments: [...attachments] };

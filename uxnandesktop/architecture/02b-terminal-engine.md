@@ -143,6 +143,28 @@ verboso (p. ej. Codex) — de ahí el default alto y la perilla.
   *nudge* de repintado — un resize que rebota el número de filas — para que la
   app en ejecución repinte su pantalla (ConPTY no tiene protocolo de reattach).
 
+### Buscar, volver al final y citar en el chat
+
+- **Buscar** (`findInPane`, Mod+F; fuera de macOS Ctrl+F sigue siendo de la
+  shell salvo que la persona elija otra cosa): `@xterm/addon-search` vive en
+  la **instancia** (sobrevive al re-parentado, como los demas addons) y marca
+  todas las coincidencias con decoraciones de xterm (por eso la instancia se
+  crea con `allowProposedApi`), hasta 1 000; la barra (`FindBar`, la misma del
+  editor y del chat) busca mientras se escribe (90 ms), con mayusculas, palabra
+  completa y regex, cuenta `n de N` y recorre con Enter / Shift+Enter. Los
+  colores salen del tema de la terminal (su amarillo; los demas, ese amarillo
+  fundido con el fondo).
+- **Volver al final**: con el viewport por encima del final del buffer
+  (`viewportY < baseY`; nunca en la pantalla alternativa de una TUI) aparece un
+  boton que vuelve al final, marcado si llego salida debajo entretanto. Se lee
+  en el siguiente frame tras un scroll o una escritura parseada, y nunca para
+  un panel oculto.
+- **Enviar seleccion al chat** (menu contextual y `sendSelectionToChat`,
+  Mod+Shift+L): el texto seleccionado entra como bloque `text` cercado al final
+  del borrador del chat usado mas recientemente en el mismo workspace (o de uno
+  nuevo en la carpeta de la terminal), que pasa al frente
+  (`terminals.sendSelectionToChat`). Texto plano: igual para todos los agentes.
+
 ### Ciclo de vida del workspace: dormir / despertar + scrollback entre sesiones
 
 Complementando las instancias vivas, un workspace completo puede **dormirse**

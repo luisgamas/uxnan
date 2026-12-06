@@ -46,6 +46,8 @@
           data-chip-thumb=""
           src={thumbUrl ?? undefined}
           alt=""
+          loading="lazy"
+          decoding="async"
           class={cn("absolute inset-0 size-full object-cover", !thumbUrl && "hidden")}
         />
       </span>

@@ -225,7 +225,7 @@
   <Collapsible.Content>
     {#if type === "thinking"}
       <div bind:this={thoughtBox} onscroll={onThoughtScroll} class={cn(chat.thought, "mx-2 my-1")}>
-        <MarkdownView source={thoughtCut ? `${thought}…` : thought} inline quiet />
+        <MarkdownView source={thoughtCut ? `${thought}…` : thought} inline quiet live={running} />
       </div>
       {#if thoughtCut && canRead && !running}
         <div class="mx-2 mb-1 flex flex-col">

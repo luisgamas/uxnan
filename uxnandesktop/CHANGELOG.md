@@ -4,15 +4,26 @@ All notable changes to the Uxnan Desktop ADE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
-### Fixed
 
-- **The desktop never misses a notification after reconnecting to a bridge
-  that restarted.** When the bridge could not resume from where the desktop
-  had read (it restarted, or its window moved on), the desktop's read position
-  started again at 0, so a drop before the next notification made the bridge
-  treat it as a brand-new client and replay nothing. It now restarts at the
-  point the bridge names in its `hello` (`outboundSeq`, the same rule the phone
-  follows), so everything after it is replayed (`cursor_after_hello`).
+
+### Added
+
+- **Find in a terminal.** ⌘F / Ctrl+F in a focused terminal (or *Find…* in its
+  context menu) opens a find bar over the pane: every match marked in the
+  terminal's own colours, `n of N`, case / whole-word / regex, Enter and
+  Shift+Enter to step, Escape to close. Off macOS, Ctrl+F stays the shell's
+  unless you rebind it (Settings → Keyboard shortcuts → *Find*).
+- **Back to the bottom of a terminal.** Scrolled up into the scrollback, a
+  button brings you back to the live end — with a dot when output arrived
+  below meanwhile.
+- **Send a terminal's selection to chat.** *Send selection to chat* (context
+  menu, or ⌘⇧L / Ctrl+Shift+L) quotes the selected output into the composer of
+  the workspace's most recent chat as a fenced block, or opens a chat in the
+  terminal's folder when there is none.
+- **Find in a chat.** ⌘F / Ctrl+F with the chat focused searches your
+  messages and the agent's prose across every loaded turn, marks every match
+  in place, counts them and steps through them; the marks follow a reply still
+  streaming.
 
 ### Changed
 
@@ -24,6 +35,44 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   what would leave it) and `grok --permission-mode auto` (its Auto-review
   classifier) instead of the edits-only tiers. Stale comments about what
   Antigravity's hooks can report are corrected.
+- **A chat in a background tab costs nothing while its agent writes.** A
+  hidden chat used to apply streamed text a few times a second; now it waits,
+  whole, and lands in one go when the chat is shown again. Measured streaming a
+  150-line code reply into a hidden chat: main-thread work 6.2 s → 0.04 s.
+- **Long replies with code stream faster.** The code block a reply is still
+  writing is highlighted incrementally instead of from the top on every update,
+  and every settled message's Markdown and highlighting are kept, so a turn
+  scrolled back into view or a tab shown again is not parsed again. Streaming a
+  400-line block: 4.8 s → 0.4 s of parsing and highlighting; a visible chat
+  streaming a 150-line reply: 6.0 s → 1.5 s of main-thread work; re-rendering
+  500 settled turns: 855 ms → 5 ms.
+- **Long chats lay out only what is on screen.** Settled turns off screen are
+  skipped by layout and paint (`content-visibility`) — showing a chat with 500
+  turns rendered: 1.46 s → 8 ms — and chat images load lazily and decode off
+  the main thread.
+- The editor's find bar is now the shared one the terminal and the chat use;
+  it looks and works as before.
+
+### Fixed
+
+- **The desktop never misses a notification after reconnecting to a bridge
+  that restarted.** When the bridge could not resume from where the desktop
+  had read (it restarted, or its window moved on), the desktop's read position
+  started again at 0, so a drop before the next notification made the bridge
+  treat it as a brand-new client and replay nothing. It now restarts at the
+  point the bridge names in its `hello` (`outboundSeq`, the same rule the phone
+  follows), so everything after it is replayed (`cursor_after_hello`).
+- **Reset in Settings → Keyboard shortcuts is disabled when there is nothing
+  to reset** — including the actions whose default differs between macOS and
+  the rest (next / previous split), whose Reset was always enabled.
+- **Opening a named pipe, socket or device no longer hangs a worker.** The
+  editor, the preview and chat attachments refuse anything that is not a
+  regular file before opening it.
+- **The app's git no longer gets in an agent's way or waits forever.** Every
+  git the app runs skips optional locks (background status never takes
+  `index.lock` while an agent commits) and never waits for a terminal
+  password prompt; fetch and pull give up after 120 s and push after 600 s
+  instead of hanging on a remote that does not answer.
 
 ## [0.0.88] - 20261109
 ### Fixed

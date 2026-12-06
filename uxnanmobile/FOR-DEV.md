@@ -522,6 +522,14 @@ shipping.
       and fix in the controller what differs. Unblocked by: a device run.
 <!-- /plan 047 -->
 
+- [ ] **Find in a conversation.** The desktop chat has a find bar (Mod+F:
+      matches in the loaded turns' messages and prose, marked in place, next /
+      previous — `uxnandesktop/src/lib/components/chat/chatFind.ts`); the phone's
+      conversation screen has none. Add a search action to its app bar that
+      searches the loaded messages and scrolls to each match
+      (`presentation/screens/conversation/`). Unblocked by: nothing on the
+      bridge for loaded turns; older history waits on the same `thread/search`
+      thread filter the desktop needs (`uxnandesktop/FOR-DEV.md`).
 - [ ] **Mermaid diagrams in the Markdown preview.** A ```` ```mermaid ```` fence
       renders as highlighted source (the honest fallback); GitHub draws the
       diagram. Needs a pure-Dart renderer or an explicit diagram placeholder in

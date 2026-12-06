@@ -586,6 +586,27 @@ sigue el texto nuevo salvo que el lector haya subido; uno recortado
 `ResponseTooLarge` (-32011) es el error de la conversacion, nunca un
 reintento. Uso: `docs/chat.md`.
 
+**Coste de render de la pestaña (2026-12).** Una pestaña de chat oculta (otra
+pestaña o workspace delante, `display: none`) no aplica texto en streaming:
+cada vista le dice a su `Conversation` si esta en pantalla (por su propio
+tamaño) y, mientras ninguna lo esta, los deltas esperan en el buffer sin
+temporizador y se aplican de una vez al mostrarse; cualquier otro evento
+(bloque, fin de turno, cola, aprobacion) se aplica en el acto, el buffer
+primero, asi que estado y orden son los mismos. El markdown parseado y el
+codigo resaltado se guardan en LRU acotadas por caracteres (lectura compartida,
+solo lectura); el trozo que una respuesta aun escribe es *vivo*: se parsea sin
+llenar la cache y su bloque de codigo abierto se resalta de forma incremental
+(Lezer re-parsea desde el arbol anterior y solo se re-emiten las lineas desde
+la ultima completa), y se resalta entero una sola vez al asentarse. Los turnos
+asentados llevan `content-visibility: auto` con tamaño intrinseco recordado;
+las imagenes cargan diferidas y se decodifican fuera del hilo principal.
+**Buscar en el chat** (`findInPane`, Mod+F) busca en lo legible de los turnos
+cargados — mensajes y prosa del agente, marcados `data-chat-find` — con la
+ventana abierta a todos mientras la barra esta abierta, y marca cada
+coincidencia con la API de *Custom Highlights* (rangos sobre el texto ya
+dibujado, sin re-renderizar). El historial que el bridge aun no envio no se
+busca (pendiente: un filtro por hilo en `thread/search`, `FOR-DEV.md`).
+
 ## 4. Contratos compartidos (shared/)
 
 ### 4.1 Ubicacion y proposito
