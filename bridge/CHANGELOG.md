@@ -30,7 +30,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   dropped. New config `pushGatewayUrl` points a self-built app at its own
   gateway; with none configured, background push is off and
   `notifications/register` answers `registered: false, reason: "noGateway"`
-  (and the bridge logs it at startup) — nothing else changes.
+  (and the bridge logs it at startup) — nothing else changes. The published
+  gateway is deployed, and `DEFAULT_PUSH_GATEWAY_URL` is
+  `https://uxnan-push-gateway.gamas.workers.dev`, so a store phone gets
+  background push with no configuration.
 
 ### Changed
 
@@ -236,6 +239,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   (`grokPermissionSource`): the thread's mode is set on the session now.
 
 ### Fixed
+
+- **Two snapshots of one repository no longer race.** Turn snapshots of the same
+  repository now take turns; on Windows two that started in the same second could
+  fail in `git commit-tree` (both writing the same object). Different
+  repositories still snapshot side by side.
 
 - **Two real usage limits the bridge did not recognise now end the turn as
   one.** Found by driving real turns through a scratch bridge on 2026-12-06:

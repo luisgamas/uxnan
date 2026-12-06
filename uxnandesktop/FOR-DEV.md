@@ -1294,7 +1294,7 @@ bridge (`../bridge/`) is already implemented and is the contract reference
       and Settings → Shared links (`ShareSettings.svelte`) are component-tested
       only; they need the maintainer's visual review (light/dark, 300–1280 px
       panes) and a run against a bridge whose relay serves shared links (the
-      deployed-Worker check is owed in `relay/FOR-DEV.md`).
+      deployed-Worker check itself is done: `relay/FOR-DEV.md` → *Shared links*).
 - [ ] FOR-DEV: **No `uxnan-cli share …`, by design for now.** `uxnan-cli` talks
       to the desktop app; the owner of shared links is the bridge, whose CLI
       has `uxnan-bridge share …`. If agents in desktop terminals should publish

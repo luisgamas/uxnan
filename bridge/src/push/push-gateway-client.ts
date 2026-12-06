@@ -23,14 +23,10 @@ import type { FetchLike } from '../relay/cloudflare.js';
 
 /**
  * The push gateway the published app's pushes go through, run by the app's
- * publisher with the app's Firebase credentials.
- *
- * FOR-HUMAN: the maintainer deploys the gateway once
- * (`relay/docs/push-gateway.md`) and puts its `https://…workers.dev` URL here.
- * Until then it is empty and background push is off with the reason
- * `noGateway` — nothing breaks (bridge/FOR-HUMAN.md → *Push gateway*).
+ * publisher with the app's Firebase credentials (deployed 2026-12-06; how it is
+ * deployed and updated: `relay/docs/push-gateway.md`).
  */
-export const DEFAULT_PUSH_GATEWAY_URL = '';
+export const DEFAULT_PUSH_GATEWAY_URL = 'https://uxnan-push-gateway.gamas.workers.dev';
 
 /** What became of one push. */
 export type PushDelivery =

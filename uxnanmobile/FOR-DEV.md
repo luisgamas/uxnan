@@ -531,7 +531,7 @@ pass.
   `GitScreen` and the file browser are the folder's own routes
   (`AppRoutes.workspaceGit` / `workspaceFiles`), opened from a conversation or
   straight from a folder row in the threads list; git state is kept per `cwd`.
-- **FCM push** (gated on the publisher's push gateway, `FOR-HUMAN.md`) — every
+- **FCM push** (through the publisher's deployed push gateway) — every
   background push is **sealed for this phone** (an X25519 push key in secure
   storage, its public half sent as `pushKey`; `PushSealCrypto` opens it,
   pinned to the bridge by the shared vector) and the app writes the copy in its
@@ -543,7 +543,7 @@ pass.
   Notifications says when the connected PC cannot push in the background. An
   approval or question raises one local notification (keyed by its id, removed
   once it is answered anywhere) unless its conversation is on screen.
-  **Needs a device check** once the gateway is deployed (Android background
+  **Needs a device check** now that the gateway is deployed (Android background
   isolate: open, show, take back).
 - **Settings** — theme mode (System/Light/Dark) + a **custom-theme library** with a
   dedicated Theme Manager (single/dual-brightness themes, live-preview grid,
@@ -749,7 +749,7 @@ shipping.
       link and with the exported `.html`, and the PC's Shared links section
       (`shared_links_section.dart`), on Android and iOS against a bridge whose
       relay serves shared links. Widget-tested only. Unblocks: a device and a
-      relay set up (the live Worker check is owed in `relay/FOR-DEV.md`).
+      relay set up (the live Worker check is done: `relay/FOR-DEV.md` → *Shared links*).
 - [ ] FOR-DEV: **Share an HTML or Markdown file from the phone's file viewer.**
       The bridge already accepts `share/create { source: { path, cwd } }` and
       the desktop offers it on file tabs; the phone offers Share on views only

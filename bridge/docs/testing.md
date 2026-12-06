@@ -250,7 +250,7 @@ from the chosen ref instead of a published one. The scripts are in
 
 ## 5. Push notifications (implemented, gated)
 
-The push path is implemented but gated on the publisher's push gateway. Test it
+The push path goes through the publisher's push gateway (deployed). Test it
 without devices or Google: `test/push/push-service.test.ts` (registration and its
 off reasons, sealed payloads per event, preferences and switches, `resolved`
 take-backs, dead tokens, restarts — with a fake gateway, each push opened with
@@ -258,6 +258,6 @@ the phone's key), `push-seal.test.ts` (the shared vector), and
 `push-gateway-client.test.ts` (signing, clock correction and outcomes against
 the gateway bundle on workerd via `uxnan-relay/local-push-gateway`, Google
 replaced by a stand-in). The gateway's own suite is in `relay/docs/testing.md`.
-Real delivery needs the deployed gateway and a device — setup in
+Real delivery needs a device with the app (the gateway is deployed) — setup in
 [`push-notifications.md`](./push-notifications.md), `bridge/FOR-HUMAN.md` and
 `uxnanmobile/FOR-HUMAN.md`.

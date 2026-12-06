@@ -359,9 +359,10 @@ push validation (FOR-HUMAN).
   notification back once the request is settled anywhere
   (`AgentManager.onInputResolved`). A token the gateway calls gone is dropped;
   registrations persist across restarts (`push-state.json` v2), prune on
-  untrust. Gated on the gateway's deploy (FOR-HUMAN); `pushGatewayUrl` points a
-  self-built app at its own. Tested against the real gateway Worker on workerd;
-  **not yet verified on a device** (needs the deployed gateway).
+  untrust. The published gateway is deployed (`DEFAULT_PUSH_GATEWAY_URL`);
+  `pushGatewayUrl` points a self-built app at its own. Tested against the real
+  gateway Worker on workerd and, with a made-up token, against the deployed one;
+  **not yet verified on a device** (needs a phone with the app).
 - **Sanitized per-agent `auth/status`** — never tokens; login detected by
   auth-file existence only.
 - **Interactive approval intake** — Echo demo + Claude Code over its stream-json
@@ -839,13 +840,6 @@ measured and did **not** finish. Each is open work, not a defect of what shipped
 
 ## Shared links
 
-- [ ] FOR-DEV: **Live check on a deployed Worker** — publish, open in a
-      browser, revoke, and update a `v1` Worker to `v2` against a real
-      Cloudflare account (`src/relay/cloudflare.ts` → `migrationsFrom`, reading
-      `migration_tag` from the account's script list). Run only on the local
-      Workers runtime so far: the dev token was not in the keychain
-      (2026-12-05), and the maintainer's account needs the maintainer. Tracked
-      with the relay's own item in `relay/FOR-DEV.md`.
 - [ ] FOR-DEV: **`share_publish` on Zero.** A real turn per agent has now run
       (2026-12-06, a scratch bridge with `agentSharing` on and the real Worker
       bundle on the local Workers runtime): Claude Code, Codex, OpenCode, pi,
