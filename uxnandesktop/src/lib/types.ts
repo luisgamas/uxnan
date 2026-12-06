@@ -188,7 +188,7 @@ export interface NativeEditor {
 }
 
 /** A surface of the right dock (`state/dock.svelte.ts`). */
-export type DockSurface = "files" | "git" | "github" | "browser";
+export type DockSurface = "files" | "git" | "source" | "browser";
 
 /** The two views of the dock's Git surface. */
 export type DockGitView = "changes" | "history";
@@ -206,7 +206,7 @@ export interface DockWorkspace {
 export interface AppSettings {
   theme: Theme;
   leftSidebarWidth: number;
-  /** Width of the right dock while it shows Files, Git or GitHub (the browser
+  /** Width of the right dock while it shows Files, Git or Source (the browser
    *  keeps its own, `browserPanelWidth`, since a page wants more room). */
   rightSidebarWidth: number;
   leftSidebarOpen: boolean;
@@ -344,12 +344,13 @@ export interface AppSettings {
   /** Workspaces (paths) whose agent list the user collapsed. Stored as the
    *  collapsed set because the agent list defaults to open. Self-healing. */
   sidebarCollapsedAgentSpaces?: string[];
-  /** GitHub integration (the GitHub section + the right-panel GitHub tab). */
-  github?: GithubSettings;
+  /** Source providers (the per-project source view + the dock's source
+   *  surface), one set for every provider. */
+  sourceControl?: SourceControlSettings;
   /** "Open with" external editors/IDEs (custom list + hidden auto-detected). */
   openWith?: OpenWithSettings;
   /** Left-sidebar footer profile card (avatar, name, description); clicking it
-   *  opens the Settings / GitHub sections. All fields optional. */
+   *  opens the Settings sections. All fields optional. */
   profile?: SidebarProfile;
   /** Local resource observability (backend-popover summary + Settings →
    *  Resources). Absent = the defaults (enabled, no background sweep). */
@@ -532,34 +533,35 @@ export interface SidebarProfile {
   description?: string;
 }
 
-/** GitHub integration preferences (mirror of Rust `GithubSettings`). The token is
- *  never stored here — `gh` owns it. */
-export interface GithubSettings {
-  /** Show the contextual GitHub tab in the right panel (per-worktree PR/CI); it
-   *  only appears for GitHub repos. Default true. */
+/** Source provider preferences (mirror of Rust `SourceControlSettings`). No
+ *  token is ever stored here — the provider's CLI owns it. */
+export interface SourceControlSettings {
+  /** Offer the dock's source surface (per-worktree change request / CI).
+   *  Default true. */
   rightPanelTab?: boolean;
-  /** Show the GitHub status/quota button in the bottom status bar. Default true. */
+  /** Show the provider readout (quota, unread count) in the status bar.
+   *  Default true. */
   statusBarEnabled?: boolean;
-  /** How often (seconds) the active worktree's PR/CI context refreshes while the
-   *  window is focused. 0 = manual only. Default 45. */
+  /** How often (seconds) the active worktree's change-request/CI context
+   *  refreshes while the window is focused. 0 = manual only. Default 45. */
   pollSeconds?: number;
   /** Poll the notifications count for the status-bar badge. Default false. */
   notificationsEnabled?: boolean;
-  /** Ask for confirmation before creating or merging a PR (both surfaces). Default
-   *  true. */
+  /** Ask for confirmation before creating or merging a change request (both
+   *  surfaces). Default true. */
   confirmPr?: boolean;
-  /** Agent id used to draft PR bodies / review summaries from a diff (same catalog
+  /** Agent id used to draft change-request bodies from a diff (same catalog
    *  as AI commit). Undefined = the AI button is hidden. */
   aiAgentId?: string;
   /** Model for the AI-authoring agent (undefined = the CLI's default). */
   aiModel?: string;
-  /** Master switch for AI PR authoring (mirrors `AiCommitSettings.enabled`).
+  /** Master switch for AI description drafting (mirrors `AiCommitSettings.enabled`).
    *  Default false — nothing ever runs unasked. */
   aiEnabled?: boolean;
   /** Language for the drafted body: `auto`, or a language name stated verbatim in
    *  the prompt (e.g. `English`). Default `auto`. */
   aiLanguage?: string;
-  /** Extra free-form instructions appended to the PR-body prompt. */
+  /** Extra free-form instructions appended to the description prompt. */
   aiInstructions?: string;
 }
 
@@ -1506,6 +1508,8 @@ export interface GitStatusEvent {
   files: FileChange[];
   ahead: number;
   behind: number;
+  /** The branch has no upstream yet: the Changes panel offers to publish it. */
+  unpublished: boolean;
   /** Current HEAD commit; null for an unborn branch. */
   head: string | null;
 }
@@ -1518,6 +1522,9 @@ export interface WorktreeStatus {
   ahead: number;
   /** Commits behind the upstream (0 when none). */
   behind: number;
+  /** The checked-out branch has no upstream yet (never published). Absent from
+   *  an older host, which reads as "published". */
+  unpublished?: boolean;
 }
 
 /** A sub-agent (child a parent agent spawned, e.g. a Claude Task-tool subagent),
@@ -2026,7 +2033,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarCollapsedLanes: [],
   sidebarExpandedProjects: [],
   sidebarCollapsedAgentSpaces: [],
-  github: {
+  sourceControl: {
     rightPanelTab: true,
     statusBarEnabled: true,
     pollSeconds: 45,
@@ -2040,19 +2047,67 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
 };
 
-// --- GitHub integration (wire shapes; mirror of Rust `github.rs`) -----------
+// --- Source providers (wire shapes; mirror of Rust `source/model.rs`) -------
 
-/** Sanitized GitHub sign-in status. Never carries the token. */
-export interface GithubStatus {
-  ghInstalled: boolean;
+/** Which provider hosts a repository. Presentation (names, `#`/`!`, icons) is
+ *  in `$lib/source/presentation` — the only place UI text branches on it. */
+export type SourceProviderId = "github" | "gitlab";
+
+/** Sanitized sign-in status of a provider's CLI. Never carries the token. */
+export interface SourceProviderStatus {
+  provider: SourceProviderId;
+  /** The provider's CLI (`gh` / `glab`) is installed. */
+  cliInstalled: boolean;
   authenticated: boolean;
   login: string | null;
   host: string | null;
+  /** Every host the CLI is signed in to. */
+  hosts: string[];
   scopes: string[];
   message: string | null;
 }
 
-/** Rolled-up CI checks summary for a PR. `state` is one word. */
+/** Where a remote points: host, full namespace and repository name. */
+export interface RemoteRepository {
+  /** Lowercased host (an HTTP(S) non-default port included). */
+  host: string;
+  /** `owner`, or every group level: `group/sub`. */
+  namespace: string;
+  name: string;
+  /** `namespace/name`. */
+  fullPath: string;
+  webUrl: string;
+}
+
+/** What a provider lets Uxnan do. Every control is gated on these. */
+export interface ProviderCapabilities {
+  changeRequests: boolean;
+  changeWrite: boolean;
+  /** `approve` | `request-changes` | `comment` (a subset). */
+  reviewVerdicts: string[];
+  reviewThreads: boolean;
+  reviewers: boolean;
+  draft: boolean;
+  merge: boolean;
+  /** `merge` | `rebase` (a subset). */
+  updateBranch: string[];
+  autoMerge: boolean;
+  adminBypass: boolean;
+  workItems: boolean;
+  workItemWrite: boolean;
+  linkedBranches: boolean;
+  labels: boolean;
+  assignees: boolean;
+  pipelines: boolean;
+  pipelineRerun: boolean;
+  pipelineRerunFailed: boolean;
+  pipelineCancel: boolean;
+  notifications: boolean;
+  rateLimit: boolean;
+  clone: boolean;
+}
+
+/** Rolled-up CI checks summary. `state` is one word. */
 export interface CheckSummary {
   total: number;
   passed: number;
@@ -2061,16 +2116,17 @@ export interface CheckSummary {
   state: "success" | "failure" | "pending" | "none";
 }
 
-/** A single check/status row (drill-down). */
+/** A single check / pipeline job row. */
 export interface CheckItem {
   name: string;
   bucket: "pass" | "fail" | "pending" | "skip";
   link: string | null;
+  /** The workflow (GitHub) or stage (GitLab). */
   workflow: string | null;
 }
 
-/** A compact PR summary for the worktree card / right-panel tab. */
-export interface PrSummary {
+/** A compact change-request summary for the worktree card / dock. */
+export interface ChangeRequestSummary {
   number: number;
   title: string;
   state: string;
@@ -2081,41 +2137,44 @@ export interface PrSummary {
   checks: CheckSummary;
 }
 
-/** The active worktree's GitHub context. */
-export interface RepoContext {
-  host: string;
-  owner: string;
-  repo: string;
-  nameWithOwner: string;
+/** The active worktree's source context. `provider` is null for a host no
+ *  signed-in CLI claims (shown as an unknown provider with its host). */
+export interface SourceContext {
+  provider: SourceProviderId | null;
+  repository: RemoteRepository;
   branch: string | null;
-  pr: PrSummary | null;
+  changeRequest: ChangeRequestSummary | null;
+  capabilities: ProviderCapabilities | null;
 }
 
-/** One row in the PR list. */
-export interface PrListItem {
+/** Whether a number names a change request or a work item. */
+export type ItemKind = "change" | "workItem";
+
+/** One row in a change-request list. */
+export interface ChangeRequestListItem {
   number: number;
   title: string;
   state: string;
   isDraft: boolean;
   url: string;
   author: string | null;
-  headRefName: string | null;
-  baseRefName: string | null;
+  headBranch: string | null;
+  baseBranch: string | null;
   reviewDecision: string | null;
   updatedAt: string | null;
   checksSummary: CheckSummary;
   checks: CheckItem[];
 }
 
-/** A changed file within a PR. */
-export interface PrFile {
+/** A changed file within a change request. */
+export interface ChangedFile {
   path: string;
   additions: number;
   deletions: number;
 }
 
-/** A submitted PR review (approve / request-changes / comment). */
-export interface PrReview {
+/** A submitted review. */
+export interface Review {
   author: string | null;
   /** `APPROVED` | `CHANGES_REQUESTED` | `COMMENTED` | `DISMISSED`. */
   state: string;
@@ -2123,52 +2182,59 @@ export interface PrReview {
   submittedAt: string | null;
 }
 
-/** An issue-level comment on the PR (the conversation). */
-export interface PrComment {
+/** A conversation comment. */
+export interface ItemComment {
   author: string | null;
   body: string;
   createdAt: string | null;
 }
 
-/** A commit within the PR. */
-export interface PrCommit {
+/** A commit within a change request. */
+export interface ChangeCommit {
   oid: string;
   message: string;
   author: string | null;
   committedAt: string | null;
 }
 
+/** An unresolved review thread anchored to a file (and usually a line). */
+export interface ReviewThread {
+  id: string;
+  path: string | null;
+  line: number | null;
+  outdated: boolean;
+  comments: ItemComment[];
+  url: string | null;
+}
+
 /**
- * One normalized entry in a PR/issue timeline (GitHub's Timeline Events API).
- * Only the fields relevant to a given `event` kind are populated.
+ * One normalized timeline entry of a change request or work item. Only the
+ * fields relevant to a given `event` kind are populated.
  */
 export interface TimelineEvent {
   /** `commented` | `reviewed` | `committed` | `labeled` | `unlabeled` | `assigned`
    *  | `unassigned` | `closed` | `merged` | `reopened` | `renamed`
    *  | `review_requested` | `review_request_removed` | `head_ref_force_pushed`
-   *  | `cross-referenced` | `ready_for_review` | `convert_to_draft` | … */
+   *  | `cross-referenced` | `ready_for_review` | `convert_to_draft` | `noted`
+   *  (a provider's own one-line note, in `subject`) | … */
   event: string;
   actor: string | null;
   createdAt: string | null;
-  /** Comment / review body. */
   body: string | null;
-  /** Uppercase review verdict (APPROVED / CHANGES_REQUESTED / COMMENTED / DISMISSED). */
+  /** Uppercase review verdict. */
   state: string | null;
   label: string | null;
   /** Label hex color without `#`. */
   labelColor: string | null;
   commitSha: string | null;
   commitMessage: string | null;
-  /** Assignee/reviewer login, rename destination, milestone title, or cross-ref title. */
   subject: string | null;
-  /** A cross-referenced issue/PR number. */
   refNumber: number | null;
-  /** Whether a `committed` event's commit signature is verified. */
   verified: boolean | null;
 }
 
-/** Full PR detail for the review center tab. */
-export interface PrDetail {
+/** Full change-request detail. */
+export interface ChangeRequestDetail {
   number: number;
   title: string;
   body: string;
@@ -2176,8 +2242,8 @@ export interface PrDetail {
   isDraft: boolean;
   url: string;
   author: string | null;
-  baseRefName: string | null;
-  headRefName: string | null;
+  baseBranch: string | null;
+  headBranch: string | null;
   additions: number;
   deletions: number;
   changedFiles: number;
@@ -2187,46 +2253,44 @@ export interface PrDetail {
   createdAt: string | null;
   updatedAt: string | null;
   labels: string[];
-  files: PrFile[];
+  files: ChangedFile[];
   checks: CheckItem[];
   checksSummary: CheckSummary;
   reviewers: string[];
-  reviews: PrReview[];
-  comments: PrComment[];
-  commits: PrCommit[];
+  reviews: Review[];
+  comments: ItemComment[];
+  commits: ChangeCommit[];
 }
 
-/** Options for creating a PR. */
-export interface PrCreateOptions {
+/** Options for creating a change request. */
+export interface ChangeRequestCreateOptions {
   title: string;
   body?: string;
-  /** Branch the PR targets. Omitted = the repo's default branch. */
+  /** Branch it targets. Omitted = the repo's default branch. */
   base?: string | null;
-  /** Branch the PR comes from. Omitted = the checked-out branch. */
+  /** Branch it comes from. Omitted = the checked-out branch. */
   head?: string | null;
   draft?: boolean;
 }
 
-/** A repo label (`github_labels`), for the issue-create picker. */
+/** A repository label. */
 export interface Label {
   name: string;
-  /** Hex color without the `#`, as GitHub stores it (e.g. `d73a4a`). */
+  /** Hex color without the `#` (e.g. `d73a4a`). */
   color: string;
 }
 
-/** What the repo + the base branch's rules allow when merging (`github_merge_info`). */
+/** What the repository + the base branch's rules allow when merging. Never a
+ *  bare "can merge": when `known` is false the plain head-guarded merge stays,
+ *  but every risky write (bypass, auto-merge) is withheld. */
 export interface MergePolicy {
-  /** Methods allowed for this base: repo settings ∩ the branch's rules. */
+  /** The provider answered; false means everything below is a default. */
+  known: boolean;
   allowedMethods: string[];
-  /** The repo's preferred method, when the base's rules still allow it. */
   defaultMethod: string | null;
-  /** The repo has auto-merge enabled — the precondition for `--auto`. */
   autoMergeAllowed: boolean;
-  /** The repo deletes the head branch on merge (the toggle's default). */
   deleteBranchOnMerge: boolean;
-  /** The viewer can administer the repo — the precondition for `--admin`. */
   canAdminister: boolean;
-  /** Some rule applies to the base branch. */
   protected: boolean;
   requiredApprovals: number;
   requiresThreadResolution: boolean;
@@ -2234,7 +2298,7 @@ export interface MergePolicy {
   requiredChecks: string[];
 }
 
-/** A PR's live mergeability as GitHub reports it. */
+/** A change request's live mergeability. */
 export interface MergeState {
   /** `BLOCKED | BEHIND | CLEAN | DIRTY | DRAFT | UNSTABLE | UNKNOWN`. */
   status: string;
@@ -2243,39 +2307,46 @@ export interface MergeState {
   headOid: string | null;
 }
 
-/** Everything the merge controls need. `state` is null when gh couldn't report it. */
+/** Everything the merge controls need. `state` is null when unknown. */
 export interface MergeInfo {
   policy: MergePolicy;
   state: MergeState | null;
 }
 
-/** Options for merging a PR (`github_pr_merge`). */
-export interface PrMergeOptions {
+/** Options for merging a change request. */
+export interface MergeOptions {
   method: string;
   deleteBranch?: boolean;
   /** Arm auto-merge rather than merging now. */
   auto?: boolean;
-  /** Merge despite unmet requirements, using admin privileges. */
+  /** Merge despite unmet requirements, with administrator rights. */
   admin?: boolean;
   /** Refuse unless the head is still this commit. */
   matchHeadCommit?: string | null;
 }
 
-/** Branch candidates for the create-PR form (`github_branches`). */
-export interface PrBranches {
+/** Branch candidates for the create form. */
+export interface BranchCandidates {
   /** Local branches — the head candidates. */
   local: string[];
-  /** Branches on `origin` — the base candidates (GitHub can only target a
-   *  branch that exists on the remote). */
+  /** Branches on `origin` — the base candidates. */
   remote: string[];
-  /** The repo's default branch, preselected as the base. */
   defaultBase: string;
-  /** The worktree's checked-out branch, preselected as the head. */
   current: string | null;
 }
 
-/** One row in the issue list. */
-export interface IssueListItem {
+/** A change request checked out into a new worktree. */
+export interface ChangeCheckout {
+  worktree: WorktreeEntry;
+  /** `<remote>/<branch>` the new branch tracks; null when only the provider's
+   *  read-only ref could be fetched. */
+  upstream: string | null;
+  /** Pushes from this worktree update the change request. */
+  canPush: boolean;
+}
+
+/** One row in a work-item list. */
+export interface WorkItemListItem {
   number: number;
   title: string;
   state: string;
@@ -2287,8 +2358,8 @@ export interface IssueListItem {
   comments: number;
 }
 
-/** Full detail for one issue. */
-export interface IssueDetail {
+/** Full detail for one work item. */
+export interface WorkItemDetail {
   number: number;
   title: string;
   body: string;
@@ -2299,24 +2370,25 @@ export interface IssueDetail {
   assignees: string[];
   createdAt: string | null;
   updatedAt: string | null;
-  comments: PrComment[];
+  comments: ItemComment[];
 }
 
-/** One workflow run row. */
-export interface RunListItem {
-  databaseId: number;
+/** One pipeline run (a workflow run, a pipeline). */
+export interface PipelineRun {
+  id: number;
   name: string;
-  displayTitle: string;
+  title: string;
+  /** `queued | in_progress | completed`. */
   status: string;
   conclusion: string | null;
-  headBranch: string | null;
-  workflowName: string | null;
+  branch: string | null;
+  workflow: string | null;
   event: string | null;
   createdAt: string | null;
   url: string;
 }
 
-/** The core REST rate-limit window (status-bar gauge). */
+/** The API quota window (status-bar gauge). */
 export interface RateLimit {
   limit: number;
   remaining: number;

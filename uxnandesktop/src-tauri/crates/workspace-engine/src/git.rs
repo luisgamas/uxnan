@@ -98,6 +98,12 @@ pub struct WorktreeStatus {
     pub ahead: u32,
     /// Commits behind the upstream (0 when there is none).
     pub behind: u32,
+    /// The checked-out branch has no upstream yet: it was never published, so
+    /// `ahead`/`behind` say nothing and the Changes panel offers **Publish
+    /// branch** ([`push`] sets the upstream on the way). False when detached,
+    /// on an unborn branch, or when an older host does not report it.
+    #[serde(default)]
+    pub unpublished: bool,
 }
 
 /// One changed file in a worktree, as reported by `git status --porcelain=v1`.
@@ -390,6 +396,75 @@ pub async fn fetch(repo_path: &str, refspec: &str) -> Result<(), Error> {
 
 fn fetch_args(refspec: &str) -> [&str; 5] {
     ["fetch", "--quiet", "--no-tags", "origin", refspec]
+}
+
+/// Fetch branch `branch` from `remote` into its remote-tracking ref
+/// (`refs/remotes/<remote>/<branch>`), so a worktree can be based on it and
+/// track it. Tags are skipped, like every targeted fetch here.
+pub async fn fetch_branch(repo_path: &str, remote: &str, branch: &str) -> Result<(), Error> {
+    if !is_valid_branch_name(branch) {
+        return Err(Error::Invalid(format!("invalid branch name: {branch:?}")));
+    }
+    let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+    git(
+        repo_path,
+        &["fetch", "--quiet", "--no-tags", remote, &refspec],
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Make sure a remote named `name` points at `url`, adding it when missing.
+/// Returns the remote's name to use: `name` itself, or — when a remote by that
+/// name already points somewhere else — `fork-<name>` (added or reused the
+/// same way). Never rewrites an existing remote's URL.
+pub async fn ensure_remote(repo_path: &str, name: &str, url: &str) -> Result<String, Error> {
+    let candidates = [name.to_string(), format!("fork-{name}")];
+    for candidate in candidates {
+        if !is_valid_branch_name(&candidate) {
+            return Err(Error::Invalid(format!(
+                "invalid remote name: {candidate:?}"
+            )));
+        }
+        match remote_url(repo_path, &candidate).await {
+            Ok(existing) if same_remote_url(&existing, url) => return Ok(candidate),
+            Ok(_) => continue,
+            Err(_) => {
+                git(repo_path, &["remote", "add", &candidate, url]).await?;
+                return Ok(candidate);
+            }
+        }
+    }
+    Err(Error::Invalid(format!(
+        "remotes {name:?} and \"fork-{name}\" already point elsewhere"
+    )))
+}
+
+/// Two remote URLs name the same repository (ignoring a trailing `.git` or
+/// slash). Pure.
+fn same_remote_url(a: &str, b: &str) -> bool {
+    let norm = |u: &str| {
+        let u = u.trim().trim_end_matches('/');
+        u.strip_suffix(".git").unwrap_or(u).to_ascii_lowercase()
+    };
+    norm(a) == norm(b)
+}
+
+/// Make `branch` track `<remote>/<merge_branch>` — what `git push` and `git
+/// pull` then use. The remote-tracking ref must exist (see [`fetch_branch`]).
+pub async fn set_upstream(
+    repo_path: &str,
+    branch: &str,
+    remote: &str,
+    merge_branch: &str,
+) -> Result<(), Error> {
+    let upstream = format!("{remote}/{merge_branch}");
+    git(
+        repo_path,
+        &["branch", &format!("--set-upstream-to={upstream}"), branch],
+    )
+    .await
+    .map(|_| ())
 }
 
 /// The diff of the current branch against `base` (`git diff <base>...HEAD`), used
@@ -947,12 +1022,14 @@ pub async fn repo_status(worktree_path: &str) -> Result<RepoStatus, Error> {
 }
 
 /// Parse `git status --porcelain=v1 --branch` output: the first `## ` line
-/// carries the upstream ahead/behind (`[ahead N, behind M]`); every other
-/// non-empty line is one changed entry.
+/// carries the upstream ahead/behind (`[ahead N, behind M]`) — or, when it
+/// names a branch with no `...<upstream>`, says the branch is unpublished;
+/// every other non-empty line is one changed entry.
 pub fn parse_status_porcelain(input: &str) -> WorktreeStatus {
     let mut status = WorktreeStatus::default();
     for line in input.lines() {
         if let Some(branch) = line.strip_prefix("## ") {
+            status.unpublished = branch_line_is_unpublished(branch);
             if let (Some(open), Some(close)) = (branch.find('['), branch.find(']')) {
                 for part in branch[open + 1..close].split(',') {
                     let part = part.trim();
@@ -968,6 +1045,19 @@ pub fn parse_status_porcelain(input: &str) -> WorktreeStatus {
         }
     }
     status
+}
+
+/// Whether a porcelain `## ` branch line names a branch without an upstream.
+/// `main...origin/main` has one; `HEAD (no branch)` is detached and
+/// `No commits yet on main` / `Initial commit on main` is unborn — neither can
+/// be published, so neither counts.
+fn branch_line_is_unpublished(branch: &str) -> bool {
+    let head = branch.split(" [").next().unwrap_or(branch).trim();
+    !head.is_empty()
+        && !head.contains("...")
+        && !head.starts_with("HEAD (")
+        && !head.starts_with("No commits yet on ")
+        && !head.starts_with("Initial commit on ")
 }
 
 /// Remove a worktree with safeguards (spec §2.3). With `force = false`, refuses
@@ -1699,11 +1789,96 @@ pub async fn fetch_remote(worktree_path: &str) -> Result<(), Error> {
         .map(|_| ())
 }
 
-/// Push the current branch (`git push`). Never retried (not idempotent).
+/// Push the current branch. Never retried (not idempotent).
+///
+/// A branch that tracks an upstream is a plain `git push`. One that does not —
+/// every new worktree branch, created `--no-track` on purpose so it is not
+/// reported as behind its base — is **published**: `git push -u <remote> HEAD`
+/// creates the remote branch and records it as the upstream, so the next status
+/// read measures ahead/behind against it. The remote is the one git itself
+/// would push to ([`pick_publish_remote`]). Uxnan never edits the repository's
+/// git configuration to get there (no `push.autoSetupRemote`): the upstream is
+/// set by this push, exactly as a user's own `push -u` would.
 pub async fn push(worktree_path: &str) -> Result<(), Error> {
-    git_network(worktree_path, &["push"], PUSH_TIMEOUT)
-        .await
-        .map(|_| ())
+    if has_upstream(worktree_path).await {
+        return git_network(worktree_path, &["push"], PUSH_TIMEOUT)
+            .await
+            .map(|_| ());
+    }
+    let branch = current_branch(worktree_path).await?;
+    if branch.is_empty() || branch == "HEAD" {
+        return Err(Error::Invalid(
+            "a detached HEAD has no branch to publish".to_string(),
+        ));
+    }
+    let config = |key: String| async move {
+        git(worktree_path, &["config", "--get", &key])
+            .await
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let push_remote = config(format!("branch.{branch}.pushRemote")).await;
+    let push_default = config("remote.pushDefault".to_string()).await;
+    let branch_remote = config(format!("branch.{branch}.remote")).await;
+    let remotes = git(worktree_path, &["remote"]).await.unwrap_or_default();
+    let remotes: Vec<&str> = remotes
+        .lines()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .collect();
+    let remote = pick_publish_remote(
+        push_remote.as_deref(),
+        push_default.as_deref(),
+        branch_remote.as_deref(),
+        &remotes,
+    )
+    .ok_or_else(|| Error::Invalid("this repository has no remote to publish to".to_string()))?;
+    git_network(
+        worktree_path,
+        &["push", "-u", &remote, "HEAD"],
+        PUSH_TIMEOUT,
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Whether the checked-out branch tracks an upstream (`@{u}` resolves).
+async fn has_upstream(worktree_path: &str) -> bool {
+    git(
+        worktree_path,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )
+    .await
+    .is_ok()
+}
+
+/// The remote a first push publishes to, in git's own order of preference:
+/// the branch's `pushRemote`, then `remote.pushDefault`, then the branch's
+/// `remote` (a `.` there means "this repository", never a publish target),
+/// then `origin`, then the only remote when there is exactly one. `None` when
+/// nothing qualifies — several remotes and no rule picks one. Pure.
+pub fn pick_publish_remote(
+    branch_push_remote: Option<&str>,
+    push_default: Option<&str>,
+    branch_remote: Option<&str>,
+    remotes: &[&str],
+) -> Option<String> {
+    let known = |r: &&str| *r != "." && remotes.contains(r);
+    if let Some(r) = [branch_push_remote, push_default, branch_remote]
+        .into_iter()
+        .flatten()
+        .find(known)
+    {
+        return Some(r.to_string());
+    }
+    if remotes.contains(&"origin") {
+        return Some("origin".to_string());
+    }
+    match remotes {
+        [only] => Some((*only).to_string()),
+        _ => None,
+    }
 }
 
 /// Pull with fast-forward only (`git pull --ff-only`), so a pull never starts a
@@ -2160,7 +2335,117 @@ mod tests {
     #[test]
     fn parses_status_clean_no_upstream() {
         let s = parse_status_porcelain("## main\n");
-        assert_eq!(s, WorktreeStatus::default());
+        assert_eq!(
+            s,
+            WorktreeStatus {
+                unpublished: true,
+                ..WorktreeStatus::default()
+            }
+        );
+    }
+
+    #[test]
+    fn same_remote_url_ignores_git_suffix_and_case() {
+        assert!(same_remote_url(
+            "git@github.com:Alice/app.git",
+            "git@github.com:alice/app"
+        ));
+        assert!(same_remote_url("https://h/a/b/", "https://h/a/b.git"));
+        assert!(!same_remote_url("https://h/a/b", "https://h/a/c"));
+    }
+
+    /// A change request checked out from a fork tracks the fork's branch: the
+    /// fork becomes a named remote and the worktree branch's upstream.
+    #[tokio::test]
+    async fn a_checked_out_fork_branch_tracks_the_fork() {
+        let repo = tempfile::tempdir().unwrap();
+        let fork = tempfile::tempdir().unwrap();
+        let linked = tempfile::tempdir().unwrap();
+        let repo_path = repo.path().to_string_lossy().to_string();
+        let fork_path = fork.path().to_string_lossy().to_string();
+        init_repo(&fork_path).await;
+        run_git(&fork_path, &["checkout", "-b", "patch-1"]).await;
+        init_repo(&repo_path).await;
+
+        let remote = ensure_remote(&repo_path, "alice", &fork_path)
+            .await
+            .unwrap();
+        assert_eq!(remote, "alice");
+        // Reusing it is idempotent; a clash picks the `fork-` name.
+        assert_eq!(
+            ensure_remote(&repo_path, "alice", &fork_path)
+                .await
+                .unwrap(),
+            "alice"
+        );
+        assert_eq!(
+            ensure_remote(&repo_path, "alice", "https://example.invalid/x/y.git")
+                .await
+                .unwrap(),
+            "fork-alice"
+        );
+
+        fetch_branch(&repo_path, "alice", "patch-1").await.unwrap();
+        let wt = linked.path().join("wt").to_string_lossy().to_string();
+        add_worktree(&repo_path, "patch-1", &wt, Some("alice/patch-1"))
+            .await
+            .unwrap();
+        set_upstream(&repo_path, "patch-1", "alice", "patch-1")
+            .await
+            .unwrap();
+        assert!(has_upstream(&wt).await);
+        assert!(!worktree_status_cli(&wt).await.unwrap().unpublished);
+        assert!(fetch_branch(&repo_path, "alice", "-x").await.is_err());
+    }
+
+    #[test]
+    fn publish_remote_follows_gits_preference_order() {
+        let both = ["origin", "fork"];
+        assert_eq!(
+            pick_publish_remote(Some("fork"), Some("origin"), None, &both).as_deref(),
+            Some("fork")
+        );
+        assert_eq!(
+            pick_publish_remote(None, Some("fork"), Some("origin"), &both).as_deref(),
+            Some("fork")
+        );
+        assert_eq!(
+            pick_publish_remote(None, None, Some("fork"), &both).as_deref(),
+            Some("fork")
+        );
+        // `.` (the repository itself) and unknown names never win.
+        assert_eq!(
+            pick_publish_remote(None, None, Some("."), &both).as_deref(),
+            Some("origin")
+        );
+        assert_eq!(
+            pick_publish_remote(Some("gone"), None, None, &both).as_deref(),
+            Some("origin")
+        );
+        assert_eq!(
+            pick_publish_remote(None, None, None, &["upstream"]).as_deref(),
+            Some("upstream")
+        );
+        assert_eq!(pick_publish_remote(None, None, None, &["a", "b"]), None);
+        assert_eq!(pick_publish_remote(None, None, None, &[]), None);
+    }
+
+    #[test]
+    fn only_a_named_branch_without_upstream_is_unpublished() {
+        for (line, unpublished) in [
+            ("## main...origin/main", false),
+            ("## main...origin/main [ahead 1]", false),
+            ("## wt/quiet-fox", true),
+            ("## HEAD (no branch)", false),
+            ("## No commits yet on main", false),
+            ("## Initial commit on main", false),
+        ] {
+            assert_eq!(
+                parse_status_porcelain(line).unpublished,
+                unpublished,
+                "{line}"
+            );
+        }
     }
 
     #[test]
@@ -2338,6 +2623,37 @@ mod tests {
         std::fs::write(format!("{dir}/README.md"), "base\n").unwrap();
         run_git(dir, &["add", "-A"]).await;
         run_git(dir, &["commit", "-m", "initial"]).await;
+    }
+
+    /// A fresh worktree branch (created `--no-track`) is unpublished, and one
+    /// push publishes it: the remote gains the branch and the local branch
+    /// tracks it, so status stops calling it unpublished.
+    #[tokio::test]
+    async fn push_publishes_a_new_worktree_branch_and_sets_its_upstream() {
+        let repo = tempfile::tempdir().unwrap();
+        let remote = tempfile::tempdir().unwrap();
+        let linked = tempfile::tempdir().unwrap();
+        let repo_path = repo.path().to_string_lossy().to_string();
+        let remote_path = remote.path().to_string_lossy().to_string();
+        init_repo(&repo_path).await;
+        run_git(&remote_path, &["init", "--bare", "-b", "main"]).await;
+        run_git(&repo_path, &["remote", "add", "origin", &remote_path]).await;
+        run_git(&repo_path, &["push", "-u", "origin", "main"]).await;
+
+        let wt = linked.path().join("wt").to_string_lossy().to_string();
+        add_worktree(&repo_path, "wt/fresh", &wt, Some("main"))
+            .await
+            .unwrap();
+        let before = worktree_status_cli(&wt).await.unwrap();
+        assert!(before.unpublished, "a --no-track branch starts unpublished");
+
+        push(&wt).await.unwrap();
+
+        assert!(has_upstream(&wt).await);
+        let after = worktree_status_cli(&wt).await.unwrap();
+        assert!(!after.unpublished);
+        let remote_heads = run_git_stdout(&remote_path, &["branch", "--list", "wt/fresh"]).await;
+        assert!(remote_heads.contains("wt/fresh"), "{remote_heads}");
     }
 
     /// What the CLI answers for a row — the path `repo_status` takes when

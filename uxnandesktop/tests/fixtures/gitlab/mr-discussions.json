@@ -1,0 +1,187 @@
+{
+  "$comment": "Hand-written from the GitLab REST API documentation and glab's source, because this endpoint answers only to a signed-in account even on a public project. NOT a capture: re-check it against a real signed-in response (FOR-HUMAN in uxnandesktop/FOR-HUMAN.md).",
+  "modeled": true,
+  "modeledFrom": "GET /projects/:id/merge_requests/:iid/discussions (Discussions API)",
+  "payload": [
+    {
+      "id": "6a9c1750b37d513a43987b574953fceb50b03ce7",
+      "individual_note": false,
+      "notes": [
+        {
+          "id": 4001,
+          "type": "DiffNote",
+          "body": "This swallows the error; return it to the caller instead.",
+          "author": {
+            "id": 12,
+            "username": "reviewer-a",
+            "name": "Reviewer-A",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/reviewer-a"
+          },
+          "created_at": "2026-12-03T02:10:00.000Z",
+          "system": false,
+          "noteable_type": "MergeRequest",
+          "position": {
+            "base_sha": "aaa",
+            "start_sha": "aaa",
+            "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+            "old_path": "packages/core/sandbox/src/node/sandboxed_action_executor.ts",
+            "new_path": "packages/core/sandbox/src/node/sandboxed_action_executor.ts",
+            "position_type": "text",
+            "old_line": null,
+            "new_line": 3,
+            "line_range": null
+          },
+          "resolvable": true,
+          "resolved": false,
+          "resolved_by": null,
+          "noteable_iid": 5042
+        },
+        {
+          "id": 4002,
+          "type": "DiffNote",
+          "body": "Will do.",
+          "author": {
+            "id": 11,
+            "username": "contributor-z",
+            "name": "Renovate-Bot",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/contributor-z"
+          },
+          "created_at": "2026-12-03T02:20:00.000Z",
+          "system": false,
+          "noteable_type": "MergeRequest",
+          "position": {
+            "base_sha": "aaa",
+            "start_sha": "aaa",
+            "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+            "old_path": "packages/core/sandbox/src/node/sandboxed_action_executor.ts",
+            "new_path": "packages/core/sandbox/src/node/sandboxed_action_executor.ts",
+            "position_type": "text",
+            "old_line": null,
+            "new_line": 3,
+            "line_range": null
+          },
+          "resolvable": true,
+          "resolved": false,
+          "resolved_by": null,
+          "noteable_iid": 5042
+        }
+      ]
+    },
+    {
+      "id": "87805b7c09016a7058e91bdbe7b29d1f284a39e6",
+      "individual_note": false,
+      "notes": [
+        {
+          "id": 4003,
+          "type": "DiffNote",
+          "body": "Already fixed.",
+          "author": {
+            "id": 13,
+            "username": "reviewer-b",
+            "name": "Reviewer-B",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/reviewer-b"
+          },
+          "created_at": "2026-12-03T02:30:00.000Z",
+          "system": false,
+          "noteable_type": "MergeRequest",
+          "position": {
+            "base_sha": "aaa",
+            "start_sha": "aaa",
+            "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+            "old_path": "packages/cli/tui/src/messages/tools/truncate.ts",
+            "new_path": "packages/cli/tui/src/messages/tools/truncate.ts",
+            "position_type": "text",
+            "old_line": null,
+            "new_line": 4,
+            "line_range": null
+          },
+          "resolvable": true,
+          "resolved": true,
+          "resolved_by": {
+            "id": 13,
+            "username": "reviewer-b",
+            "name": "Reviewer-B",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/reviewer-b"
+          },
+          "noteable_iid": 5042
+        }
+      ]
+    },
+    {
+      "id": "3d1b2c0a9e8f7d6c5b4a39281706f5e4d3c2b1a0",
+      "individual_note": true,
+      "notes": [
+        {
+          "id": 4004,
+          "type": null,
+          "body": "General comment, not anchored.",
+          "author": {
+            "id": 13,
+            "username": "reviewer-b",
+            "name": "Reviewer-B",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/reviewer-b"
+          },
+          "created_at": "2026-12-03T02:40:00.000Z",
+          "system": false,
+          "noteable_type": "MergeRequest",
+          "resolvable": false,
+          "resolved": false,
+          "noteable_iid": 5042
+        }
+      ]
+    },
+    {
+      "id": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+      "individual_note": false,
+      "notes": [
+        {
+          "id": 4005,
+          "type": "DiffNote",
+          "body": "This line was removed — is that intended?",
+          "author": {
+            "id": 12,
+            "username": "reviewer-a",
+            "name": "Reviewer-A",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/reviewer-a"
+          },
+          "created_at": "2026-12-03T02:50:00.000Z",
+          "system": false,
+          "noteable_type": "MergeRequest",
+          "position": {
+            "base_sha": "aaa",
+            "start_sha": "aaa",
+            "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+            "old_path": "packages/cli/tui/src/messages/tools/truncate.ts",
+            "new_path": "packages/cli/tui/src/messages/tools/truncate.ts",
+            "position_type": "text",
+            "old_line": 2,
+            "new_line": null,
+            "line_range": null
+          },
+          "resolvable": true,
+          "resolved": false,
+          "resolved_by": null,
+          "noteable_iid": 5042
+        }
+      ]
+    }
+  ]
+}

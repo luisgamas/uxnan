@@ -4,14 +4,14 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Spinner } from "$lib/components/ui/spinner";
-  import { githubClone } from "$lib/api";
+  import { sourceClone } from "$lib/api";
   import { app } from "$lib/state/app.svelte";
   import { projects } from "$lib/state/projects.svelte";
   import {
     classifyProjectInput,
     githubCloneDestination,
     parseGitHubRepositoryInput,
-  } from "$lib/githubInput";
+  } from "$lib/source/input";
   import { samePath } from "$lib/pathid";
   import { cn } from "$lib/utils";
   import { icon, text } from "$lib/design";
@@ -150,7 +150,7 @@
     clonePhase = "cloning";
     cloneError = null;
     try {
-      const clonedPath = await githubClone(repository.nameWithOwner, destination);
+      const clonedPath = await sourceClone("github", repository.fullPath, destination);
       clonePhase = "adding";
       const added = await projects.addProjectPath(clonedPath);
       if (!added) {
@@ -242,7 +242,7 @@
             <div class="flex min-h-12 items-center gap-3 rounded-md bg-accent px-3 py-2.5">
               <Icon icon={GithubIcon} class={cn(icon.button, "shrink-0 text-primary")} />
               <div class="min-w-0 flex-1">
-                <p class={cn("truncate", text.bodyStrong)}>{cloneRepository.nameWithOwner}</p>
+                <p class={cn("truncate", text.bodyStrong)}>{cloneRepository.fullPath}</p>
                 <p class={cn("truncate", text.meta)}>{i18n.t("picker.githubReady")}</p>
               </div>
             </div>

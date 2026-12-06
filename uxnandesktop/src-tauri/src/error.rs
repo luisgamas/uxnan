@@ -43,8 +43,10 @@ pub enum AppError {
     Cancelled,
     #[error("updater error: {0}")]
     Updater(String),
-    #[error("github error: {0}")]
-    Github(String),
+    /// A source provider (GitHub, GitLab) refused or failed: its CLI's own
+    /// message, verbatim, because that is the actionable part.
+    #[error("source provider error: {0}")]
+    Source(String),
 }
 
 /// The workspace engine's errors keep their meaning across the crate boundary:
@@ -103,7 +105,7 @@ impl From<AppError> for CommandError {
             AppError::TargetMismatch(_) => "TARGET_MISMATCH",
             AppError::Cancelled => "CANCELLED",
             AppError::Updater(_) => "UPDATER_ERROR",
-            AppError::Github(_) => "GITHUB_ERROR",
+            AppError::Source(_) => "SOURCE_ERROR",
         };
         CommandError::new(code, e.to_string())
     }

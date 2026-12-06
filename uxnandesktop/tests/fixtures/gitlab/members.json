@@ -1,0 +1,43 @@
+{
+  "$comment": "Hand-written from the GitLab REST API documentation and glab's source, because this endpoint answers only to a signed-in account even on a public project. NOT a capture: re-check it against a real signed-in response (FOR-HUMAN in uxnandesktop/FOR-HUMAN.md).",
+  "modeled": true,
+  "modeledFrom": "GET /projects/:id/members/all?per_page=100 (Members API)",
+  "payload": [
+    {
+      "id": 21,
+      "username": "maintainer-a",
+      "name": "Maintainer-A",
+      "state": "active",
+      "locked": false,
+      "avatar_url": null,
+      "web_url": "https://gitlab.com/maintainer-a",
+      "access_level": 40,
+      "created_at": "2025-01-01T00:00:00.000Z",
+      "expires_at": null
+    },
+    {
+      "id": 22,
+      "username": "developer-b",
+      "name": "Developer-B",
+      "state": "active",
+      "locked": false,
+      "avatar_url": null,
+      "web_url": "https://gitlab.com/developer-b",
+      "access_level": 30,
+      "created_at": "2025-02-01T00:00:00.000Z",
+      "expires_at": null
+    },
+    {
+      "id": 23,
+      "username": "former-c",
+      "name": "Former-C",
+      "state": "blocked",
+      "locked": false,
+      "avatar_url": null,
+      "web_url": "https://gitlab.com/former-c",
+      "access_level": 30,
+      "created_at": "2025-03-01T00:00:00.000Z",
+      "expires_at": null
+    }
+  ]
+}

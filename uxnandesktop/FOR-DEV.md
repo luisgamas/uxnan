@@ -35,12 +35,12 @@ runtime copied, verified, to a per-user folder and run as the user's service
 from the first launch, updated with the app, switched atomically with rollback
 (`bridgeclient/runtime.rs`, `docs/bridge-runtime.md`) — and **a welcome tour
 that leaves it ready**: the agents found turned on (one owner with Settings →
-Agents) and a phone paired with the running bridge's QR. 1,163 Rust tests (727 unit in the app crate + 18 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 11 in `uxnan-cli` + 314
-in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (29 against the daemon itself) + 45
+Agents) and a phone paired with the running bridge's QR. 1,216 Rust tests (771 unit in the app crate + 18 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 11 in `uxnan-cli` + 317
+in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (29 against the daemon itself) + 51
 integration), of which 56 are ignored probes that need something real to talk to
 (one copies and runs a built bridge runtime, 48 live SSH probes — 3 of them against a **Linux host in a
 container**, `npm run test:ssh:linux` — and 7 supervised live
-GitHub tests) + 2,216 frontend Vitest tests across two
+GitHub tests) + 2,208 frontend Vitest tests across two
 projects — pure logic and **Svelte
 component tests** — plus a **real E2E suite** (WebdriverIO + tauri-driver: 8
 journeys, 24 tests, green on Windows, plus an opt-in GitHub journey pending its
@@ -354,17 +354,38 @@ Continue as chat / Open in terminal, holds and the sessions list — is built
   `{repoName}`/`{path}` tokens, resolves the shell (a terminal profile) + cwd, and
   dispatches to a **new tab** or the **focused terminal** (`pty_write`), running
   immediately or only pre-typing (`runCommandExecute`). Opens with **`Mod+Shift+P`**.
-- **GitHub integration (`gh`-backed)** — a **per-project inline GitHub view**
+- **Source providers — GitHub (`gh`) and GitLab (`glab`)** — one provider-neutral
+  layer (`src-tauri/src/source/`: the vocabulary in `model.rs`, a remote parser
+  that keeps every namespace level, resolves SSH aliases and refuses Windows
+  paths, provider resolution — github.com / gitlab.com, or a host a signed-in CLI
+  claims — and capability-gated dispatch to the `github.rs` / `gitlab.rs`
+  adapters through one CLI runner); the UI branches on a provider only through
+  `$lib/source/presentation` (names, `#`/`!`, icons, the provider's words in both
+  locales) and on capabilities. **GitLab** covers merge requests (list, detail,
+  diff, notes timeline, create, comment, approve, rebase, draft ⇄ ready,
+  head-guarded merge with its policy, auto-merge), issues (list, detail, create
+  with labels/assignees, comment, close/reopen, edit), pipelines (list, failed
+  job log tails, retry, cancel), unresolved discussions and fork-aware checkout,
+  contract-tested against captured gitlab.com payloads and a stand-in `glab`
+  (**live signed-in validation still owed**, see below). The dock names the
+  provider (mark, name, *Self-hosted at <host>*) or an unknown host, and tells a
+  missing CLI from a signed-out one. **Fix with agent** hands a change's failing
+  checks (log tail) and unresolved threads to the worktree's agent chat as one
+  bounded, fenced prompt — never resolving, pushing or merging. **Publish
+  branch** (`push -u`) closes the gap that left new worktree branches
+  unpushable, and a checked-out change request tracks its head (a fork through
+  its own remote). The GitHub side, as before:
+  a **per-project inline source view**
   (Pull Requests / Issues / Actions, opened from each project card's **⋯ menu →
   GitHub** *or* any **worktree row's right-click menu → GitHub** — which acts on the
   owning project and is the only way in while the sidebar is grouped by status, both
-  routed through the shared `github.openSection`; it replaces the center + right
+  routed through the shared `sourceControl.openSection`; it replaces the center + right
   panels, leaving the left sidebar and the browser panel in place, and closes when
-  any worktree is activated — `app.githubInline`), with the **Account / Session** panel and every GitHub
-  preference in **Settings → GitHub** (`GithubSettings.svelte`); a configurable
+  any worktree is activated — `app.sourceInline`), with one **Account / Session** panel per provider and every
+  preference in **Settings → Source control** (`SourceSettings.svelte`); a configurable
   **right-panel GitHub tab** (the branch's PR + checks, plus the repo's 5 latest
   PRs / CI runs / issues — every row opening that item's detail inside the app via
-  `github.openSection`'s pending-detail, and each issue offering the worktree
+  `sourceControl.openSection`'s pending-detail, and each issue offering the worktree
   dialog), **sidebar-card PR
   badges**, a passive **readout inside the status bar's backend popover**
   (rate limit + optional unread count, an unread dot on the backend icon and a row
@@ -409,8 +430,9 @@ Continue as chat / Open in terminal, holds and the sessions list — is built
   variant), armed auto-merge → **Turn off** (`--disable-auto`), draft → **Mark ready**
   (`gh pr ready`, reversible). All via the local **`gh` CLI** (incl.
   `gh api` for rate-limit/notifications/timeline/rulesets) — **no token stored/read by
-  the app**; every agent action has a manual twin. Backend `src-tauri/src/github.rs`
-  (38 commands) + `AppSettings.github`. See [`docs/github.md`](docs/github.md).
+  the app**; every agent action has a manual twin. Backend `src-tauri/src/source/`
+  (38 `source_*` commands) + `AppSettings.sourceControl`. See
+  [`docs/source-providers.md`](docs/source-providers.md).
   **Caveat: the write side is implemented but not yet exercised against real GitHub
   data** (this repo has no PRs/issues/collaborators) — see *Validation status* under
   "GitHub integration — follow-ups" before trusting any of it in anger.
@@ -722,7 +744,7 @@ leaving it alone.
 - [ ] **React to non-agent events** — the pet currently only reflects agent state.
       It could also react to CI/PR outcomes already tracked by the GitHub layer
       (checks failed → `failed`, PR approved → `review`). **Where:**
-      `state/pets.svelte.ts` `instance`, folding `state/github.svelte.ts` into the
+      `state/pets.svelte.ts` `instance`, folding `state/source.svelte.ts` into the
       same priority collapse.
 - [ ] **End the desktop pet's carry on a real signal, not a stall** — the overlay
       window's drag belongs to the OS, which swallows every pointer event, so
@@ -734,14 +756,49 @@ leaving it alone.
       the Rust side would have to raise from a message hook.
 
 
-## GitHub integration — follow-ups ☐
+## Source providers (GitHub, GitLab) — follow-ups ☐
+
+**GitLab (`glab`) — open items:**
+- [ ] **Live validation against a signed-in account** — the adapter is contract-tested
+      against captured public gitlab.com payloads (`tests/fixtures/gitlab/`,
+      `src-tauri/src/source/gitlab/fixture_tests.rs`) and a stand-in `glab`
+      (`src-tauri/tests/gitlab_cli.rs`), but notes, discussions, labels, members and
+      job logs need a signed-in account even on public projects (their fixtures are
+      modeled on the documented shape), and no write has run against a real instance.
+      **Where:** an ignored `src-tauri/tests/gitlab_live.rs` mirroring
+      `github_live.rs`, plus re-capturing the modeled fixtures. **Blocked on** the
+      maintainer's GitLab sandbox (`FOR-HUMAN.md` → *GitLab live validation*).
+- [ ] **Request reviewers on GitLab** — needs a username → user-id lookup
+      (`reviewer_ids`). **Where:** `source/gitlab.rs` + flip `capabilities().reviewers`.
+- [ ] **Merge-request commits in the timeline** and a per-row CI roll-up in the
+      merge-request list (today: no per-row call, so rows show no CI icon).
+      **Where:** `source/gitlab.rs` `timeline` / `mr_list`.
+- [ ] **Clone a GitLab project from Add project** (`glab repo clone` exists in the
+      adapter; the dialog's input parser and tab are GitHub-only).
+      **Where:** `src/lib/source/input.ts` + `DirectoryPicker.svelte`.
+- [ ] **Re-run a whole pipeline** (GitLab only retries failed jobs; a fresh pipeline
+      for the ref is a different action). Declared unsupported until designed.
+
+**Fix with agent — open items:**
+- [ ] **Terminal agents and the phone.** Delivery is to the worktree's agent *chat*
+      (every agent the bridge drives); an agent running in a terminal tab is not
+      offered it, and the phone has no button. **Where:** `src/lib/source/fixWithAgent.ts`
+      (a `pty_paste_submit` path) and a bridge method the phone can call. Needs a
+      decision on routing (which terminal agent receives it).
+- [ ] **Expose the neutral reads on the control surface** (`uxnan-cli` / MCP): today
+      no GitHub read is there, so nothing was renamed; `source/context`,
+      `source/change/view`, `source/review-threads` and `source/pipeline/log` would let
+      an agent outside Uxnan fetch the same bounded inputs. Proposal only — adding an
+      entry means regenerating the external control skill's catalog.
+
+**GitHub — open items:**
 
 **Validation status — read this first.** The full per-area picture is
 [`docs/github-validation.md`](docs/github-validation.md); the short version:
 
 - **Read side: validated against real data.** Every parser runs against
   **captured real `gh` responses** from `luisgamas/uxnan`, sanitized and frozen
-  in `tests/fixtures/github/` (`src-tauri/src/github/fixture_tests.rs` +
+  in `tests/fixtures/github/` (`src-tauri/src/source/github/fixture_tests.rs` +
   frontend contract tests; capture tool `scripts/github/capture-fixtures.mjs`).
   A machine-checked **command inventory**
   (`tests/github-command-inventory.json`) maps every gh invocation to its
@@ -799,11 +856,11 @@ Deferred:
       no secret) + **OS-keychain** token storage (the `keyring` crate), so GitHub works
       without `gh` installed. Closes the T2.4 / keyring item below. Needs a registered
       GitHub OAuth App `client_id` (a `FOR-HUMAN.md` item).
-- [ ] **GitLab / other hosts.** The `gh`-centric approach is GitHub-only. GitLab would
-      need `glab` or a native API layer. Out of scope for now (the remote parser already
-      recognizes GitLab hosts).
+- [ ] **Other hosts** (Bitbucket, Gitea, Azure DevOps). A host no signed-in CLI claims
+      shows as an unknown provider; another adapter is a row in
+      `$lib/source/presentation` plus a module beside `source/github.rs`.
 - [ ] **PR review as a dockable center tab.** Today review/diff/issue/log open as a
-      master-detail inside the inline GitHub view (which itself replaces the center +
+      master-detail inside the inline source view (which itself replaces the center +
       right panels while it is open). Making them **center tabs**
       that coexist with terminals needs a new tab kind across the terminals tab system
       (`terminals.svelte.ts` + `TerminalArea.svelte` rendering + serialization) — a
@@ -828,7 +885,8 @@ Deferred:
 - [ ] **Cross-component (mobile):** surface PR/CI/issue status on the paired phone via
       new `shared` `github/*` JSON-RPC methods served by the embedded bridge (Phase 6).
 - [ ] **Svelte component tests** for the GitHub UI (part of the standing component-test
-      TODO below); the pure backend logic is unit-tested in `github.rs` (20 tests).
+      TODO below); the pure backend logic is unit-tested in `source/` (the neutral
+      layer, both adapters and their fixture tests).
 
 ## Integrated developer browser ☐
 
@@ -1905,7 +1963,7 @@ when an announced state exceeds the evidence. Announced today: **Windows
   (Vitest) + vite build + cargo fmt/clippy/test. CI covers `{ubuntu, windows,
   macos-15}` (via `verify-desktop.yml`'s `os-list` input; one Apple Silicon leg —
   Intel runners are being retired and the code is arch-identical); the release gate
-  keeps the default `{ubuntu, windows}`. 1,163 Rust + 2,216 Vitest tests (both
+  keeps the default `{ubuntu, windows}`. 1,216 Rust + 2,208 Vitest tests (both
   projects: pure logic and components). E2E has its own **dispatch-only** Windows
   workflow (`e2e-desktop.yml`), outside the required gate — and it does not pass
   on a hosted runner at all: E2E is a local layer, for the measured reason in the

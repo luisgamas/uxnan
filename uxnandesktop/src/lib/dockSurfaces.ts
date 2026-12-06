@@ -4,14 +4,17 @@
 
 import FolderTreeIcon from "@hugeicons/core-free-icons/FolderTreeIcon";
 import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
-import GithubIcon from "@hugeicons/core-free-icons/GithubIcon";
+import SourceCodeIcon from "@hugeicons/core-free-icons/SourceCodeIcon";
 import GlobeIcon from "@hugeicons/core-free-icons/Globe02Icon";
 import type { IconNode } from "$lib/components/ui/icon";
 import type { MessageKey } from "$lib/i18n/locales/en";
 import type { CheckSummary, DockSurface } from "$lib/types";
 
 /** How a surface is drawn and reached. `action` is its keyboard action id;
- *  `descKey` is the one line the chooser shows under its name. */
+ *  `descKey` is the one line the chooser shows under its name. The source
+ *  surface's icon and label are the generic ones; where the active repository's
+ *  provider is known, the dock draws that provider's instead
+ *  (`$lib/source/presentation`). */
 export interface SurfaceMeta {
   icon: IconNode;
   labelKey: MessageKey;
@@ -22,7 +25,7 @@ export interface SurfaceMeta {
 export const SURFACE_META: Record<DockSurface, SurfaceMeta> = {
   files: { icon: FolderTreeIcon as IconNode, labelKey: "dock.files", descKey: "dock.filesDesc", action: "dockFiles" },
   git: { icon: GitBranchIcon as IconNode, labelKey: "dock.git", descKey: "dock.gitDesc", action: "dockGit" },
-  github: { icon: GithubIcon as IconNode, labelKey: "dock.github", descKey: "dock.githubDesc", action: "dockGithub" },
+  source: { icon: SourceCodeIcon as IconNode, labelKey: "dock.source", descKey: "dock.sourceDesc", action: "dockSource" },
   browser: { icon: GlobeIcon as IconNode, labelKey: "dock.browser", descKey: "dock.browserDesc", action: "dockBrowser" },
 };
 
@@ -35,7 +38,7 @@ export type SurfaceBadge =
 export interface BadgeInputs {
   /** Changed entries in the working tree. */
   changes: number;
-  /** The branch's pull request checks, when it has a pull request. */
+  /** The branch's change-request checks, when it has one. */
   checks: CheckSummary["state"] | null;
   /** An agent waits for the person's approval in this workspace's browser. */
   approval: boolean;
@@ -46,7 +49,7 @@ export function surfaceBadge(surface: DockSurface, inputs: BadgeInputs): Surface
   switch (surface) {
     case "git":
       return inputs.changes > 0 ? { kind: "count", value: inputs.changes } : null;
-    case "github":
+    case "source":
       return inputs.checks && inputs.checks !== "none" ? { kind: "dot", tone: inputs.checks } : null;
     case "browser":
       return inputs.approval ? { kind: "dot", tone: "attention" } : null;

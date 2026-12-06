@@ -26,10 +26,10 @@ beforeEach(() => {
   projects.worktreesByRepo = { [REPO_ID]: [MAIN] };
 });
 
-describe('projects.createGitHubWorktree', () => {
+describe('projects.createSourceWorktree', () => {
   it.each([
-    ['pr', 'github_pr_checkout', 'review-42'],
-    ['issue', 'github_issue_develop', 'issue-42'],
+    ['change', 'source_change_checkout', 'review-42'],
+    ['workItem', 'source_work_item_develop', 'issue-42'],
   ] as const)(
     'creates a %s worktree through the shared adoption path',
     async (kind, command, branch) => {
@@ -40,12 +40,17 @@ describe('projects.createGitHubWorktree', () => {
         isMain: false,
       };
       const backend = installFakeBackend({
-        [command]: () => created,
+        // A checkout answers with where its pushes go; starting work answers
+        // with the worktree itself — each in the shape the backend sends.
+        [command]: () =>
+          kind === 'change'
+            ? { worktree: created, upstream: `origin/${branch}`, canPush: true }
+            : created,
         worktree_list: () => [MAIN, created],
         git_repo_status: () => ({ branch: 'main', dirty: 0, ahead: 0, behind: 0, isRepo: true }),
       });
 
-      const path = await projects.createGitHubWorktree(REPO_ID, kind, 42, branch, null);
+      const path = await projects.createSourceWorktree(REPO_ID, kind, 42, branch, null);
 
       expect(path).toBe(created.path);
       expect(projects.activeWorktreePath).toBe(created.path);
@@ -60,16 +65,35 @@ describe('projects.createGitHubWorktree', () => {
 
   it('returns a readable failure without changing the active worktree', async () => {
     installFakeBackend({
-      github_pr_checkout: () => {
+      source_change_checkout: () => {
         throw new Error('Pull request is unavailable');
       },
     });
 
-    const path = await projects.createGitHubWorktree(REPO_ID, 'pr', 7, 'review-7', null);
+    const path = await projects.createSourceWorktree(REPO_ID, 'change', 7, 'review-7', null);
 
     expect(path).toBeNull();
     expect(projects.activeWorktreePath).toBeNull();
     expect(projects.error).toBe('Pull request is unavailable');
+  });
+
+  it('still adopts a checkout whose head cannot be pushed to', async () => {
+    const created: WorktreeEntry = {
+      path: 'C:/projects/sample-worktrees/fork-9',
+      branch: 'fork-9',
+      head: 'def456',
+      isMain: false,
+    };
+    installFakeBackend({
+      source_change_checkout: () => ({ worktree: created, upstream: null, canPush: false }),
+      worktree_list: () => [MAIN, created],
+      git_repo_status: () => ({ branch: 'main', dirty: 0, ahead: 0, behind: 0, isRepo: true }),
+    });
+
+    const path = await projects.createSourceWorktree(REPO_ID, 'change', 9, 'fork-9', null);
+
+    expect(path).toBe(created.path);
+    expect(projects.activeWorktreePath).toBe(created.path);
   });
 
   it('does not delay adoption while the status badge hydrates', async () => {
@@ -81,7 +105,7 @@ describe('projects.createGitHubWorktree', () => {
     };
     let statusRequested = false;
     installFakeBackend({
-      github_pr_checkout: () => created,
+      source_change_checkout: () => ({ worktree: created, upstream: 'origin/review-8', canPush: true }),
       worktree_list: () => [MAIN, created],
       git_repo_status: () => {
         statusRequested = true;
@@ -89,7 +113,7 @@ describe('projects.createGitHubWorktree', () => {
       },
     });
 
-    const path = await projects.createGitHubWorktree(REPO_ID, 'pr', 8, 'review-8', null);
+    const path = await projects.createSourceWorktree(REPO_ID, 'change', 8, 'review-8', null);
 
     expect(path).toBe(created.path);
     expect(projects.activeWorktreePath).toBe(created.path);

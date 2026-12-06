@@ -71,7 +71,7 @@
   import HostsSettings from "$lib/components/HostsSettings.svelte";
   import BridgeSettings from "$lib/components/BridgeSettings.svelte";
   import GitSettings from "./GitSettings.svelte";
-  import GithubSettings from "./GithubSettings.svelte";
+  import SourceSettings from "./SourceSettings.svelte";
   import PetsSettings from "./PetsSettings.svelte";
   import ResourceSettings from "./ResourceSettings.svelte";
   import ResourceModeSection from "./ResourceModeSection.svelte";
@@ -114,7 +114,7 @@
   import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
   import GlobeIcon from "@hugeicons/core-free-icons/GlobeIcon";
   import AppWindowIcon from "@hugeicons/core-free-icons/AppWindowIcon";
-  import GithubIcon from "@hugeicons/core-free-icons/GithubIcon";
+  import SourceCodeIcon from "@hugeicons/core-free-icons/SourceCodeIcon";
   import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
   import CircleHelpIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
   import CopyIcon from "@hugeicons/core-free-icons/CopyIcon";
@@ -794,7 +794,7 @@
         { id: "terminal", key: "settings.terminal", icon: TerminalIcon },
         { id: "browser", key: "settings.browser", icon: GlobeIcon },
         { id: "git", key: "settings.git", icon: GitBranchIcon },
-        { id: "github", key: "settings.github", icon: GithubIcon },
+        { id: "source", key: "settings.sourceControl", icon: SourceCodeIcon },
         { id: "openWith", key: "settings.openWith", icon: AppWindowIcon },
         { id: "hosts", key: "settings.hosts", icon: ServerStackIcon },
         { id: "bridge", key: "settings.bridge", icon: SmartPhoneIcon },
@@ -1769,8 +1769,8 @@
           <OpenWithSettings />
         {:else if app.settingsSection === "git"}
           <GitSettings />
-        {:else if app.settingsSection === "github"}
-          <GithubSettings />
+        {:else if app.settingsSection === "source"}
+          <SourceSettings />
         {:else if app.settingsSection === "hosts"}
           <HostsSettings />
         {:else if app.settingsSection === "bridge"}

@@ -36,7 +36,7 @@ describe('phase-four settings group A contracts', () => {
       'ProviderUsageEditor.svelte',
       'QuickCommandsSettings.svelte',
       'OpenWithSettings.svelte',
-      'GithubSettings.svelte',
+      'SourceSettings.svelte',
     ]) {
       const content = source(name);
       expect(content, name).not.toMatch(/class=[^\n>]*\bh-[67]\b/);
@@ -46,8 +46,8 @@ describe('phase-four settings group A contracts', () => {
     expect(source('ProviderUsageEditor.svelte')).toContain(
       'aria-label={i18n.t("providers.removeProvider")}',
     );
-    expect(source('GithubSettings.svelte')).toContain(
-      'aria-label={i18n.t("github.settings.poll")}',
+    expect(source('SourceSettings.svelte')).toContain(
+      'aria-label={i18n.t("source.settings.poll")}',
     );
   });
 

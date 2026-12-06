@@ -407,7 +407,7 @@ mientras trabajan.
 git/status              -> estado del repo (files, ahead/behind, diffTotals)
 git/diff                -> diff de un path o del workspace completo
 git/commit              -> hacer commit con mensaje (title + body + Co-authored-by)
-git/push                -> push a remote, con progreso por fase (stream/git/progress)
+git/push                -> push a remote (a branch that tracks nothing is published with -u), con progreso por fase (stream/git/progress)
 git/pull                -> pull desde remote
 git/checkout            -> checkout de rama (con auto-stash opcional)
 git/createBranch        -> crear nueva rama

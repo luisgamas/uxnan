@@ -16,12 +16,14 @@
   import MultiSelect from "./MultiSelect.svelte";
   import AgentLogo from "./AgentLogo.svelte";
   import WorktreeCreateFields from "./WorktreeCreateFields.svelte";
-  import GitHubWorkItemPicker from "./GitHubWorkItemPicker.svelte";
+  import SourceItemPicker from "./SourceItemPicker.svelte";
   import { app } from "$lib/state/app.svelte";
   import { projects } from "$lib/state/projects.svelte";
   import { agentLogoKey } from "$lib/agentCatalog";
-  import { parseGitHubWorkItemInput } from "$lib/githubInput";
-  import { githubWorkItemKind } from "$lib/api";
+  import { parseItemReference } from "$lib/source/input";
+  import { PRESENTATION, sourceText } from "$lib/source/presentation";
+  import { sourceControl } from "$lib/state/source.svelte";
+  import { sourceItemKind } from "$lib/api";
   import { errorMessage } from "$lib/toast";
   import { cn } from "$lib/utils";
   import { icon, text } from "$lib/design";
@@ -41,7 +43,7 @@
 
   let { repo, open = $bindable(false) }: { repo: RepoData; open?: boolean } = $props();
 
-  type SourceMode = "worktree" | "new" | "pr" | "issue";
+  type SourceMode = "worktree" | "new" | "change" | "workItem";
 
   const isGit = $derived(repo.isGit !== false);
   const profiles = $derived(app.terminalProfiles);
@@ -64,9 +66,13 @@
   let target = $state<string>("");
   let worktreeQuery = $state("");
   const isNew = $derived(sourceMode === "new");
-  const githubKind = $derived(sourceMode === "pr" ? "pr" : sourceMode === "issue" ? "issue" : null);
-  const isGitHubSource = $derived(githubKind !== null);
+  const itemKind = $derived(sourceMode === "change" || sourceMode === "workItem" ? sourceMode : null);
+  const isItemSource = $derived(itemKind !== null);
   const mainPath = $derived(projects.mainWorktree(repo.id)?.path ?? repo.path);
+  // The project's provider, when its context is known: the change tab and the
+  // placeholder use its words (PR / MR) and its mark.
+  const sourceProvider = $derived(sourceControl.contextFor(mainPath)?.provider ?? null);
+  const st = $derived(sourceText(sourceProvider));
 
   function folderName(path: string): string {
     return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? repo.name;
@@ -109,13 +115,13 @@
   let referenceResolving = $state(false);
 
   async function routeWorkspaceReference(value: string, request = ++referenceRequest): Promise<boolean> {
-    const parsed = parseGitHubWorkItemInput(value);
+    const parsed = parseItemReference(value);
     if (!parsed) return false;
     if (!parsed.kind) {
       referenceResolving = true;
       projects.error = null;
       try {
-        const kind = await githubWorkItemKind(mainPath, String(parsed.number));
+        const kind = await sourceItemKind(mainPath, String(parsed.number));
         if (request !== referenceRequest || workspaceName.trim() !== value.trim()) return true;
         githubInitialQuery = value.trim();
         sourceMode = kind;
@@ -146,7 +152,7 @@
     referenceRequest += 1;
   });
 
-  // --- GitHub work-item source ---------------------------------------------
+  // --- Change-request / work-item source ----------------------------------
   let githubNumber = $state<number | null>(null);
   let githubTitle = $state("");
   let githubBranch = $state("");
@@ -160,8 +166,8 @@
     githubNumber = null;
     githubTitle = "";
     githubBranch = "";
-    const expectedKind = next === "pr" || next === "issue" ? next : undefined;
-    if (!expectedKind || !parseGitHubWorkItemInput(githubInitialQuery, expectedKind)) {
+    const expectedKind = next === "change" || next === "workItem" ? next : undefined;
+    if (!expectedKind || !parseItemReference(githubInitialQuery, expectedKind)) {
       githubInitialQuery = "";
     }
     projects.error = null;
@@ -214,14 +220,14 @@
   const canSubmit = $derived(
     isNew
       ? !referenceResolving && wtValid
-      : isGitHubSource
+      : isItemSource
         ? githubNumber !== null && githubBranch.trim().length > 0
         : target.length > 0 && selected.length > 0,
   );
   let busy = $state(false);
 
   const primaryLabel = $derived(
-    isNew || isGitHubSource
+    isNew || isItemSource
       ? selected.length > 0
         ? i18n.t("launcher.createAndOpen")
         : i18n.t("newWorktree.create")
@@ -302,10 +308,10 @@
         // branch (typed straight into Advanced) — repeating it says nothing.
         const typed = workspaceName.trim();
         if (typed && typed !== wtEffectiveBranch) projects.setNote(path, typed);
-      } else if (isGitHubSource && githubKind && githubNumber !== null) {
-        const createdPath = await projects.createGitHubWorktree(
+      } else if (isItemSource && itemKind && githubNumber !== null) {
+        const createdPath = await projects.createSourceWorktree(
           repo.id,
-          githubKind,
+          itemKind,
           githubNumber,
           githubBranch.trim(),
           null,
@@ -341,10 +347,10 @@
             <Icon icon={GitBranchIcon} />{i18n.t("launcher.source.worktree")}
           </Tabs.Trigger>
           {#if isGit}
-            <Tabs.Trigger value="pr" class={cn("flex-1 rounded-md", sourceMode === "pr" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-              <Icon icon={GitPullRequestIcon} />{i18n.t("launcher.source.pr")}
+            <Tabs.Trigger value="change" class={cn("flex-1 rounded-md", sourceMode === "change" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+              <Icon icon={sourceProvider ? PRESENTATION[sourceProvider].changeIcon : GitPullRequestIcon} />{st.t("launcher.source.pr")}
             </Tabs.Trigger>
-            <Tabs.Trigger value="issue" class={cn("flex-1 rounded-md", sourceMode === "issue" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+            <Tabs.Trigger value="workItem" class={cn("flex-1 rounded-md", sourceMode === "workItem" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
               <Icon icon={CircleDotIcon} />{i18n.t("launcher.source.issue")}
             </Tabs.Trigger>
           {/if}
@@ -400,14 +406,14 @@
             </label>
             <Input
               id="launcher-name"
-              placeholder={i18n.t("launcher.namePlaceholder")}
+              placeholder={st.t("launcher.namePlaceholder")}
               bind:value={workspaceName}
               autocomplete="off"
               oninput={(event) => detectWorkspaceReference(event.currentTarget.value)}
               onkeydown={(event) => {
                 if (event.key !== "Enter") return;
                 if (sourceDetectionTimer) clearTimeout(sourceDetectionTimer);
-                const parsed = parseGitHubWorkItemInput(workspaceName);
+                const parsed = parseItemReference(workspaceName);
                 if (parsed) {
                   event.preventDefault();
                   void routeWorkspaceReference(workspaceName);
@@ -416,7 +422,7 @@
             />
             {#if referenceResolving}
               <span class={cn("flex items-center gap-1.5", text.meta)} aria-live="polite">
-                <Spinner class="size-3" />{i18n.t("launcher.github.resolving")}
+                <Spinner class="size-3" />{i18n.t("launcher.items.resolving")}
               </span>
             {/if}
           </div>
@@ -440,12 +446,12 @@
         </div>
       {/if}
 
-      {#if isGitHubSource && githubKind}
+      {#if isItemSource && itemKind}
         <div class="flex flex-col gap-3">
-          <GitHubWorkItemPicker
-            active={isGitHubSource}
+          <SourceItemPicker
+            active={isItemSource}
             repoPath={mainPath}
-            kind={githubKind}
+            kind={itemKind}
             initialQuery={githubInitialQuery}
             bind:number={githubNumber}
             bind:title={githubTitle}

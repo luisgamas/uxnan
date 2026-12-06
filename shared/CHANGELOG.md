@@ -33,6 +33,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   from the conversation's settled turns (not a wire message: the in-process
   adapter contract).
 
+### Added
+
+- **A GitLab merge-request description is a one-shot prompt too.**
+  `ONE_SHOT_PROMPT_OPENERS` gains the desktop's GitLab opener (`Write a GitLab
+  merge request description in Markdown`), so a session that drafting leaves
+  behind is recognized as Uxnan's own and never listed as a conversation.
+
 ## [0.0.37-alpha.20261031] - 20261031
 ### Added
 

@@ -1,10 +1,10 @@
 <script lang="ts">
   // The right dock (`state/dock.svelte.ts`): one panel, the surfaces the
-  // workspace on screen has — Files · Git · GitHub · Browser.
+  // workspace on screen has — Files · Git · Source · Browser.
   //
   // Its appbar — the top band every panel starts with — holds one thing: the
-  // surface selector, the same searchable-list control the GitHub view uses to
-  // switch between pull requests, issues and CI. Each option carries what is
+  // surface selector, the same searchable-list control the source view uses to
+  // switch between change requests, issues and CI. Each option carries what is
   // worth knowing without opening it (changes, checks, an agent waiting). The
   // window controls float over the appbar's right end (the dock is always the
   // right-most panel), which `titlebarInsets` leaves free. Opening and closing
@@ -17,13 +17,16 @@
 
   import FileTreePanel from "./FileTreePanel.svelte";
   import GitSurface from "./GitSurface.svelte";
-  import GithubPanel from "./GithubPanel.svelte";
+  import SourcePanel from "./SourcePanel.svelte";
   import BrowserPanel from "./BrowserPanel.svelte";
   import Combobox, { type ComboGroup, type ComboItem } from "./Combobox.svelte";
   import KeyChord from "./KeyChord.svelte";
   import { Icon } from "$lib/components/ui/icon";
   import { app } from "$lib/state/app.svelte";
   import { dock } from "$lib/state/dock.svelte";
+  import { projects } from "$lib/state/projects.svelte";
+  import { sourceControl } from "$lib/state/source.svelte";
+  import { providerIcon, sourceText } from "$lib/source/presentation";
   import { browser } from "$lib/state/browser.svelte";
   import { BADGE_TEXT, BADGE_TONE, SURFACE_META } from "$lib/dockSurfaces";
   import { shell, text } from "$lib/design";
@@ -34,6 +37,22 @@
   import type { DockSurface } from "$lib/types";
 
   const shown = $derived(dock.surfaceOf());
+
+  /** The active repository's provider, once its context is read — the source
+   *  surface wears that provider's mark and name rather than a generic one. */
+  const provider = $derived(sourceControl.contextFor(projects.activeLocalPath)?.provider ?? null);
+
+  function surfaceIconOf(surface: DockSurface) {
+    return surface === "source" && provider ? providerIcon(provider) : SURFACE_META[surface].icon;
+  }
+
+  function surfaceLabel(surface: DockSurface): string {
+    return sourceText(provider).t(SURFACE_META[surface].labelKey);
+  }
+
+  function surfaceDesc(surface: DockSurface): string {
+    return sourceText(provider).t(SURFACE_META[surface].descKey);
+  }
 
   /** The muted line an option carries: what the surface would tell you. */
   function metaOf(surface: DockSurface): string | undefined {
@@ -59,7 +78,7 @@
     {
       items: dock.surfaces.map((surface) => ({
         value: surface,
-        label: i18n.t(SURFACE_META[surface].labelKey),
+        label: surfaceLabel(surface),
         meta: metaOf(surface),
       })),
     },
@@ -78,7 +97,7 @@
   {@const surface = item.value as DockSurface}
   {@const badge = dock.badge(surface)}
   <span class="relative flex shrink-0">
-    <Icon icon={SURFACE_META[surface].icon} class="size-4" />
+    <Icon icon={surfaceIconOf(surface)} class="size-4" />
     {#if badge?.kind === "dot"}
       <span class={cn("absolute -top-0.5 -right-0.5 size-1.5 rounded-full", BADGE_TONE[badge.tone])}></span>
     {/if}
@@ -114,8 +133,8 @@
       <FileTreePanel />
     {:else if shown === "git"}
       <GitSurface />
-    {:else if shown === "github"}
-      <GithubPanel />
+    {:else if shown === "source"}
+      <SourcePanel />
     {:else if shown === "browser"}
       <BrowserPanel />
     {:else}
@@ -134,11 +153,11 @@
               onclick={() => choose(surface)}
             >
               <span class="flex w-full items-center justify-between">
-                <Icon icon={meta.icon} class="size-5 text-muted-foreground group-hover:text-foreground" />
+                <Icon icon={surfaceIconOf(surface)} class="size-5 text-muted-foreground group-hover:text-foreground" />
                 <KeyChord chord={resolveBinding(meta.action)} />
               </span>
-              <span class={text.bodyStrong}>{i18n.t(meta.labelKey)}</span>
-              <span class={cn(text.meta, "leading-snug")}>{i18n.t(meta.descKey)}</span>
+              <span class={text.bodyStrong}>{surfaceLabel(surface)}</span>
+              <span class={cn(text.meta, "leading-snug")}>{surfaceDesc(surface)}</span>
             </button>
           {/each}
         </div>

@@ -180,8 +180,42 @@ fn migrate(mut value: serde_json::Value) -> Result<serde_json::Value, AppError> 
     if let Some(obj) = value.as_object_mut() {
         obj.insert("version".into(), serde_json::json!(SCHEMA_VERSION));
     }
+    rename_github_settings(&mut value);
     remove_retired_gemini_state(&mut value);
     Ok(value)
+}
+
+/// Carry state saved while source providers were GitHub-only onto the
+/// provider-neutral names: `settings.github` → `settings.sourceControl`, a
+/// dock remembered on the `github` surface → `source`, and a shortcut bound to
+/// `dockGithub` → `dockSource`. Upgrade-only and idempotent: a document that
+/// already has the new names is left alone.
+fn rename_github_settings(value: &mut serde_json::Value) {
+    let Some(settings) = value.get_mut("settings").and_then(|s| s.as_object_mut()) else {
+        return;
+    };
+    if let Some(old) = settings.remove("github") {
+        settings.entry("sourceControl").or_insert(old);
+    }
+    if let Some(workspaces) = settings
+        .get_mut("dock")
+        .and_then(|d| d.get_mut("workspaces"))
+        .and_then(|w| w.as_object_mut())
+    {
+        for workspace in workspaces.values_mut() {
+            if workspace.get("surface").and_then(|s| s.as_str()) == Some("github") {
+                workspace["surface"] = serde_json::json!("source");
+            }
+        }
+    }
+    if let Some(bindings) = settings
+        .get_mut("keybindings")
+        .and_then(|k| k.as_object_mut())
+    {
+        if let Some(chord) = bindings.remove("dockGithub") {
+            bindings.entry("dockSource").or_insert(chord);
+        }
+    }
 }
 
 /// Remove persisted selections owned by the retired standalone Gemini CLI.
@@ -211,11 +245,11 @@ fn remove_retired_gemini_state(value: &mut serde_json::Value) {
             ai["enabled"] = serde_json::json!(false);
         }
     }
-    if let Some(github) = settings.get_mut("github") {
-        if github.get("aiAgentId").and_then(|v| v.as_str()) == Some("gemini") {
-            github["aiAgentId"] = serde_json::Value::Null;
-            github["aiModel"] = serde_json::Value::Null;
-            github["aiEnabled"] = serde_json::json!(false);
+    if let Some(source) = settings.get_mut("sourceControl") {
+        if source.get("aiAgentId").and_then(|v| v.as_str()) == Some("gemini") {
+            source["aiAgentId"] = serde_json::Value::Null;
+            source["aiModel"] = serde_json::Value::Null;
+            source["aiEnabled"] = serde_json::json!(false);
         }
     }
     if let Some(providers) = settings
@@ -301,6 +335,37 @@ mod tests {
     }
 
     #[test]
+    fn github_only_state_moves_to_the_neutral_names_once() {
+        let value = serde_json::json!({
+            "version": SCHEMA_VERSION,
+            "settings": {
+                "github": { "pollSeconds": 90, "confirmPr": false },
+                "dock": { "workspaces": {
+                    "/w/a": { "open": true, "surface": "github" },
+                    "/w/b": { "open": false, "surface": "git" }
+                }},
+                "keybindings": { "dockGithub": "Mod+Shift+G", "dockGit": "Mod+G" }
+            }
+        });
+        let migrated = migrate(value).unwrap();
+        let settings = &migrated["settings"];
+        assert!(settings.get("github").is_none());
+        assert_eq!(settings["sourceControl"]["pollSeconds"], 90);
+        assert_eq!(settings["dock"]["workspaces"]["/w/a"]["surface"], "source");
+        assert_eq!(settings["dock"]["workspaces"]["/w/b"]["surface"], "git");
+        assert_eq!(settings["keybindings"]["dockSource"], "Mod+Shift+G");
+        assert!(settings["keybindings"].get("dockGithub").is_none());
+        // Already-neutral state is never overwritten by a stale leftover.
+        let again = migrate(serde_json::json!({
+            "version": SCHEMA_VERSION,
+            "settings": { "github": { "pollSeconds": 1 }, "sourceControl": { "pollSeconds": 2 } }
+        }))
+        .unwrap();
+        assert_eq!(again["settings"]["sourceControl"]["pollSeconds"], 2);
+        assert!(again["settings"].get("github").is_none());
+    }
+
+    #[test]
     fn load_removes_only_retired_gemini_cli_state() {
         let value = serde_json::json!({
             "version": SCHEMA_VERSION,
@@ -323,7 +388,7 @@ mod tests {
         assert_eq!(settings["agentProfiles"][0]["command"], "agy");
         assert!(settings["defaultAgentId"].is_null());
         assert_eq!(settings["aiCommit"]["enabled"], false);
-        assert_eq!(settings["github"]["aiEnabled"], false);
+        assert_eq!(settings["sourceControl"]["aiEnabled"], false);
         assert_eq!(
             settings["usageProviders"],
             serde_json::json!([{ "provider": "grok" }])

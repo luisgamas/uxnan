@@ -160,7 +160,8 @@ pub async fn worktree_create(
             code: "GIT_EXEC_FAILED".into(),
         })?;
 
-    // 3. Configurar push.autoSetupRemote
+    // 3. No git configuration is written: a new branch is published on its
+    //    first push (`git push -u <remote> HEAD`, see 02c §2 step 3)
     // 4. Persistir metadatos via Serde
     let mut repos = state.repos.write().await;
     // ... actualizar estado y guardar a disco ...
@@ -476,7 +477,7 @@ El CLI de git se usa cuando `git2` tiene limitaciones o no soporta la operacion:
 
 - **Worktree add/remove/list**: libgit2 tiene soporte limitado para worktrees
 - **Fetch**: Autenticacion compleja (SSH keys, credential helpers) es mas robusta con git CLI
-- **Push**: Misma razon que fetch; ademas maneja push.autoSetupRemote
+- **Push**: Misma razon que fetch; a branch with no upstream is published with `push -u <remote> HEAD` (no `push.autoSetupRemote`)
 - **Operaciones avanzadas**: Rebase, cherry-pick, merge con estrategias
 
 #### Ejecucion Async de CLI

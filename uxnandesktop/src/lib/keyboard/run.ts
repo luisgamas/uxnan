@@ -122,8 +122,8 @@ export function runAppAction(id: string, opts: RunActionOpts = {}): boolean {
     // the dock toggle's job, so pressing one twice never hides what you asked for.
     case "dockFiles":
     case "dockGit":
-    case "dockGithub": {
-      const surface = id === "dockFiles" ? "files" : id === "dockGit" ? "git" : "github";
+    case "dockSource": {
+      const surface = id === "dockFiles" ? "files" : id === "dockGit" ? "git" : "source";
       if (!dock.has(surface)) return false;
       dock.show(surface);
       return true;

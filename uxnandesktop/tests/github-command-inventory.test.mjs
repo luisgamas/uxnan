@@ -17,7 +17,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const inventory = JSON.parse(
   fs.readFileSync(path.join(ROOT, "tests", "github-command-inventory.json"), "utf8"),
 );
-const source = fs.readFileSync(path.join(ROOT, "src-tauri", "src", "github.rs"), "utf8");
+const source = fs.readFileSync(path.join(ROOT, "src-tauri", "src", "source", "github.rs"), "utf8");
 
 /** The public async surface of github.rs — every one of these shells out to gh. */
 const publicFns = [...source.matchAll(/^pub async fn (\w+)/gm)].map((m) => m[1]);

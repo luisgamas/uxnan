@@ -1,0 +1,107 @@
+{
+  "$comment": "Frozen capture of a real GitLab REST response (the body `glab api` prints) for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/gitlab-org%2Fcli/issues/8836",
+  "capturedFrom": "gitlab-org/cli",
+  "capturedAt": "2026-12-05",
+  "sanitized": [
+    "description bodies replaced with (redacted)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payload": {
+    "id": 213228653,
+    "iid": 8836,
+    "project_id": 34675721,
+    "title": "Work items: `features` output shape and opt-in flags for `view` and `list`",
+    "description": "(redacted)",
+    "state": "opened",
+    "created_at": "2026-12-04T15:27:03.564Z",
+    "updated_at": "2026-12-04T20:49:56.369Z",
+    "closed_at": null,
+    "closed_by": null,
+    "labels": [
+      "Category:Team Planning",
+      "automation:quick-win-judged",
+      "category:gitlab cli",
+      "devops::plan",
+      "feature::enhancement",
+      "group::work items",
+      "section::dev",
+      "type::feature",
+      "workflow::planning breakdown"
+    ],
+    "milestone": {
+      "id": 7324679,
+      "iid": 146,
+      "group_id": 9970,
+      "title": "19.8",
+      "description": "(redacted)",
+      "state": "active",
+      "created_at": "2026-03-03T23:00:08.470Z",
+      "updated_at": "2026-03-03T23:00:08.470Z",
+      "due_date": "2027-01-08",
+      "start_date": "2026-12-12",
+      "expired": false,
+      "web_url": "https://gitlab.com/groups/gitlab-org/-/milestones/146"
+    },
+    "assignees": [],
+    "author": {
+      "id": 12977570,
+      "username": "msaleiko",
+      "public_email": "redacted@example.invalid",
+      "name": "Marc Saleiko",
+      "state": "active",
+      "locked": false,
+      "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/12977570/avatar.png?v=1796477959",
+      "web_url": "https://gitlab.com/msaleiko"
+    },
+    "type": "ISSUE",
+    "assignee": null,
+    "user_notes_count": 3,
+    "merge_requests_count": 0,
+    "upvotes": 0,
+    "downvotes": 0,
+    "start_date": null,
+    "due_date": null,
+    "confidential": false,
+    "discussion_locked": null,
+    "issue_type": "issue",
+    "web_url": "https://gitlab.com/gitlab-org/cli/-/work_items/8836",
+    "time_stats": {
+      "time_estimate": 0,
+      "total_time_spent": 0,
+      "human_time_estimate": null,
+      "human_total_time_spent": null
+    },
+    "task_completion_status": {
+      "count": 5,
+      "completed_count": 0
+    },
+    "weight": null,
+    "blocking_issues_count": 0,
+    "has_tasks": false,
+    "_links": {
+      "self": "https://gitlab.com/api/v4/projects/34675721/issues/8836",
+      "notes": "https://gitlab.com/api/v4/projects/34675721/issues/8836/notes",
+      "award_emoji": "https://gitlab.com/api/v4/projects/34675721/issues/8836/award_emoji",
+      "project": "https://gitlab.com/api/v4/projects/34675721",
+      "closed_as_duplicate_of": null
+    },
+    "references": {
+      "short": "#8836",
+      "relative": "#8836",
+      "full": "gitlab-org/cli#8836"
+    },
+    "severity": "UNKNOWN",
+    "subscribed": false,
+    "moved_to_id": null,
+    "imported": false,
+    "imported_from": "none",
+    "service_desk_reply_to": null,
+    "epic_iid": null,
+    "epic": null,
+    "iteration": null,
+    "health_status": null,
+    "lock_version": 0
+  }
+}

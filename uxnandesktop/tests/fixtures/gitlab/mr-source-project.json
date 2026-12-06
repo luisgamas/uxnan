@@ -1,0 +1,73 @@
+{
+  "$comment": "Frozen capture of a real GitLab REST response (the body `glab api` prints) for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/66686118",
+  "capturedFrom": "gitlab-org/editor-extensions/gitlab-lsp",
+  "capturedAt": "2026-12-05",
+  "sanitized": [
+    "description bodies replaced with (redacted)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payload": {
+    "id": 66686118,
+    "description": "(redacted)",
+    "name": "GitLab Language Server Community Fork",
+    "name_with_namespace": "GitLab Community / GitLab.org / editor-extensions / GitLab Language Server Community Fork",
+    "path": "gitlab-lsp",
+    "path_with_namespace": "gitlab-community/gitlab-org/editor-extensions/gitlab-lsp",
+    "created_at": "2025-01-31T08:48:30.789Z",
+    "default_branch": "main",
+    "tag_list": [],
+    "topics": [],
+    "ssh_url_to_repo": "redacted@example.invalid:gitlab-community/gitlab-org/editor-extensions/gitlab-lsp.git",
+    "http_url_to_repo": "https://gitlab.com/gitlab-community/gitlab-org/editor-extensions/gitlab-lsp.git",
+    "web_url": "https://gitlab.com/gitlab-community/gitlab-org/editor-extensions/gitlab-lsp",
+    "readme_url": "https://gitlab.com/gitlab-community/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/README.md",
+    "forks_count": 0,
+    "avatar_url": null,
+    "star_count": 2,
+    "last_activity_at": "2026-12-05T16:17:20.540Z",
+    "visibility": "public",
+    "namespace": {
+      "id": 101563546,
+      "name": "editor-extensions",
+      "path": "editor-extensions",
+      "kind": "group",
+      "full_path": "gitlab-community/gitlab-org/editor-extensions",
+      "parent_id": 103731468,
+      "avatar_url": null,
+      "web_url": "https://gitlab.com/groups/gitlab-community/gitlab-org/editor-extensions"
+    },
+    "forked_from_project": {
+      "id": 46519181,
+      "description": "(redacted)",
+      "name": "GitLab Language Server",
+      "name_with_namespace": "GitLab.org / editor-extensions / GitLab Language Server",
+      "path": "gitlab-lsp",
+      "path_with_namespace": "gitlab-org/editor-extensions/gitlab-lsp",
+      "created_at": "2023-06-01T21:28:00.065Z",
+      "default_branch": "main",
+      "tag_list": [],
+      "topics": [],
+      "ssh_url_to_repo": "redacted@example.invalid:gitlab-org/editor-extensions/gitlab-lsp.git",
+      "http_url_to_repo": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp.git",
+      "web_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp",
+      "readme_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/README.md",
+      "forks_count": 176,
+      "avatar_url": null,
+      "star_count": 49,
+      "last_activity_at": "2026-12-05T22:09:37.198Z",
+      "visibility": "public",
+      "namespace": {
+        "id": 67713089,
+        "name": "editor-extensions",
+        "path": "editor-extensions",
+        "kind": "group",
+        "full_path": "gitlab-org/editor-extensions",
+        "parent_id": 9970,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/groups/gitlab-org/editor-extensions"
+      }
+    }
+  }
+}

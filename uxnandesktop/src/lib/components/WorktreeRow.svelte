@@ -12,7 +12,8 @@
   import { app } from "$lib/state/app.svelte";
   import { isLocalTarget } from "$lib/target";
   import { unread } from "$lib/state/unread.svelte";
-  import { github } from "$lib/state/github.svelte";
+  import { sourceControl } from "$lib/state/source.svelte";
+  import { PRESENTATION, changeRef } from "$lib/source/presentation";
   import { terminals } from "$lib/state/terminals.svelte";
   import { dock } from "$lib/state/dock.svelte";
   import { resolveAgentDisplay, resolveAgentView } from "$lib/state/agentDisplay";
@@ -96,9 +97,10 @@
   const hintText = $derived(
     identity.hint ? formatWorktreeHint(identity.hint, (k, p) => i18n.t(k, p)) : "",
   );
-  // The cached GitHub PR for this worktree's branch (for the sidebar-card badge),
-  // colored by its CI checks. Cheap: read from the store's per-path cache.
-  const prBadge = $derived(github.contextFor(row.path)?.pr ?? null);
+  // The cached change request for this worktree's branch (for the sidebar-card
+  // badge), colored by its CI checks. Cheap: read from the store's per-path cache.
+  const sourceCtx = $derived(sourceControl.contextFor(row.path));
+  const prBadge = $derived(sourceCtx?.changeRequest ?? null);
   const status = $derived(projects.status(row.path));
   const hasUnread = $derived(unread.has(row.path));
   // Is this space finished? `done`/`abandoned` earn a chip and a quieter row —
@@ -316,7 +318,7 @@
     {#if prBadge}
       <div class="flex flex-col gap-0.5 border-t border-border/50 pt-2">
         <div class="flex items-center gap-1.5">
-          <Icon icon={GitPullRequestIcon}
+          <Icon icon={sourceCtx?.provider ? PRESENTATION[sourceCtx.provider].changeIcon : GitPullRequestIcon}
             class={cn(
               cn(icon.status, "shrink-0"),
               prBadge.checks.state === "failure"
@@ -328,10 +330,10 @@
                     : "text-emerald-500",
             )}
           />
-          <span class={cn("shrink-0 tabular-nums", text.meta)}>#{prBadge.number}</span>
+          <span class={cn("shrink-0 tabular-nums", text.meta)}>{changeRef(sourceCtx?.provider, prBadge.number)}</span>
           {#if prBadge.isDraft}
             <span class={cn("shrink-0 text-muted-foreground", text.indicator)}>
-              {i18n.t("github.pr.draft")}
+              {i18n.t("source.pr.draft")}
             </span>
           {/if}
         </div>
@@ -543,7 +545,7 @@
                     </TooltipSimple>
                   {/if}
                   {#if prBadge}
-                    <TooltipSimple title={i18n.t("github.panel.openPr", { n: prBadge.number })}>
+                    <TooltipSimple title={i18n.t("source.panel.openPr", { n: prBadge.number })}>
                       {#snippet children(tp2)}
                         <!-- The number rides with the icon: knowing there *is* a
                              PR was never the useful half — knowing *which* is. -->

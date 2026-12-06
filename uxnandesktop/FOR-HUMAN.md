@@ -9,7 +9,21 @@ only this checklist and the inline `FOR-HUMAN:` markers describing what's needed
 
 ## Open items
 
-_Nothing open._ Agent marks are **favicon-first by design**: a catalog entry
+- [ ] **GitLab sandbox + signed-in `glab` for live validation** (GitLab support).
+      **What:** a GitLab account signed in to `glab` (`glab auth login`) on gitlab.com —
+      and, if self-hosted support is to be claimed as validated, on one self-hosted
+      instance with a separate SSH host — plus a disposable sandbox project in a
+      subgroup with a fork, approvals and a protected branch. **Where:** nothing is
+      stored in the repo; the account lives in `glab`'s own keyring. **Config:** run
+      `node scripts/gitlab/capture-fixtures.mjs` signed in to re-capture the fixtures
+      that are modeled today (notes, discussions, labels, members, job logs, a
+      signed-in `glab auth status`), then exercise the writes once (create, comment,
+      approve, rebase, draft/ready, auto-merge on/off, head-guarded merge, issue
+      create/close/reopen, pipeline retry/cancel) — the code-side suite is the
+      `FOR-DEV.md` item *Live validation against a signed-in account*. Inline marker:
+      `src-tauri/src/source/gitlab/fixture_tests.rs`.
+
+Agent marks are **favicon-first by design**: a catalog entry
 carries a `favicon` domain, the backend fetches it once per app run and inlines
 it, and only four flagship marks ship as assets (`claudecode`, `codex`,
 `openclaude`, `zero`). Adding an SVG for the rest is deliberately **not** wanted

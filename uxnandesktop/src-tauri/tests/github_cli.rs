@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use uxnan_desktop_lib::error::AppError;
-use uxnan_desktop_lib::github;
+use uxnan_desktop_lib::source::{self, github};
 
 // ---------------------------------------------------------------------------
 // harness
@@ -189,12 +189,12 @@ fn stage(tmp: &tempfile::TempDir, id: &str) -> (PathBuf, String) {
 
 fn github_err(result: Result<impl std::fmt::Debug, AppError>) -> String {
     match result {
-        Err(AppError::Github(msg)) => msg,
-        other => panic!("expected AppError::Github, got {other:?}"),
+        Err(AppError::Source(msg)) => msg,
+        other => panic!("expected AppError::Source, got {other:?}"),
     }
 }
 
-fn merge_opts(json: serde_json::Value) -> github::PrMergeOptions {
+fn merge_opts(json: serde_json::Value) -> source::MergeOptions {
     serde_json::from_value(json).expect("merge options")
 }
 
@@ -277,7 +277,7 @@ async fn pr_create_returns_the_new_urls_from_stdout() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (shim, work) = stage(&tmp, "create-success");
     let _guard = use_path(&shim);
-    let opts: github::PrCreateOptions = serde_json::from_str(
+    let opts: source::ChangeRequestCreateOptions = serde_json::from_str(
         r#"{"title":"Exercise the merge surface","body":"b","base":"main","head":"feat/x"}"#,
     )
     .expect("create options");
@@ -290,7 +290,7 @@ async fn pr_create_with_no_commits_surfaces_the_graphql_refusal() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (shim, work) = stage(&tmp, "create-no-commits");
     let _guard = use_path(&shim);
-    let opts: github::PrCreateOptions =
+    let opts: source::ChangeRequestCreateOptions =
         serde_json::from_str(r#"{"title":"t","body":"b","base":"main","head":"feat/empty"}"#)
             .expect("create options");
     let msg = github_err(github::pr_create(&work, opts).await);
@@ -366,11 +366,12 @@ async fn neutral_work_item_number_resolves_through_the_shared_endpoint() {
         .expect("origin");
     let _guard = use_path_with_git(&shim);
 
-    let kind = github::work_item_kind(work.to_string_lossy().as_ref(), "42")
+    // Through the neutral layer: `origin` resolves to GitHub, which asks gh.
+    let kind = source::item_kind(work.to_string_lossy().as_ref(), "42")
         .await
         .expect("number resolves");
 
-    assert_eq!(kind, github::WorkItemKind::Pr);
+    assert_eq!(kind, source::ItemKind::Change);
     let args = std::fs::read_to_string(shim.join("gh-args.txt")).expect("args recorded");
     assert!(
         args.contains("api --hostname github.com repos/team/sample/issues/42"),
@@ -430,7 +431,7 @@ async fn status_falls_back_to_prose_on_a_gh_without_json_auth_status() {
     }
     let _guard = use_path(&shim);
     let status = github::status().await;
-    assert!(status.gh_installed);
+    assert!(status.cli_installed);
     assert!(
         status.authenticated,
         "prose fallback must still sign in: {status:?}"
@@ -473,12 +474,12 @@ async fn a_missing_gh_degrades_cleanly_everywhere() {
     std::fs::create_dir_all(&work).expect("work dir");
     let _guard = use_path(&empty);
     let status = github::status().await;
-    assert!(!status.gh_installed);
+    assert!(!status.cli_installed);
     assert!(!status.authenticated);
     assert!(status.message.is_some(), "the connect state needs its hint");
     // A direct call without the probe still fails as a github error, not a hang.
     let result = github::pr_list(work.to_string_lossy().as_ref(), "open", None, 50).await;
-    assert!(matches!(result, Err(AppError::Github(_))), "got {result:?}");
+    assert!(matches!(result, Err(AppError::Source(_))), "got {result:?}");
 }
 
 #[tokio::test]

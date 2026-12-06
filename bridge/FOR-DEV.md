@@ -483,6 +483,13 @@ push validation (FOR-HUMAN).
 
 ## Handlers
 
+- [ ] **`git/createPr` is GitHub-only.** It runs `gh pr create`, so the phone cannot
+      open a merge request on a GitLab project (the desktop can, through its
+      provider-neutral layer). **Where:** `src/git/git-service.ts` `createPr` — resolve
+      the provider from `origin` the way `uxnandesktop/src-tauri/src/source/` does and
+      run `glab api … merge_requests` for GitLab. **Why deferred:** the desktop's
+      GitLab support landed first; the phone has no GitLab-aware screen yet.
+
 - [ ] **Checkpoints on an unborn branch** — `capture` requires at least one commit
       (no HEAD → `-32003`). Support checkpoints on an unborn branch if a use case
       appears. Low priority.

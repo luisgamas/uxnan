@@ -34,7 +34,7 @@ describe('DirectoryPicker GitHub import', () => {
       commands: {
         browse_dirs: () => ({ path: ROOT, parent: 'C:/', isRepo: false, entries: [] }),
         browse_set_watch: () => undefined,
-        github_clone: ({ dest }) => dest,
+        source_clone: ({ dest }) => dest,
         repo_add: () => repo,
         worktree_list: () => [main],
         git_repo_status: () => ({ branch: 'main', dirty: 0, ahead: 0, behind: 0, isRepo: true }),
@@ -52,7 +52,8 @@ describe('DirectoryPicker GitHub import', () => {
     await user.click(screen.getByRole('button', { name: 'Clone and add' }));
     await until(() => app.repos.length === 1, { label: 'cloned project registration' });
 
-    expect(backend.lastCallTo('github_clone')?.args).toEqual({
+    expect(backend.lastCallTo('source_clone')?.args).toEqual({
+      provider: 'github',
       repo: 'team/sample',
       dest: CLONED,
     });

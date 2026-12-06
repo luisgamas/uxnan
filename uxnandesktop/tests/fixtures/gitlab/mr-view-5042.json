@@ -1,0 +1,212 @@
+{
+  "$comment": "Frozen capture of a real GitLab REST response (the body `glab api` prints) for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/gitlab-org%2Feditor-extensions%2Fgitlab-lsp/merge_requests/5042",
+  "capturedFrom": "gitlab-org/editor-extensions/gitlab-lsp",
+  "capturedAt": "2026-12-05",
+  "sanitized": [
+    "description bodies replaced with (redacted)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payload": {
+    "id": 580417045,
+    "iid": 5042,
+    "project_id": 46519181,
+    "title": "refactor(sandbox): share command-denials header with TUI",
+    "description": "(redacted)",
+    "state": "opened",
+    "created_at": "2026-12-03T06:03:51.861Z",
+    "updated_at": "2026-12-04T13:17:42.853Z",
+    "merged_by": null,
+    "merge_user": null,
+    "merged_at": null,
+    "closed_by": null,
+    "closed_at": null,
+    "target_branch": "main",
+    "source_branch": "3770-share-command-denials-note-header",
+    "user_notes_count": 19,
+    "upvotes": 0,
+    "downvotes": 0,
+    "author": {
+      "id": 44137089,
+      "username": "sumitsinghpatel2027",
+      "public_email": "redacted@example.invalid",
+      "name": "Sumit Singh",
+      "state": "active",
+      "locked": false,
+      "avatar_url": "https://secure.gravatar.com/avatar/2e1b23d8f29cf00df300bfcd89dfd0eca845a9efb6b413ed588297a32de1680a?s=80&d=identicon",
+      "web_url": "https://gitlab.com/sumitsinghpatel2027",
+      "bot": false
+    },
+    "assignees": [
+      {
+        "id": 44137089,
+        "username": "sumitsinghpatel2027",
+        "public_email": "redacted@example.invalid",
+        "name": "Sumit Singh",
+        "state": "active",
+        "locked": false,
+        "avatar_url": "https://secure.gravatar.com/avatar/2e1b23d8f29cf00df300bfcd89dfd0eca845a9efb6b413ed588297a32de1680a?s=80&d=identicon",
+        "web_url": "https://gitlab.com/sumitsinghpatel2027"
+      }
+    ],
+    "assignee": {
+      "id": 44137089,
+      "username": "sumitsinghpatel2027",
+      "public_email": "redacted@example.invalid",
+      "name": "Sumit Singh",
+      "state": "active",
+      "locked": false,
+      "avatar_url": "https://secure.gravatar.com/avatar/2e1b23d8f29cf00df300bfcd89dfd0eca845a9efb6b413ed588297a32de1680a?s=80&d=identicon",
+      "web_url": "https://gitlab.com/sumitsinghpatel2027"
+    },
+    "reviewers": [
+      {
+        "id": 12641559,
+        "username": "dbernardi",
+        "public_email": "",
+        "name": "Dylan Bernardi",
+        "state": "active",
+        "locked": false,
+        "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/12641559/avatar.png?v=1796428803",
+        "web_url": "https://gitlab.com/dbernardi"
+      },
+      {
+        "id": 21826781,
+        "username": "GitLabDuo",
+        "public_email": null,
+        "name": "GitLab Duo",
+        "state": "active",
+        "locked": false,
+        "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/21826781/duo-bot.png?v=1795174401",
+        "web_url": "https://gitlab.com/GitLabDuo"
+      }
+    ],
+    "source_project_id": 66686118,
+    "target_project_id": 46519181,
+    "labels": [
+      "1st contribution",
+      "Community contribution",
+      "automation:ml",
+      "backend",
+      "devops::ai clients",
+      "group::developer clients",
+      "linked-issue",
+      "maintenance::refactor",
+      "section::ai",
+      "type::maintenance",
+      "workflow::ready for review"
+    ],
+    "draft": false,
+    "imported": false,
+    "imported_from": "none",
+    "work_in_progress": false,
+    "milestone": null,
+    "merge_when_pipeline_succeeds": false,
+    "merge_status": "unchecked",
+    "detailed_merge_status": "unchecked",
+    "merge_after": null,
+    "sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+    "merge_commit_sha": null,
+    "squash_commit_sha": null,
+    "discussion_locked": null,
+    "should_remove_source_branch": null,
+    "force_remove_source_branch": true,
+    "prepared_at": "2026-12-03T06:03:54.197Z",
+    "allow_collaboration": true,
+    "allow_maintainer_to_push": true,
+    "reference": "!5042",
+    "references": {
+      "short": "!5042",
+      "relative": "!5042",
+      "full": "gitlab-org/editor-extensions/gitlab-lsp!5042"
+    },
+    "web_url": "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/merge_requests/5042",
+    "time_stats": {
+      "time_estimate": 0,
+      "total_time_spent": 0,
+      "human_time_estimate": null,
+      "human_total_time_spent": null
+    },
+    "squash": true,
+    "squash_on_merge": true,
+    "task_completion_status": {
+      "count": 4,
+      "completed_count": 1
+    },
+    "has_conflicts": false,
+    "blocking_discussions_resolved": true,
+    "approvals_before_merge": null,
+    "subscribed": false,
+    "changes_count": "11",
+    "latest_build_started_at": "2026-12-04T12:12:09.888Z",
+    "latest_build_finished_at": null,
+    "first_deployed_to_production_at": null,
+    "pipeline": {
+      "id": 3153387201,
+      "iid": 582,
+      "project_id": 66686118,
+      "sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+      "ref": "3770-share-command-denials-note-header",
+      "status": "failed",
+      "source": "merge_request_event",
+      "created_at": "2026-12-04T12:12:07.467Z",
+      "updated_at": "2026-12-04T12:29:52.781Z",
+      "web_url": "https://gitlab.com/gitlab-community/gitlab-org/editor-extensions/gitlab-lsp/-/pipelines/3153387201"
+    },
+    "head_pipeline": {
+      "id": 3153387201,
+      "iid": 582,
+      "project_id": 66686118,
+      "sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+      "ref": "3770-share-command-denials-note-header",
+      "status": "failed",
+      "source": "merge_request_event",
+      "created_at": "2026-12-04T12:12:07.467Z",
+      "updated_at": "2026-12-04T12:29:52.781Z",
+      "web_url": "https://gitlab.com/gitlab-community/gitlab-org/editor-extensions/gitlab-lsp/-/pipelines/3153387201",
+      "before_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+      "tag": false,
+      "yaml_errors": null,
+      "user": {
+        "id": 44137089,
+        "username": "sumitsinghpatel2027",
+        "public_email": "redacted@example.invalid",
+        "name": "Sumit Singh",
+        "state": "active",
+        "locked": false,
+        "avatar_url": "https://secure.gravatar.com/avatar/2e1b23d8f29cf00df300bfcd89dfd0eca845a9efb6b413ed588297a32de1680a?s=80&d=identicon",
+        "web_url": "https://gitlab.com/sumitsinghpatel2027"
+      },
+      "started_at": "2026-12-04T12:12:09.888Z",
+      "finished_at": "2026-12-04T12:29:52.766Z",
+      "committed_at": null,
+      "duration": 1060,
+      "queued_duration": 2,
+      "coverage": null,
+      "detailed_status": {
+        "icon": "status_failed",
+        "text": "Failed",
+        "label": "failed",
+        "group": "failed",
+        "tooltip": "failed",
+        "has_details": true,
+        "details_path": "/gitlab-community/gitlab-org/editor-extensions/gitlab-lsp/-/pipelines/3153387201",
+        "illustration": null,
+        "favicon": "/assets/ci_favicons/favicon_status_failed-9ed167f3b1cba76c526b65b612016a8b0d974b29d7dcf624cde08f72c9306385.png"
+      },
+      "archived": false
+    },
+    "diff_refs": {
+      "base_sha": "7244b25a7afcac2c50b42491ceaec49cba693972",
+      "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
+      "start_sha": "82ec44ab3b81f62ed792d7e07e6a7df6ab117094"
+    },
+    "merge_error": null,
+    "first_contribution": true,
+    "lock_version": 0,
+    "user": {
+      "can_merge": false
+    }
+  }
+}

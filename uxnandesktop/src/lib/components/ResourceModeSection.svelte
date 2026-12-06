@@ -68,7 +68,7 @@
 
   /** One line of the effects view. */
   interface EffectLine {
-    key: OverridableKey | "reconcile" | "github" | "usage" | "hiddenTerminalRenderers";
+    key: OverridableKey | "reconcile" | "source" | "usage" | "hiddenTerminalRenderers";
     label: string;
     value: string;
     overridden: boolean;
@@ -106,12 +106,12 @@
       overridden: false,
     },
     {
-      key: "github",
-      label: i18n.t("resourceMode.effect.github"),
+      key: "source",
+      label: i18n.t("resourceMode.effect.source"),
       value:
-        caps.githubPollFactor > 1
-          ? i18n.t("resourceMode.effect.intervalRelaxed", { factor: caps.githubPollFactor })
-          : caps.githubPollFactor < 1
+        caps.sourcePollFactor > 1
+          ? i18n.t("resourceMode.effect.intervalRelaxed", { factor: caps.sourcePollFactor })
+          : caps.sourcePollFactor < 1
             ? i18n.t("resourceMode.effect.intervalFresher")
             : i18n.t("resourceMode.effect.intervalNormal"),
       overridden: false,

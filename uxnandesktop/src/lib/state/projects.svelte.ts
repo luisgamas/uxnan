@@ -14,8 +14,8 @@ import {
   branchList,
   fsPathExists,
   gitWatchRepos,
-  githubIssueDevelop,
-  githubPrCheckout,
+  sourceWorkItemDevelop,
+  sourceChangeCheckout,
   ptyWrite,
   repoAdd,
   repoRemove,
@@ -34,6 +34,7 @@ import type {
   AgentProfile,
   BranchCleanup,
   BranchList,
+  ItemKind,
   QuickCommand,
   RepoData,
   SidebarGroupBy,
@@ -113,6 +114,7 @@ import {
 import { resourceMode } from "$lib/state/resourceMode.svelte";
 import { toast, toastError } from "$lib/toast";
 import { i18n } from "$lib/i18n";
+import { sourceText } from "$lib/source/presentation";
 import { sessions } from "$lib/state/sessions.svelte";
 
 /** The expectation a project mutation is fenced with: this machine's, or for a
@@ -1739,22 +1741,31 @@ class ProjectsStore {
     }
   }
 
-  /** Materialize a pull request or issue as a worktree and land it through the
-   *  same adoption path as manual creation. Returns the canonical path so a
-   *  launcher can open its selected terminals/agents after creation. */
-  async createGitHubWorktree(
+  /** Materialize a change request or work item as a worktree and land it
+   *  through the same adoption path as manual creation. A checked-out change
+   *  request tracks its head (a fork's included), so pushing from it updates
+   *  the request; when that is not possible the user is told at once rather
+   *  than at their first push. Returns the canonical path so a launcher can
+   *  open its selected terminals/agents after creation. */
+  async createSourceWorktree(
     repoId: string,
-    kind: "pr" | "issue",
+    kind: ItemKind,
     number: number,
     branch: string,
     agentId?: string | null,
   ): Promise<string | null> {
     this.error = null;
     try {
-      const created =
-        kind === "pr"
-          ? await githubPrCheckout(repoId, String(number), branch)
-          : await githubIssueDevelop(repoId, String(number), branch);
+      let created: WorktreeEntry;
+      if (kind === "change") {
+        const checkout = await sourceChangeCheckout(repoId, String(number), branch);
+        created = checkout.worktree;
+        if (!checkout.canPush) {
+          toast.warning(sourceText(null).t("source.checkout.readOnly"));
+        }
+      } else {
+        created = await sourceWorkItemDevelop(repoId, String(number), branch);
+      }
       await this.adoptWorktree(repoId, created, agentId);
       return created.path;
     } catch (e) {
@@ -1767,9 +1778,9 @@ class ProjectsStore {
    *  list, make it the active context, and launch an agent into it. Its status
    *  badge hydrates in the background so unrelated worktrees cannot delay the
    *  launch. Shared by
-   *  [`createWorktree`] and the GitHub PR-checkout / issue-develop flows, which
+   *  [`createWorktree`] and the change-request checkout / work-item flows, which
    *  build their worktree on the backend but must land in exactly the same state
-   *  — otherwise a GitHub-created worktree arrives with no agent, unlike every
+   *  — otherwise a provider-born worktree arrives with no agent, unlike every
    *  other one.
    *
    *  `agentId`: a specific agent id, `null` for none, or `undefined` to fall back
@@ -1923,7 +1934,7 @@ class ProjectsStore {
     this.stampActive(path);
     // Activating a workspace (a worktree/project click) returns to the normal
     // terminal view: close the inline GitHub view if it was open.
-    app.closeGithub();
+    app.closeSource();
   }
 
   /** Open a terminal in `path`'s workspace (and switch to it). An optional
@@ -1959,7 +1970,10 @@ class ProjectsStore {
    *  own bridge** (`02g` §5.18), so it is refused while that host has none
    *  connected — this machine's bridge cannot work in another machine's
    *  folder. */
-  openChatAt(pathOrKey: string, opts: { threadId?: string; agentId?: string } = {}): void {
+  openChatAt(
+    pathOrKey: string,
+    opts: { threadId?: string; agentId?: string; draft?: string } = {},
+  ): void {
     const { path, target } = this.locate(pathOrKey);
     if (!bridges.offersChat(target)) return;
     this.activeWorktreePath = path;

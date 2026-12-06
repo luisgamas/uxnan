@@ -18,7 +18,7 @@ import { diagnosticsLog, termBuffersSet } from '$lib/api';
 import { renameOn } from '$lib/fsRouter';
 import { sessions } from '$lib/state/sessions.svelte';
 import { inheritedCwd } from '$lib/terminalCwd';
-import { keyTarget, parseWorkspaceKey } from '$lib/pathid';
+import { keyTarget, parseWorkspaceKey, samePath } from '$lib/pathid';
 import { isLocalTarget, LOCAL_TARGET, sshHostId, type TargetId } from '$lib/target';
 import { registerExternalChangeNotifier } from '$lib/state/externalChangeRegistry';
 import { registerFlush } from '$lib/state/flushRegistry';
@@ -1433,13 +1433,16 @@ class TerminalStore {
   /** Open a chat tab (a conversation the bridge drives) in `cwd`. With a
    *  `threadId` it shows that thread — focusing the tab already showing it, if
    *  any; without one it opens the new-chat setup, with `agentId`
-   *  preselected. Returns the tab id. */
+   *  preselected and `draft` already in its composer (sent only when the
+   *  person sends it). Returns the tab id. */
   openChat(opts: {
     cwd: string;
     /** The machine whose bridge holds it; absent = this one. */
     target?: TargetId;
     threadId?: string;
     agentId?: string;
+    /** The first message, typed for the person but not sent. */
+    draft?: string;
     workspace?: string;
     groupId?: string;
   }): string {
@@ -1465,9 +1468,26 @@ class TerminalStore {
       ...(opts.target && !isLocalTarget(opts.target) ? { target: opts.target } : {}),
       ...(opts.threadId ? { threadId: opts.threadId } : {}),
       ...(opts.agentId ? { agentId: opts.agentId } : {}),
+      ...(opts.draft && !opts.threadId ? { draft: opts.draft } : {}),
     };
     this.insertTab(tab, opts.groupId);
     return id;
+  }
+
+  /** The chat tab bound to a thread whose folder is `cwd` on this machine —
+   *  the conversation already running in that worktree — or null. */
+  chatTabIn(cwd: string): { tabId: string; threadId: string; workspace: string } | null {
+    for (const { tab, workspace } of this.tabsWithWorkspace()) {
+      if (
+        tab.kind === 'chat' &&
+        tab.threadId &&
+        isLocalTarget(tab.target ?? LOCAL_TARGET) &&
+        samePath(tab.cwd, cwd)
+      ) {
+        return { tabId: tab.id, threadId: tab.threadId, workspace };
+      }
+    }
+    return null;
   }
 
   /** Open the Conversations tab (focusing the one already open for that

@@ -381,7 +381,7 @@ Detailed docs live in [`docs/`](./docs/):
 [control API reference (every entry, generated)](./docs/control-api-reference.md) ·
 [integrated browser](./docs/browser.md) ·
 [keyboard shortcuts](./docs/keyboard.md) ·
-[GitHub integration](./docs/github.md) ·
+[GitHub and GitLab](./docs/source-providers.md) ·
 [GitHub validation status](./docs/github-validation.md) ·
 [GitHub sandbox runbook](./docs/github-sandbox-runbook.md) ·
 [pets (animated companions)](./docs/pets.md) ·

@@ -6,7 +6,7 @@ what is validated **against faithful stand-ins**, and what is honestly still
 status live next to it:
 
 - **Command inventory** — [`../tests/github-command-inventory.json`](../tests/github-command-inventory.json):
-  every `gh` invocation `src-tauri/src/github.rs` can run (read vs mutation,
+  every `gh` invocation `src-tauri/src/source/github.rs` can run (read vs mutation,
   confirmation, scopes, parser, UI consumer, validation evidence), checked
   against the source by `tests/github-command-inventory.test.mjs`.
 - **Captured real fixtures** — [`../tests/fixtures/github/`](../tests/fixtures/github/):

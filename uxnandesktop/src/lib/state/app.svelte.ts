@@ -87,17 +87,17 @@ export type SettingsSection =
   | "browser"
   | "openWith"
   | "git"
-  | "github"
+  | "source"
   | "hosts"
   | "bridge"
   | "resources"
   | "diagnostics"
   | "updates";
 
-/** A pane in the inline GitHub view (opened per-project from a project card).
- *  Overview + Settings were removed: Settings moved to the main Settings dialog
- *  (the `"github"` section) and Overview is gone. */
-export type GithubSection = "pulls" | "issues" | "actions";
+/** A pane in the inline source view (opened per-project from a project card):
+ *  change requests, work items, pipelines. Its settings live in the main
+ *  Settings dialog (the `"source"` section). */
+export type SourceSection = "changes" | "workItems" | "pipelines";
 
 /** Which pane the Automations screen shows (spec `02f` §6). */
 export type AutomationsSection =
@@ -130,13 +130,13 @@ class AppStore {
   orchestrationOpen = $state(false);
   /** Which Settings pane is shown (deep-linked via `openSettings`). */
   settingsSection = $state<SettingsSection>("appearance");
-  /** Whether the inline GitHub view is showing (it replaces the center + right
-   *  panels for the project selected in `github.sectionRepoPath`, leaving the left
+  /** Whether the inline source view is showing (it replaces the center + right
+   *  panels for the project selected in `source.sectionRepoPath`, leaving the left
    *  sidebar and the browser panel in place). Opened per-project from a project
    *  card's ⋯ menu; closed by its close button or by activating a workspace. */
-  githubInline = $state(false);
-  /** Which GitHub pane the inline view shows (pulls / issues / actions). */
-  githubSection = $state<GithubSection>("pulls");
+  sourceInline = $state(false);
+  /** Which source pane the inline view shows (pulls / issues / actions). */
+  sourceSection = $state<SourceSection>("changes");
   /** Whether the Automations screen is open. Like Settings it is a
    *  full-screen overlay over the still-mounted body, so no terminal or PTY is
    *  torn down while the user is in it. */
@@ -207,18 +207,18 @@ class AppStore {
     this.settingsOpen = true;
   }
 
-  /** Open the inline GitHub view on `section` (pulls / issues / actions). The repo
-   *  it acts on is whatever the caller has selected via `github.selectSectionRepo`
+  /** Open the inline source view on `section` (pulls / issues / actions). The repo
+   *  it acts on is whatever the caller has selected via `source.selectSectionRepo`
    *  (the project card does this before calling), so this stays free of a direct
    *  github-store import. */
-  openGithubInline(section: GithubSection = "pulls"): void {
-    this.githubSection = section;
-    this.githubInline = true;
+  openSourceInline(section: SourceSection = "changes"): void {
+    this.sourceSection = section;
+    this.sourceInline = true;
   }
 
-  /** Close the inline GitHub view, returning to the center + right panels. */
-  closeGithub(): void {
-    this.githubInline = false;
+  /** Close the inline source view, returning to the center + right panels. */
+  closeSource(): void {
+    this.sourceInline = false;
   }
 
   /** Open the Automations screen, optionally on a specific pane. */
@@ -606,11 +606,11 @@ class AppStore {
     /** Machine to open it on. Omitted, the workspace's own machine is used. */
     target?: string;
   }): void {
-    // A terminal is being shown → leave the inline GitHub view (it replaces the
+    // A terminal is being shown → leave the inline source view (it replaces the
     // center pane, so a new terminal would otherwise open hidden behind it). This
     // is the single choke point for every terminal open (sidebar +, worktree
     // activation, quick commands…).
-    this.closeGithub();
+    this.closeSource();
     const profile = this.profile(opts?.profileId);
     const command = profile?.command?.trim();
     const name = profile?.name?.trim();
@@ -753,9 +753,9 @@ class AppStore {
   ): string | null {
     const command = agent.command.trim();
     if (!command) return null;
-    // Launching an agent opens its terminal → leave the inline GitHub view
+    // Launching an agent opens its terminal → leave the inline source view
     // (not for a background launch, which changes nothing the person sees).
-    if (!opts.background) this.closeGithub();
+    if (!opts.background) this.closeSource();
     // Ask for notification permission now (focused, user-initiated) so an
     // agent-idle alert later isn't lost waiting on the OS prompt.
     primeNotifications();

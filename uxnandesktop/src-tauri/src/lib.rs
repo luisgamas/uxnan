@@ -26,9 +26,9 @@ pub mod datadir;
 // Public so the headless runner can record its own lifecycle into the same log.
 pub mod diagnostics;
 mod editors;
-// Public so the GitHub integration tests (`tests/github_cli.rs`, offline, and
-// `tests/github_live.rs`, the ignored supervised sandbox suite) can match on
-// the crate's own error type.
+// Public so the source-provider integration tests (`tests/github_cli.rs`,
+// offline, and `tests/github_live.rs`, the ignored supervised sandbox suite) can
+// match on the crate's own error type.
 pub mod error;
 mod fonts;
 mod fs;
@@ -36,11 +36,7 @@ mod fswatch;
 mod git;
 mod repowatch;
 
-// Public for the same integration tests: they drive the *production* gh layer —
-// against a scripted fake `gh` in the mandatory suite, and against the
-// allowlisted sandbox repository in the ignored live suite.
 pub mod control;
-pub mod github;
 mod hooks;
 pub mod hostkeys;
 mod keyboard;
@@ -61,6 +57,10 @@ mod pty;
 pub mod resources;
 // Remote hosts: reading the user's own OpenSSH configuration today; the
 // connection, inventory and remote PTY land on top of it.
+// Public for the source-provider integration tests: they drive the
+// *production* CLI layer — against a scripted fake `gh` in the mandatory suite,
+// and against the allowlisted sandbox repository in the ignored live suite.
+pub mod source;
 mod ssh;
 mod state;
 // Execution-target identity (`local`, `ssh:<host>`) plus the fencing that stops
@@ -485,6 +485,7 @@ pub fn run() {
                         files,
                         ahead: status.ahead,
                         behind: status.behind,
+                        unpublished: status.unpublished,
                         head,
                     };
                     let snapshot = serde_json::to_string(&payload).ok();
@@ -747,45 +748,44 @@ pub fn run() {
             updater::updater_staged,
             updater::updater_discard_staged,
             updater::updater_install,
-            commands::github_status,
-            commands::github_repo_context,
-            commands::github_work_item_kind,
-            commands::github_pr_list,
-            commands::github_pr_view,
-            commands::github_pr_diff,
-            commands::github_pr_timeline,
-            commands::github_pr_create,
-            commands::github_branches,
-            commands::github_merge_info,
-            commands::github_pr_update_branch,
-            commands::github_pr_ready,
-            commands::github_pr_disable_auto_merge,
-            commands::github_pr_edit,
-            commands::github_issue_edit,
-            commands::github_pr_add_reviewers,
-            commands::github_labels,
-            commands::github_assignees,
-            commands::github_pr_comment,
-            commands::github_pr_review,
-            commands::github_pr_close,
-            commands::github_pr_reopen,
-            commands::github_pr_merge,
-            commands::github_pr_checkout,
-            commands::github_issue_list,
-            commands::github_issue_view,
-            commands::github_issue_comment,
-            commands::github_issue_close,
-            commands::github_issue_reopen,
-            commands::github_issue_create,
-            commands::github_issue_develop,
-            commands::github_run_list,
-            commands::github_run_log,
-            commands::github_run_rerun,
-            commands::github_run_cancel,
-            commands::github_rate_limit,
-            commands::github_notifications_count,
-            commands::github_clone,
-            commands::github_ai_draft_pr,
+            commands::source_status,
+            commands::source_context,
+            commands::source_item_kind,
+            commands::source_change_list,
+            commands::source_change_view,
+            commands::source_change_diff,
+            commands::source_timeline,
+            commands::source_review_threads,
+            commands::source_change_create,
+            commands::source_branches,
+            commands::source_merge_info,
+            commands::source_change_update_branch,
+            commands::source_change_ready,
+            commands::source_change_disable_auto_merge,
+            commands::source_change_edit,
+            commands::source_work_item_edit,
+            commands::source_change_add_reviewers,
+            commands::source_labels,
+            commands::source_assignees,
+            commands::source_change_comment,
+            commands::source_change_review,
+            commands::source_change_set_open,
+            commands::source_change_merge,
+            commands::source_change_checkout,
+            commands::source_work_item_list,
+            commands::source_work_item_view,
+            commands::source_work_item_comment,
+            commands::source_work_item_set_open,
+            commands::source_work_item_create,
+            commands::source_work_item_develop,
+            commands::source_pipeline_list,
+            commands::source_pipeline_log,
+            commands::source_pipeline_rerun,
+            commands::source_pipeline_cancel,
+            commands::source_rate_limit,
+            commands::source_notifications_count,
+            commands::source_clone,
+            commands::source_ai_draft_description,
             commands::diagnostics_log,
             commands::diagnostics_report,
             keyboard::keyboard_set_commands,

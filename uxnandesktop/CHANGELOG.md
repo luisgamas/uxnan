@@ -24,6 +24,36 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   messages and the agent's prose across every loaded turn, marks every match
   in place, counts them and steps through them; the marks follow a reply still
   streaming.
+- **GitLab, alongside GitHub.** A project whose `origin` is on gitlab.com — or on
+  a self-hosted GitLab that `glab` is signed in to — gets the same source view
+  and dock surface as a GitHub one: merge requests (list, detail, diff,
+  conversation, create, comment, approve, rebase, draft ⇄ ready, merge guarded
+  by the head commit and the project's merge rules, merge when the pipeline
+  succeeds), issues (list, detail, file with labels and assignees, comment,
+  close/reopen, edit), and pipelines (list, the failed jobs' log, retry, cancel).
+  Everything goes through the GitLab CLI (`glab`), which keeps the sign-in; no
+  token is ever read. What GitLab does not have is not offered (no "request
+  changes", no administrator bypass; a branch is updated by rebasing).
+- **The dock says which provider a project uses.** The source surface opens on
+  the provider's mark and name — and *Self-hosted at <host>* for an instance
+  other than github.com or gitlab.com — and speaks its language: *Merge request*
+  and `!12` on GitLab, *Pull request* and `#12` on GitHub. A host no signed-in
+  CLI claims is shown as an unknown provider, with the sign-in command for it;
+  a missing CLI and a signed-out one are told apart, with an **Install** link
+  and the sign-in command.
+- **Fix with agent.** On a change request whose checks fail, or that has
+  unresolved review threads, one button hands them to the agent chat of the
+  worktree on its branch: the failing checks with the last lines of the failed
+  jobs' log, and up to 20 threads with their file and line — as one bounded
+  prompt that fences everything others wrote as data, and tells the agent not to
+  weaken a check, push, merge or resolve anything. A chat already running there
+  receives it; otherwise a new chat opens with it ready to send.
+- **Publish branch.** A new worktree branch has no upstream until it is pushed,
+  and the Changes panel used to offer no way to push it. It now shows **Publish
+  branch**, which pushes it with `-u` to the remote git would pick, after which
+  ahead/behind work as usual.
+- **Settings → Source control** shows one account panel per provider (CLI
+  installed, signed in, login, signed-in hosts, and GitHub's API quota).
 
 ### Changed
 
@@ -52,6 +82,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   the main thread.
 - The editor's find bar is now the shared one the terminal and the chat use;
   it looks and works as before.
+- **A checked-out pull or merge request tracks its head.** *Check out to
+  worktree* now creates a branch that tracks the change's own branch — on
+  `origin`, or on the fork it comes from (added as a remote named after its
+  owner, in `origin`'s URL scheme) — so committing and pushing there updates
+  the change request. When the fork does not accept the push, Uxnan says so at
+  once instead of at the first push.
+- **One provider-neutral layer replaces the GitHub-only one.** The backend's 38
+  `github_*` commands are now 38 `source_*` commands over `src-tauri/src/source/`
+  (a neutral vocabulary, a remote parser that keeps every namespace level and
+  resolves SSH host aliases, and one adapter per provider), and the frontend's
+  GitHub store, views and helpers became their neutral equivalents. Settings
+  saved before (`settings.github`, a dock left on the GitHub surface, a
+  `dockGithub` shortcut) carry over once, on load.
+- **An unknown merge policy no longer unlocks risky writes.** When the provider
+  cannot report a repository's merge rules, the plain head-guarded merge stays
+  available but administrator bypass and auto-merge are withheld.
+- The AI description drafter names the provider's own term (a GitHub pull
+  request, a GitLab merge request).
 
 ### Fixed
 
@@ -73,6 +121,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   `index.lock` while an agent commits) and never waits for a terminal
   password prompt; fetch and pull give up after 120 s and push after 600 s
   instead of hanging on a remote that does not answer.
+- Issue rows in the dock's source surface align their icon with the title
+  instead of stacking it above.
 
 ## [0.0.88] - 20261109
 ### Fixed
