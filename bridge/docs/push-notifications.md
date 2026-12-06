@@ -35,6 +35,27 @@ turnError }`) and the bridge-wide switches `pushOnAgentDone` /
 An approval or question never expires, so the "needs you" notification is the
 cue that an agent is blocked until someone answers.
 
+### What a push carries — and what it never does
+
+FCM, and the platform push services behind it, read every push in cleartext.
+So a push carries **no conversation content**: its title and body are fixed
+sentences per event (`notificationText` in `src/push/push-service.ts`), and its
+data holds only opaque ids the phone uses to open the conversation and to take a
+"needs you" notification back once it is answered:
+
+| Event | Title | Body | Data |
+|---|---|---|---|
+| Turn completed | `Turn completed` | `Your agent finished a turn.` | `threadId`, `turnId` |
+| Turn failed | `Turn failed` | `Your agent stopped with an error.` | `threadId`, `turnId` |
+| Approval | `Approval needed` | `Your agent is waiting for your approval.` | `threadId`, `turnId`, `requestId` |
+| Question | `Question for you` | `Your agent asked you a question.` | `threadId`, `turnId`, `requestId` |
+
+The agent's reply, an approval's command and a question's text reach the phone
+only over the end-to-end encrypted session, and the app shows them once it is
+open. Showing a preview inside a background notification would need the push
+to carry it encrypted for the phone alone — a protocol change that is not built
+(`bridge/FOR-DEV.md` → *Transport & connectivity*).
+
 > **Note:** in the current build the app's `PushNotificationService.init()`
 > initializes Firebase first and only then the local-notifications plugin, so on a
 > device **with** Firebase config both surfaces light up together; **without** it,

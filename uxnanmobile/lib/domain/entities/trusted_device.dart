@@ -20,6 +20,7 @@ class TrustedDevice extends Equatable {
     this.hosts = const [],
     this.lastSeen,
     this.lastAppliedBridgeOutboundSeq = 0,
+    this.bridgeInstanceId,
   });
 
   /// Bridge device identifier.
@@ -59,6 +60,14 @@ class TrustedDevice extends Equatable {
   /// replay only the outbound it missed (spec 02a §5.9.2). 0 = none yet.
   final int lastAppliedBridgeOutboundSeq;
 
+  /// The run of the bridge [lastAppliedBridgeOutboundSeq] counts in (the
+  /// `bridgeInstanceId` its `ready` named), or `null` before any. The bridge
+  /// numbers its outbound afresh on every start, so a cursor is only
+  /// meaningful together with the run it came from; it is sent back in
+  /// `clientHello.resumeState` and reset when the bridge names another run
+  /// (spec 02a §5.9.2).
+  final String? bridgeInstanceId;
+
   /// Returns a copy with selected fields replaced. [relay] is replaced by
   /// [withRelay], which can also clear it.
   TrustedDevice copyWith({
@@ -67,6 +76,7 @@ class TrustedDevice extends Equatable {
     String? sessionId,
     DateTime? lastSeen,
     int? lastAppliedBridgeOutboundSeq,
+    String? bridgeInstanceId,
   }) {
     return TrustedDevice(
       macDeviceId: macDeviceId,
@@ -79,6 +89,7 @@ class TrustedDevice extends Equatable {
       lastSeen: lastSeen ?? this.lastSeen,
       lastAppliedBridgeOutboundSeq:
           lastAppliedBridgeOutboundSeq ?? this.lastAppliedBridgeOutboundSeq,
+      bridgeInstanceId: bridgeInstanceId ?? this.bridgeInstanceId,
     );
   }
 
@@ -93,6 +104,7 @@ class TrustedDevice extends Equatable {
         pairedAt: pairedAt,
         lastSeen: lastSeen,
         lastAppliedBridgeOutboundSeq: lastAppliedBridgeOutboundSeq,
+        bridgeInstanceId: bridgeInstanceId,
       );
 
   @override
@@ -106,5 +118,6 @@ class TrustedDevice extends Equatable {
         pairedAt,
         lastSeen,
         lastAppliedBridgeOutboundSeq,
+        bridgeInstanceId,
       ];
 }

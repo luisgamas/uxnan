@@ -10,6 +10,14 @@
  * the relay), and the token never leaves this machine except toward FCM: the
  * relay carries no push traffic.
  *
+ * A push carries **no conversation content**. FCM and the platform push
+ * services (Google, Apple) see every byte of a push in cleartext, so the title
+ * and body are fixed, generic sentences ({@link notificationText}) and the data
+ * holds only opaque ids the phone uses to open the conversation and to take a
+ * "needs you" notification back once it is answered (`threadId`, `turnId`,
+ * `requestId`). The agent's words, the approval's action and the question's
+ * text reach the phone only over the end-to-end encrypted session.
+ *
  * Everything here is GATED: without a Firebase service account
  * (bridge/FOR-HUMAN.md) background push is a silent no-op (foreground local
  * notifications still work), and without a registered token the bridge simply
@@ -42,8 +50,6 @@ export interface TurnEndInfo {
   threadId: string;
   turnId: string;
   status: 'completed' | 'error';
-  /** Assistant text (completed) or error message, used to build the body. */
-  text?: string;
 }
 
 /** An agent asked the person something (`AgentManager.requestApproval` / `requestQuestion`). */
@@ -54,8 +60,6 @@ export interface InputRequestedInfo {
    *  drop the notification once the request is answered anywhere. */
   requestId: string;
   kind: 'approval' | 'question';
-  /** The approval's action or the question's text, for the body. */
-  text: string;
 }
 
 interface Registration {
@@ -232,7 +236,7 @@ export class PushService {
   async #maybePush(info: TurnEndInfo): Promise<void> {
     if (!this.#config.pushEnabled) return;
     if (this.#registrations.size === 0) return;
-    const { title, body } = buildNotification(info);
+    const { title, body } = notificationText(info.status);
     // Notify every registered phone whose preferences opt into this event.
     await Promise.all(
       [...this.#registrations.values()]
@@ -264,8 +268,7 @@ export class PushService {
   async #maybePushInput(info: InputRequestedInfo): Promise<void> {
     if (!this.#config.pushEnabled || !this.#config.pushOnAgentNeedsInput) return;
     if (this.#registrations.size === 0) return;
-    const title = info.kind === 'approval' ? 'Approval needed' : 'Question for you';
-    const body = truncate(info.text) ?? 'Your agent is waiting for you.';
+    const { title, body } = notificationText(info.kind);
     const data = { threadId: info.threadId, turnId: info.turnId, requestId: info.requestId };
     await Promise.all(
       [...this.#registrations.values()]
@@ -325,18 +328,24 @@ function isRegistration(value: unknown): value is Registration {
   );
 }
 
-function buildNotification(info: TurnEndInfo): { title: string; body: string } {
-  if (info.status === 'error') {
-    return { title: 'Turn failed', body: truncate(info.text) ?? 'The agent reported an error.' };
-  }
-  return { title: 'Turn completed', body: truncate(info.text) ?? 'Your agent finished a turn.' };
-}
+/** What a push is about. */
+export type PushEvent = TurnEndInfo['status'] | InputRequestedInfo['kind'];
 
-function truncate(text: string | undefined, max = 120): string | undefined {
-  if (!text) return undefined;
-  const trimmed = text.trim();
-  if (!trimmed) return undefined;
-  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
+/**
+ * The title and body of a push: fixed sentences per event, never anything the
+ * agent or the person wrote — the push services read them in cleartext.
+ */
+export function notificationText(event: PushEvent): { title: string; body: string } {
+  switch (event) {
+    case 'completed':
+      return { title: 'Turn completed', body: 'Your agent finished a turn.' };
+    case 'error':
+      return { title: 'Turn failed', body: 'Your agent stopped with an error.' };
+    case 'approval':
+      return { title: 'Approval needed', body: 'Your agent is waiting for your approval.' };
+    case 'question':
+      return { title: 'Question for you', body: 'Your agent asked you a question.' };
+  }
 }
 
 function errorMessage(err: unknown): string {

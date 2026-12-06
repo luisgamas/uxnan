@@ -16,9 +16,11 @@ export interface SessionSink {
   send(message: unknown): void;
   /**
    * Close the connection behind this sink. Called when a newer connection of
-   * the same phone replaces it: the old one can no longer carry anything, and
-   * left open it would linger as a ghost (a relay channel whose phone side
-   * died keeps its bridge side healthy).
+   * the same phone replaces it (the old one can no longer carry anything, and
+   * left open it would linger as a ghost: a relay channel whose phone side
+   * died keeps its bridge side healthy), and when the device is disconnected
+   * or untrusted — a revoked phone must lose its live connection at once, not
+   * keep full access over LAN or Tailscale until it happens to drop.
    */
   close?(): void;
 }
@@ -70,11 +72,26 @@ export class SessionRegistry {
   }
 
   /**
-   * Forget a device entirely — drop its sink AND its outbound log. Used when the
-   * device is untrusted/unpaired: there is nothing to catch up anymore.
+   * Close a device's live connection now, keeping its outbound log so it can
+   * catch up if it comes back (`bridge/disconnectPhone`). Returns whether a
+   * connection was open.
+   */
+  disconnect(deviceId: string): boolean {
+    const sink = this.#sinks.get(deviceId);
+    if (sink === undefined) return false;
+    this.#sinks.delete(deviceId);
+    sink.close?.();
+    return true;
+  }
+
+  /**
+   * Forget a device entirely — close its live connection and drop its sink AND
+   * its outbound log. Used when the device is untrusted/unpaired: it may not
+   * keep a connection it no longer has the right to open, and there is nothing
+   * to catch up anymore.
    */
   forget(deviceId: string): void {
-    this.#sinks.delete(deviceId);
+    this.disconnect(deviceId);
     this.#logs.delete(deviceId);
   }
 

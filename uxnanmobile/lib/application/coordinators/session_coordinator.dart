@@ -12,6 +12,7 @@ import 'package:uxnan/domain/entities/connection_recovery_state.dart';
 import 'package:uxnan/domain/entities/connection_session.dart';
 import 'package:uxnan/domain/entities/pairing_payload.dart';
 import 'package:uxnan/domain/entities/phone_identity.dart';
+import 'package:uxnan/domain/entities/secure_session.dart';
 import 'package:uxnan/domain/entities/trusted_device.dart';
 import 'package:uxnan/domain/enums/connection_phase.dart';
 import 'package:uxnan/domain/enums/connection_route.dart';
@@ -284,7 +285,8 @@ class SessionCoordinator {
         current,
         HandshakeMode.trustedReconnect,
       );
-      await _commitSession(current, session, relayReason: relayReason);
+      final adopted = await _adoptBridgeRun(current, session.$2.session);
+      await _commitSession(adopted, session, relayReason: relayReason);
     } on Object {
       _connectingDevice.add(null);
       rethrow;
@@ -461,6 +463,61 @@ class SessionCoordinator {
     // Only this field: the in-memory copy may be older than the stored record
     // (a rename lands in the store, not here), so it is never written back.
     unawaited(repo.recordBridgeOutboundSeq(macId, seq));
+  }
+
+  /// Ties the stored catch-up cursor of [device] to the bridge run its new
+  /// [session] talks to (`ready.bridgeInstanceId`, spec 02a §5.9.2). The
+  /// bridge numbers its outbound afresh on every start, so a cursor from
+  /// another run means nothing to it; and after a `gap` the old cursor points
+  /// at messages already gone. In both cases the cursor restarts at
+  /// `ready.outboundSeq` for this run — never at 0, and awaited before the
+  /// channel reads a frame, so the forward-only [_persistBridgeSeq] counts
+  /// from there and a drop before any new message is applied still gets
+  /// everything after it replayed. Returns [device] as the session sees it.
+  ///
+  /// Nothing else needs replaying after a `gap`: every connection already
+  /// converges by revision — `BridgeReplica` runs `sync/changes` and
+  /// `ThreadManager` re-reads the open conversation's `turn/list` whenever the
+  /// phase turns connected. Only connections run this: a validated switch
+  /// between routes to the same running bridge never does.
+  Future<TrustedDevice> _adoptBridgeRun(
+    TrustedDevice device,
+    SecureSession session,
+  ) async {
+    final instance = session.bridgeInstanceId;
+    if (session.resumeGap) {
+      AppLogger.info(
+        'The bridge could not replay everything missed since the last '
+        'connection; converging from its revisions',
+      );
+    }
+    if (instance == null) return device;
+    if (instance == device.bridgeInstanceId && !session.resumeGap) {
+      return device;
+    }
+    final seq = session.readyOutboundSeq;
+    final reset = device.copyWith(
+      lastAppliedBridgeOutboundSeq: seq,
+      bridgeInstanceId: instance,
+    );
+    final active = _activeMac.value;
+    if (active != null && active.macDeviceId == device.macDeviceId) {
+      _activeMac.add(
+        active.copyWith(
+          lastAppliedBridgeOutboundSeq: seq,
+          bridgeInstanceId: instance,
+        ),
+      );
+    }
+    final repo = _trustedDeviceRepository;
+    if (repo != null) {
+      try {
+        await repo.resetBridgeCursor(device.macDeviceId, instance, seq);
+      } on Object catch (error, stackTrace) {
+        AppLogger.warn('Resetting the bridge cursor failed', error, stackTrace);
+      }
+    }
+    return reset;
   }
 
   /// Opens a row in the phone-local connection-session log for the freshly
@@ -950,7 +1007,8 @@ class SessionCoordinator {
         mode,
         relayTicket: relayTicket,
       );
-      await _commitSession(device, session, relayReason: relayReason);
+      final adopted = await _adoptBridgeRun(device, session.$2.session);
+      await _commitSession(adopted, session, relayReason: relayReason);
     } on Object {
       _connectingDevice.add(null);
       rethrow;
@@ -993,9 +1051,11 @@ class SessionCoordinator {
         phoneIdentity: identity,
         device: device,
         mode: mode,
-        // Advertise the last applied bridge→phone seq so the bridge replays the
-        // outbound we missed (spec 02a §5.9.2). 0 on first pairing.
+        // Advertise the last applied bridge→phone seq, and the bridge run it
+        // counts in, so the bridge replays the outbound we missed (spec 02a
+        // §5.9.2). 0 on first pairing.
         lastAppliedBridgeOutboundSeq: device.lastAppliedBridgeOutboundSeq,
+        bridgeInstanceId: device.bridgeInstanceId,
       );
       final channel = _secureTransport.openChannel(session);
       return (transport, channel);

@@ -113,11 +113,14 @@ export interface AgentMeta {
   defaultModel?: string;
 }
 
+/**
+ * A turn ended. Carries ids and the outcome only: its one consumer is
+ * background push, which must never see what was said (`push-service.ts`).
+ */
 export interface TurnEndInfo {
   threadId: string;
   turnId: string;
   status: 'completed' | 'error';
-  text?: string;
 }
 
 /** An agent started waiting on the person: it asked for an approval or a question. */
@@ -127,8 +130,6 @@ export interface InputRequestInfo {
   /** The `approvalId` / `questionId` — one notification per request. */
   requestId: string;
   kind: 'approval' | 'question';
-  /** What is asked: the approval's action, or the first question's text. */
-  text: string;
 }
 
 export interface AgentManagerOptions {
@@ -147,6 +148,11 @@ export interface AgentManagerOptions {
    * moment it starts waiting on the person (e.g. a "needs you" push).
    */
   onInputRequested?: (info: InputRequestInfo) => void;
+  /**
+   * Optional hook fired whenever the number of turns running across all
+   * threads changes (e.g. keeping the machine awake while any runs).
+   */
+  onActiveTurnsChange?: (activeTurns: number) => void;
 }
 
 /** An approval an adapter is waiting on, until a person answers it. */
@@ -192,8 +198,9 @@ export interface SendTurnOptions {
    */
   queue?: boolean;
   /**
-   * The sender's optimistic-bubble id, echoed on `stream/turn/created` so it
-   * can match its own message. Opaque; never persisted.
+   * The sender's id for this message: echoed on `stream/turn/created` so it
+   * can match its own bubble, and kept with the turn so a retry under the same
+   * id answers with that turn instead of running the prompt again.
    */
   clientTurnId?: string;
   /**
@@ -296,6 +303,8 @@ export class AgentManager {
   readonly #agentByThread = new Map<string, AgentId>();
   /** threadId → in-flight turn id, so an approval reply can name the turn it answers. */
   readonly #activeTurnByThread = new Map<string, string>();
+  /** `turn/send`s being accepted, by thread and `clientTurnId` ({@link sendTurn}). */
+  readonly #sending = new Map<string, Promise<SendTurnResult>>();
   /**
    * threadId → turns waiting for the in-flight one, in run order. LIVE state:
    * it is not rebuilt after a bridge restart, which is why `queued` turns left
@@ -632,6 +641,41 @@ export class AgentManager {
     userText: string,
     options: SendTurnOptions = {},
   ): Promise<SendTurnResult> {
+    const { clientTurnId } = options;
+    if (clientTurnId === undefined) return this.#sendTurnOnce(threadId, userText, options);
+    // Idempotent per `clientTurnId`: a client whose reply was lost (a dropped
+    // socket, an app closed mid-send) sends the same message again with the
+    // same id, and gets the turn it already made — never a second run of the
+    // prompt. One in flight is shared; one already stored is answered from
+    // the store, which keeps the id with the turn across restarts.
+    const key = `${threadId}\u0000${clientTurnId}`;
+    const inFlight = this.#sending.get(key);
+    if (inFlight) return inFlight;
+    const accepted = await this.#options.store.acceptedTurn(threadId, clientTurnId);
+    if (accepted) return this.#acceptedResult(threadId, accepted);
+    const again = this.#sending.get(key);
+    if (again) return again;
+    const sending = this.#sendTurnOnce(threadId, userText, options).finally(() =>
+      this.#sending.delete(key),
+    );
+    this.#sending.set(key, sending);
+    return sending;
+  }
+
+  /** What a repeated `turn/send` is told: the turn as it stands now. */
+  #acceptedResult(threadId: string, accepted: { turnId: string; status: string }): SendTurnResult {
+    if (accepted.status !== 'queued') return { turnId: accepted.turnId };
+    const position = this.#queue(threadId).findIndex((q) => q.turnId === accepted.turnId);
+    return position < 0
+      ? { turnId: accepted.turnId, queued: true }
+      : { turnId: accepted.turnId, queued: true, queuePosition: position + 1 };
+  }
+
+  async #sendTurnOnce(
+    threadId: string,
+    userText: string,
+    options: SendTurnOptions,
+  ): Promise<SendTurnResult> {
     const agentId = options.agentId ?? this.#options.defaultAgent;
     if (this.#meta.get(agentId)?.deprecated === true) {
       throw new RpcError(
@@ -669,6 +713,7 @@ export class AgentManager {
       persistText,
       this.#options.now(),
       attachments,
+      options.clientTurnId,
     );
     await this.#announceTurn(threadId, started.turnId, options.clientTurnId);
     await this.#runTurn(threadId, agentId, adapter, {
@@ -827,6 +872,7 @@ export class AgentManager {
       persistText,
       this.#options.now(),
       options.attachments ?? [],
+      options.clientTurnId,
     );
     await this.#announceTurn(threadId, queued.turnId, options.clientTurnId);
     // The agent is recorded now so a `turn/cancel` for this queued turn — and any
@@ -1036,7 +1082,7 @@ export class AgentManager {
     this.#turnOfRun.set(runId, to);
     this.#runOfTurn.delete(from);
     this.#runOfTurn.set(to, runId);
-    this.#activeTurnByThread.set(threadId, to);
+    this.#markActive(threadId, to);
     this.#assistantByTurn.delete(from);
     this.#assistantByTurn.set(to, entry.assistantMessageId);
     this.#textOfTurn.delete(from);
@@ -1072,7 +1118,7 @@ export class AgentManager {
     this.#agentByThread.set(threadId, agentId);
     const cwd = options.cwd ?? adapter.defaultCwd?.();
     if (cwd !== undefined) this.#cwdByThread.set(threadId, cwd);
-    this.#activeTurnByThread.set(threadId, turnId);
+    this.#markActive(threadId, turnId);
 
     if (!this.#started.has(agentId)) {
       // Agent-wide, never a turn's: the adapter's own folder comes with it, and
@@ -1294,7 +1340,6 @@ export class AgentManager {
       turnId,
       requestId: approvalId,
       kind: 'approval',
-      text: content.action,
     });
     return decision;
   }
@@ -1393,7 +1438,6 @@ export class AgentManager {
       turnId,
       requestId: questionId,
       kind: 'question',
-      text: questions[0]?.question ?? '',
     });
     return answers;
   }
@@ -1427,6 +1471,22 @@ export class AgentManager {
    *  bridge to update it) instead of cutting a running turn. */
   activeTurnCount(): number {
     return this.#activeTurnByThread.size;
+  }
+
+  /** [turnId] is now the turn running on [threadId]. */
+  #markActive(threadId: string, turnId: string): void {
+    const before = this.#activeTurnByThread.size;
+    this.#activeTurnByThread.set(threadId, turnId);
+    if (this.#activeTurnByThread.size !== before) {
+      this.#options.onActiveTurnsChange?.(this.#activeTurnByThread.size);
+    }
+  }
+
+  /** No turn runs on [threadId] any more. */
+  #markIdle(threadId: string): void {
+    if (this.#activeTurnByThread.delete(threadId)) {
+      this.#options.onActiveTurnsChange?.(this.#activeTurnByThread.size);
+    }
   }
 
   activeTurnId(threadId: string): string | undefined {
@@ -1547,7 +1607,7 @@ export class AgentManager {
     }
     this.#queueByThread.delete(threadId);
     this.#queuePausedByThread.delete(threadId);
-    this.#activeTurnByThread.delete(threadId);
+    this.#markIdle(threadId);
 
     for (const adapter of this.#adapters.values()) {
       const closable = adapter as unknown as {
@@ -1774,7 +1834,7 @@ export class AgentManager {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.#options.logger.warn(`queued turn ${next.turnId} could not start: ${message}`);
-      this.#activeTurnByThread.delete(threadId);
+      this.#markIdle(threadId);
       this.#assistantByTurn.delete(next.turnId);
       try {
         await this.#options.store.failTurn(threadId, next.turnId, now);
@@ -2037,7 +2097,7 @@ export class AgentManager {
           // Clearing it first guarantees no observer (a racing `turn/list`, the
           // phone's "responding…" indicator) ever sees a turn reported as
           // `completed` yet still active; the two flip together.
-          this.#activeTurnByThread.delete(threadId);
+          this.#markIdle(threadId);
           // Usage first: recorded while the turn is still open it rides the
           // turn's journal, and the end then writes the turn's file once.
           const usage = readUsage(event.data);
@@ -2057,7 +2117,7 @@ export class AgentManager {
           this.#forgetRun(runId, turnId, threadId);
           void this.#cleanupAttachments(runId);
           await this.#persistAgentSession(threadId);
-          this.#options.onTurnEnd?.({ threadId, turnId, status: 'completed', text });
+          this.#options.onTurnEnd?.({ threadId, turnId, status: 'completed' });
           // Now there is an answer to summarize, so the thread can stop living
           // with the opening message as its name. Deliberately NOT awaited: it
           // spawns a CLI, and the queue must drain the instant the turn ends.
@@ -2073,7 +2133,7 @@ export class AgentManager {
           // Clear the in-flight marker before persisting the terminal status
           // (same race as turn_completed — the status is observable via
           // `getTurn` before `failTurn` resolves).
-          this.#activeTurnByThread.delete(threadId);
+          this.#markIdle(threadId);
           // Persist the reason as an error content block in the turn's history so
           // a `turn/list` re-sync (e.g. after a bridge restart) still shows *why*
           // the turn failed. NOT broadcast as a `stream/content/block` — the phone
@@ -2096,7 +2156,7 @@ export class AgentManager {
           this.#forgetRun(runId, turnId, threadId);
           void this.#cleanupAttachments(runId);
           await this.#persistAgentSession(threadId);
-          this.#options.onTurnEnd?.({ threadId, turnId, status: 'error', text: message });
+          this.#options.onTurnEnd?.({ threadId, turnId, status: 'error' });
           // The agent broke (auth, balance, a dead CLI). Hold the queue instead
           // of feeding follow-ups to something that just failed — unless the
           // person stopped it to send a message now (some agents report a
@@ -2107,7 +2167,7 @@ export class AgentManager {
         case 'turn_aborted':
           // Clear the in-flight marker before persisting the terminal status
           // (same race as turn_completed).
-          this.#activeTurnByThread.delete(threadId);
+          this.#markIdle(threadId);
           await this.#options.store.abortTurn(threadId, turnId, now);
           this.#options.notify(
             makeNotification(StreamNotification.TurnAborted, { threadId, turnId }),
@@ -2138,7 +2198,7 @@ export class AgentManager {
         event.type === 'turn_error' ||
         event.type === 'turn_aborted'
       ) {
-        this.#activeTurnByThread.delete(threadId);
+        this.#markIdle(threadId);
         this.#assistantByTurn.delete(turnId);
         this.#forgetRun(runId, turnId, threadId);
         try {

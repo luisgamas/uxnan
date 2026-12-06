@@ -92,7 +92,27 @@ Map<String, dynamic> _json(Uint8List bytes) =>
 
 /// A persistent simulated bridge: completes the handshake then echoes requests.
 class _FakeBridge {
-  _FakeBridge(this.transport, this.identity, this.handler, {this.beforeReady});
+  _FakeBridge(
+    this.transport,
+    this.identity,
+    this.handler, {
+    this.beforeReady,
+    this.instanceId = 'run-1',
+    this.outboundSeq = 0,
+    this.forceGap = false,
+  });
+
+  /// This run of the simulated bridge (`ready.bridgeInstanceId`).
+  final String instanceId;
+
+  /// `ready.outboundSeq`: the last seq this run had assigned the phone.
+  final int outboundSeq;
+
+  /// Answer `gap: true` even within the same run (an evicted window).
+  final bool forceGap;
+
+  /// The `resumeState.bridgeInstanceId` its clientHello carried, if any.
+  String? helloResumeInstance;
 
   final _InMemoryTransport transport;
   final Ed25519KeyPairBytes identity;
@@ -115,8 +135,9 @@ class _FakeBridge {
     final queue = StreamQueue<Uint8List>(transport.incoming);
     try {
       final hello = _json(await queue.next);
-      helloResumeSeq = (hello['resumeState']
-          as Map<String, dynamic>?)?['lastAppliedBridgeOutboundSeq'] as int?;
+      final resume = hello['resumeState'] as Map<String, dynamic>?;
+      helloResumeSeq = resume?['lastAppliedBridgeOutboundSeq'] as int?;
+      helloResumeInstance = resume?['bridgeInstanceId'] as String?;
       final clientNonce = (hello['clientNonce'] as String).fromHex();
       final phoneEphPub =
           (hello['phoneEphemeralPublicKey'] as String).fromHex();
@@ -193,6 +214,12 @@ class _FakeBridge {
           'sessionId': sessionId,
           'keyEpoch': keyEpoch,
           'macDeviceId': 'mac-1',
+          'bridgeInstanceId': instanceId,
+          // Another run cannot replay what this phone missed (the bridge's
+          // `planReplay`): a cursor names a run, or has nothing to miss.
+          'gap':
+              forceGap || (resume != null && helloResumeInstance != instanceId),
+          'outboundSeq': outboundSeq,
         }),
       );
 
@@ -327,6 +354,15 @@ class _FakeSelector implements TransportSelector {
   final List<_InMemoryTransport> phoneSides = [];
   _FakeBridge? currentBridge;
 
+  /// The run the next simulated bridge is (a restart changes it).
+  String bridgeInstanceId = 'run-1';
+
+  /// `ready.outboundSeq` of the next simulated bridge.
+  int outboundSeq = 0;
+
+  /// Whether the next simulated bridge reports a gap in its own run.
+  bool forceGap = false;
+
   /// Device ids the selector should treat as unreachable (throws on select).
   final Set<String> unreachable = {};
 
@@ -367,7 +403,14 @@ class _FakeSelector implements TransportSelector {
         ? '${relay.url}/v1/connect/${relay.routingId}'
         : (device.hosts.isNotEmpty ? 'ws://${device.hosts.first}' : null);
     phoneSides.add(phone);
-    final fakeBridge = _FakeBridge(bridge, identity, handler);
+    final fakeBridge = _FakeBridge(
+      bridge,
+      identity,
+      handler,
+      instanceId: bridgeInstanceId,
+      outboundSeq: outboundSeq,
+      forceGap: forceGap,
+    );
     currentBridge = fakeBridge;
     unawaited(fakeBridge.run());
     // The real selector handshakes each candidate itself.
@@ -538,6 +581,25 @@ class _FakeTrustedDeviceRepo implements ITrustedDeviceRepository {
     final d = devices[macDeviceId];
     if (d != null && seq > d.lastAppliedBridgeOutboundSeq) {
       devices[macDeviceId] = d.copyWith(lastAppliedBridgeOutboundSeq: seq);
+    }
+  }
+
+  /// Every cursor reset, as `(macDeviceId, bridgeInstanceId, seq)`.
+  final List<(String, String, int)> resets = [];
+
+  @override
+  Future<void> resetBridgeCursor(
+    String macDeviceId,
+    String bridgeInstanceId,
+    int seq,
+  ) async {
+    resets.add((macDeviceId, bridgeInstanceId, seq));
+    final d = devices[macDeviceId];
+    if (d != null) {
+      devices[macDeviceId] = d.copyWith(
+        lastAppliedBridgeOutboundSeq: seq,
+        bridgeInstanceId: bridgeInstanceId,
+      );
     }
   }
 }
@@ -1026,6 +1088,91 @@ void main() {
     // Reconnect: the new clientHello must carry resumeState = the applied seq.
     await harness.coordinator.connect();
     expect(harness.selector.currentBridge!.helloResumeSeq, 1);
+  });
+
+  test(
+      'the cursor belongs to a bridge run: replayed within it, reset after a '
+      'bridge restart', () async {
+    final harness = await build(echo);
+    addTearDown(harness.coordinator.dispose);
+    await harness.coordinator.connect(forceQrBootstrap: true);
+    // The first connection learns which run it talks to.
+    expect(harness.repo.resets, [('mac-1', 'run-1', 0)]);
+
+    // The simulated bridge numbers each connection's outbound from 1.
+    Future<void> apply(int count) async {
+      for (var i = 0; i < count; i++) {
+        final received = harness.coordinator.incomingMessages.first
+            .timeout(const Duration(seconds: 5));
+        await harness.selector.currentBridge!.pushNotification(
+          RpcMessage.notification(method: 'stream/turn/started'),
+        );
+        await received;
+      }
+      await harness.coordinator.disconnect();
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    await apply(2);
+    // Same run: the cursor and its run go back, nothing is reset.
+    await harness.coordinator.connect();
+    final sameRun = harness.selector.currentBridge!;
+    expect(sameRun.helloResumeSeq, 2);
+    expect(sameRun.helloResumeInstance, 'run-1');
+    expect(harness.repo.resets, hasLength(1));
+    await harness.coordinator.disconnect();
+
+    // The bridge restarted: it numbers from 1 again and says so. The stored
+    // cursor starts over for the new run instead of staying ahead forever.
+    harness.selector.bridgeInstanceId = 'run-2';
+    await harness.coordinator.connect();
+    expect(harness.selector.currentBridge!.helloResumeInstance, 'run-1');
+    expect(harness.repo.resets.last, ('mac-1', 'run-2', 0));
+    final reset = await harness.repo.getDevice('mac-1');
+    expect(reset!.lastAppliedBridgeOutboundSeq, 0);
+    expect(reset.bridgeInstanceId, 'run-2');
+
+    // The new run's seq 1 is recorded: below the old cursor of 2, which a
+    // forward-only cursor would have ignored forever.
+    await apply(1);
+    final after = await harness.repo.getDevice('mac-1');
+    expect(after!.lastAppliedBridgeOutboundSeq, 1);
+    expect(after.bridgeInstanceId, 'run-2');
+  });
+
+  test(
+      'a reset cursor restarts at ready.outboundSeq and is sent back even '
+      'at 0', () async {
+    final harness = await build(echo);
+    addTearDown(harness.coordinator.dispose);
+    await harness.coordinator.connect(forceQrBootstrap: true);
+    await harness.coordinator.disconnect();
+    await Future<void>.delayed(Duration.zero);
+
+    // A cursor of 0 tied to a run is still a cursor: the next connection
+    // names it, so the bridge replays everything that run sent since.
+    await harness.coordinator.connect();
+    expect(harness.selector.currentBridge!.helloResumeSeq, 0);
+    expect(harness.selector.currentBridge!.helloResumeInstance, 'run-1');
+    await harness.coordinator.disconnect();
+    await Future<void>.delayed(Duration.zero);
+
+    // Its window moved past this phone (a gap in the same run): the cursor
+    // restarts where the bridge's stream stands, not at 0.
+    harness.selector
+      ..forceGap = true
+      ..outboundSeq = 7;
+    await harness.coordinator.connect();
+    expect(harness.repo.resets.last, ('mac-1', 'run-1', 7));
+    final stored = await harness.repo.getDevice('mac-1');
+    expect(stored!.lastAppliedBridgeOutboundSeq, 7);
+    await harness.coordinator.disconnect();
+    await Future<void>.delayed(Duration.zero);
+
+    // A drop before any new message: the next hello resumes from 7.
+    harness.selector.forceGap = false;
+    await harness.coordinator.connect();
+    expect(harness.selector.currentBridge!.helloResumeSeq, 7);
   });
 
   test('a first connection sends no resumeState', () async {

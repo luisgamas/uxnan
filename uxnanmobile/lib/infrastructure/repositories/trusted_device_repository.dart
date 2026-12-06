@@ -33,6 +33,7 @@ class TrustedDeviceRepository implements ITrustedDeviceRepository {
             lastSeenMs: Value(device.lastSeen?.millisecondsSinceEpoch),
             lastAppliedBridgeOutboundSeq:
                 Value(device.lastAppliedBridgeOutboundSeq),
+            bridgeInstanceId: Value(device.bridgeInstanceId),
           ),
         );
     await _secureStore.write(
@@ -90,6 +91,22 @@ class TrustedDeviceRepository implements ITrustedDeviceRepository {
           ))
         .write(
       TrustedDevicesTableCompanion(lastAppliedBridgeOutboundSeq: Value(seq)),
+    );
+  }
+
+  @override
+  Future<void> resetBridgeCursor(
+    String macDeviceId,
+    String bridgeInstanceId,
+    int seq,
+  ) async {
+    await (_db.update(_db.trustedDevicesTable)
+          ..where((d) => d.macDeviceId.equals(macDeviceId)))
+        .write(
+      TrustedDevicesTableCompanion(
+        lastAppliedBridgeOutboundSeq: Value(seq),
+        bridgeInstanceId: Value(bridgeInstanceId),
+      ),
     );
   }
 
@@ -152,6 +169,7 @@ class TrustedDeviceRepository implements ITrustedDeviceRepository {
             ? DateTime.fromMillisecondsSinceEpoch(row.lastSeenMs!)
             : null,
         lastAppliedBridgeOutboundSeq: row.lastAppliedBridgeOutboundSeq ?? 0,
+        bridgeInstanceId: row.bridgeInstanceId,
       );
 
   /// The stored relay, or `null` when none is (or it no longer validates).

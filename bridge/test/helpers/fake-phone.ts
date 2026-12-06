@@ -48,6 +48,12 @@ export class FakePhone {
     readonly sessionId: string,
     readonly identity: PhoneIdentity,
     readonly sessionKey: Buffer,
+    /** `ready.bridgeInstanceId`: the bridge run this connection talks to. */
+    readonly bridgeInstanceId: string,
+    /** `ready.gap`: the bridge could not replay everything this phone missed. */
+    readonly gap: boolean,
+    /** `ready.outboundSeq`: where a phone not resuming its own cursor restarts it. */
+    readonly outboundSeq: number,
   ) {}
 
   get deviceId(): string {
@@ -67,7 +73,7 @@ export class FakePhone {
       /** Reuse an identity (e.g. for a trusted reconnect). Fresh when omitted. */
       identity?: PhoneIdentity;
       /** Sent in clientHello so the bridge replays missed outbound (seq > N). */
-      resumeState?: { lastAppliedBridgeOutboundSeq: number };
+      resumeState?: { lastAppliedBridgeOutboundSeq: number; bridgeInstanceId?: string };
       /** Override the advertised protocol version (to test the version guard). */
       protocolVersion?: number;
     },
@@ -135,7 +141,17 @@ export class FakePhone {
     // encrypt and it expects bridge→phone on decrypt — the mirror image of
     // the real bridge's own BridgeSecureChannel (architecture/02a §5.9.1).
     const channel = new BridgeSecureChannel(sessionKey, options.sessionId, undefined, 'phone');
-    return new FakePhone(io, queue, channel, options.sessionId, identity, sessionKey);
+    return new FakePhone(
+      io,
+      queue,
+      channel,
+      options.sessionId,
+      identity,
+      sessionKey,
+      ready['bridgeInstanceId'] as string,
+      ready['gap'] as boolean,
+      ready['outboundSeq'] as number,
+    );
   }
 
   /** Notifications that arrived while a request waited for its response. */
@@ -159,21 +175,51 @@ export class FakePhone {
     return JSON.parse(plaintext.toString('utf-8')) as Record<string, unknown>;
   }
 
-  /** Send a JSON-RPC request encrypted, and await the decrypted response. */
-  async request(method: string, params?: unknown): Promise<JsonRpcResponse> {
+  /** Responses awaited by id; several requests may be in flight at once. */
+  readonly #waiters = new Map<string, (response: JsonRpcResponse) => void>();
+  #pumping = false;
+
+  /**
+   * Send a JSON-RPC request encrypted, and await the decrypted response. Calls
+   * may overlap: each response is matched to its request by id, whatever
+   * order the bridge answers in.
+   */
+  request(method: string, params?: unknown): Promise<JsonRpcResponse> {
     const request = makeRequest(randomUUID(), method, params);
+    const response = new Promise<JsonRpcResponse>((resolve) =>
+      this.#waiters.set(String(request.id), resolve),
+    );
     this.io.send(
       Buffer.from(
         JSON.stringify(this.channel.encrypt(Buffer.from(JSON.stringify(request)))),
         'utf-8',
       ),
     );
-    // Notifications can arrive before the response (another client's change,
-    // presence): keep them for `receive()` in order.
-    for (;;) {
-      const message = await this.#decryptNext();
-      if (message['id'] === request.id) return message as unknown as JsonRpcResponse;
-      this.#pending.push(message);
+    void this.#pump();
+    return response;
+  }
+
+  /**
+   * Read frames while any request waits. Notifications that arrive meanwhile
+   * (another client's change, presence) are kept for `receive()` in order.
+   */
+  async #pump(): Promise<void> {
+    if (this.#pumping) return;
+    this.#pumping = true;
+    try {
+      while (this.#waiters.size > 0) {
+        const message = await this.#decryptNext();
+        const id = message['id'];
+        const waiter = id === undefined ? undefined : this.#waiters.get(String(id));
+        if (waiter && ('result' in message || 'error' in message)) {
+          this.#waiters.delete(String(id));
+          waiter(message as unknown as JsonRpcResponse);
+        } else {
+          this.#pending.push(message);
+        }
+      }
+    } finally {
+      this.#pumping = false;
     }
   }
 

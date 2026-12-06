@@ -103,6 +103,11 @@ export interface DaemonConfig {
   pushOnAgentError: boolean;
   /** Push when an agent starts waiting on the person (an approval or a question). */
   pushOnAgentNeedsInput: boolean;
+  /**
+   * Keep the machine from idle-sleeping while a turn the bridge drives runs
+   * (`power/keep-awake.ts`); released as soon as none does. **Default `true`**.
+   */
+  keepAwakeWhileWorking: boolean;
   autoReconnect: boolean;
   maxConcurrentSessions: number;
   sessionTimeoutMinutes: number;
@@ -176,6 +181,7 @@ export const DEFAULT_DAEMON_CONFIG: DaemonConfig = {
   pushOnAgentDone: true,
   pushOnAgentError: true,
   pushOnAgentNeedsInput: true,
+  keepAwakeWhileWorking: true,
   autoReconnect: true,
   maxConcurrentSessions: 1,
   sessionTimeoutMinutes: 30,

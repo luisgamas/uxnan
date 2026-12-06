@@ -63,6 +63,16 @@ export { SyncLedger } from './sync/sync-ledger.js';
 export { BridgeSettingsStore } from './settings/bridge-settings.js';
 export { PresenceRegistry } from './presence/presence-registry.js';
 export {
+  KEEP_AWAKE_MAX_HOLD_MS,
+  KeepAwake,
+  keepAwakeCommand,
+  type KeepAwakeChild,
+  type KeepAwakeOptions,
+  type KeepAwakeSpawner,
+} from './power/keep-awake.js';
+export {
+  notificationText,
+  type PushEvent,
   PushService,
   type PushServiceOptions,
   type RegisterPushParams,
@@ -370,6 +380,7 @@ export {
 } from './transport/server-handshake.js';
 export {
   handleSecureConnection,
+  HANDSHAKE_TIMEOUT_MS,
   SESSION_IDLE_TIMEOUT_MS,
   type SecureConnectionOptions,
 } from './transport/session-handler.js';
@@ -404,11 +415,26 @@ export {
 } from './relay/cloudflare.js';
 export { bundledRelayVersion, readRelayBundle } from './relay/relay-bundle.js';
 export {
+  LAN_MAX_FRAME_BYTES,
+  LAN_MAX_UNAUTHENTICATED_SOCKETS,
+  LAN_PRE_AUTH_MAX_FRAME_BYTES,
   startLanServer,
   type LanServerOptions,
   type LanServerHandle,
 } from './transport/lan-server.js';
-export { wsToMessageIO, rawDataToBuffer } from './transport/ws-adapter.js';
+export {
+  MAX_SOCKET_BUFFERED_BYTES,
+  rawDataToBuffer,
+  setMaxPayload,
+  wsToMessageIO,
+  type WsMessageIOOptions,
+} from './transport/ws-adapter.js';
+export {
+  MAX_CONCURRENT_REQUESTS,
+  RequestLanes,
+  laneFor,
+  type Lane,
+} from './transport/request-lanes.js';
 export { localHostPorts, type InterfaceMap } from './transport/local-hosts.js';
 export { OutboundLog, type OutboundLogEntry } from './transport/outbound-log.js';
 export { SessionRegistry, type SessionSink } from './transport/session-registry.js';

@@ -52,6 +52,23 @@ pub struct Hello {
     pub replayed: u64,
     /// True when some notifications the client missed are gone: it must resync.
     pub gap: bool,
+    /// The last `seq` the bridge had assigned on this client's stream when the
+    /// connection opened. A client not resuming from its own cursor restarts
+    /// it here (`cursor_after_hello`). Absent from a bridge that predates it.
+    #[serde(default)]
+    pub outbound_seq: u64,
+}
+
+/// Where this connection's cursor starts (architecture/02a §5.9.2, the same
+/// rule the phone follows): the client's own cursor when the bridge resumed
+/// from it — same run, no gap — and otherwise where the bridge's stream stood
+/// (`hello.outboundSeq`), never 0, so a drop before any new notification
+/// still has everything after it replayed on the next connection.
+pub fn cursor_after_hello(resume: Option<&Resume>, hello: &Hello) -> u64 {
+    match resume {
+        Some(resume) if resume.instance_id == hello.instance_id && !hello.gap => resume.seq,
+        _ => hello.outbound_seq,
+    }
 }
 
 /// A frame from the bridge (`LocalControlFrame` in `shared/`).
@@ -218,10 +235,7 @@ impl Connection {
 
         let (outbound, mut outbound_rx) = mpsc::unbounded_channel::<Message>();
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
-        let last_seq = Arc::new(AtomicU64::new(match resume {
-            Some(resume) if resume.instance_id == hello.instance_id && !hello.gap => resume.seq,
-            _ => 0,
-        }));
+        let last_seq = Arc::new(AtomicU64::new(cursor_after_hello(resume, &hello)));
 
         // Writer: everything the client sends goes through one task.
         tokio::spawn(async move {
@@ -454,6 +468,38 @@ mod tests {
             serde_json::from_str(r#"{"type":"message","message":{"id":1}}"#).unwrap();
         assert!(matches!(reply, Frame::Message { seq: None, .. }));
         assert!(serde_json::from_str::<Frame>(r#"{"type":"other"}"#).is_err());
+    }
+
+    #[test]
+    fn the_cursor_resumes_or_restarts_where_the_bridge_stood() {
+        let hello = |instance: &str, gap: bool, outbound_seq: u64| Hello {
+            protocol: 1,
+            bridge_version: "1".into(),
+            instance_id: instance.into(),
+            client_id: "desktop".into(),
+            replayed: 0,
+            gap,
+            outbound_seq,
+        };
+        let ours = Resume {
+            seq: 4,
+            instance_id: "run-1".into(),
+        };
+        // Same run, nothing lost: its own cursor.
+        assert_eq!(
+            cursor_after_hello(Some(&ours), &hello("run-1", false, 9)),
+            4
+        );
+        // Another run, a gap, or no cursor: where the bridge's stream stood.
+        assert_eq!(cursor_after_hello(Some(&ours), &hello("run-2", true, 3)), 3);
+        assert_eq!(cursor_after_hello(Some(&ours), &hello("run-1", true, 9)), 9);
+        assert_eq!(cursor_after_hello(None, &hello("run-1", false, 2)), 2);
+        // A bridge that does not send it reads as 0.
+        let old: Hello = serde_json::from_str(
+            r#"{"protocol":1,"bridgeVersion":"1","instanceId":"i","clientId":"desktop","replayed":0,"gap":true}"#,
+        )
+        .unwrap();
+        assert_eq!(old.outbound_seq, 0);
     }
 
     #[test]

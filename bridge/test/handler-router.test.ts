@@ -14,6 +14,7 @@ function fakeContext(): BridgeContext {
   return {
     version: '0.0.0-test',
     startedAt: 0,
+    instanceId: 'test-run',
     config: {} as BridgeContext['config'],
     state: {} as BridgeContext['state'],
     deviceState: {} as BridgeContext['deviceState'],

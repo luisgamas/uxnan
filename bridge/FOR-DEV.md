@@ -330,9 +330,25 @@ push validation (FOR-HUMAN).
   watched; started and stopped with the bridge. The clients still have to
   re-read on it and drop the phone's 3 s poll (desktop + mobile, same plan).
 - **Bridge control** — `bridge/status` (real `relayConnected`),
-  `bridge/removeTrustedDevice` (revokes + drops session + prunes push
-  registration), `bridge/trustedDevices`, `bridge/connectedPhones`,
-  `bridge/generatePairingQr`.
+  `bridge/removeTrustedDevice` (revokes, closes the phone's live connection on
+  any route, drops its catch-up log and push registration),
+  `bridge/disconnectPhone` (closes the live connection, keeps the log),
+  `bridge/trustedDevices`, `bridge/connectedPhones`, `bridge/generatePairingQr`.
+- **Phone transport hardening** — requests on one connection run concurrently
+  on the shared `RequestLanes` (ordered per thread, per working-directory
+  write and for notifications/settings; at most 16 at once; the heartbeat
+  never waits); a stranger on the LAN port gets a 64 KiB frame cap, 15 s to
+  finish the handshake and one of 16 unauthenticated slots; every socket's
+  unsent backlog is capped at 64 MiB; `ready` names the bridge run
+  (`bridgeInstanceId`) and says when catch-up has a `gap`; a retried
+  `turn/send` with the same `clientTurnId` answers with the turn it made.
+- **Keep awake** — while any turn runs, `uxnan-bridge start` holds an
+  idle-sleep inhibitor (`caffeinate` on macOS, `systemd-inhibit` on Linux,
+  `SetThreadExecutionState` through PowerShell on Windows; config
+  `keepAwakeWhileWorking`, 2 h cap). Verified on macOS; the Linux and Windows
+  helpers are exercised only through an injected spawner.
+- **Push privacy** — a background push carries fixed text and opaque ids
+  only, never the agent's words or what it asks.
 - **Durable global profile metrics** — the version-2 `metrics.json` ledger keeps
   conversations, message/day buckets, reported tokens, sessions and Git actions
   independently of mutable thread deletion; startup backfills legacy threads,
@@ -386,6 +402,27 @@ push validation (FOR-HUMAN).
       `https://fcm.googleapis.com/v1/projects/<id>/messages:send` — so npm and
       bundled bridges behave the same and `firebase-admin` leaves the bridge's
       dependencies. Still gated on the credentials in `FOR-HUMAN.md`.
+
+- [ ] **Encrypted push payloads, and push that works for store builds —
+      maintainer decision needed (2026-12).** A push now carries no
+      conversation content (generic title and body, opaque ids only:
+      `notificationText` in `src/push/push-service.ts`), so FCM and the platform
+      push services learn nothing of what was said — but neither can the
+      notification show a preview. Two follow-ups need a direction first, and
+      both are spec changes (architecture/02a §5.9 and §5.10.2, the relay
+      plan's decision D3), not code to improvise: (1) carry a preview sealed
+      for the phone alone — FCM data-only messages whose payload is encrypted
+      under a key the phone hands the bridge over the E2EE session at
+      `notifications/register`, decrypted in the app's background handler (and
+      an iOS notification service extension); the key exchange and the
+      envelope must be specified with the existing primitives (X25519, HKDF,
+      AES-256-GCM), never a new construction; (2) background push for apps
+      installed from the store, which today get none because only a bridge
+      holding the app's own Firebase service account can send — e.g. a small,
+      blind push gateway that sees only ciphertext and a token. Where: a new
+      section of architecture/02a §5.10.2, then `src/push/`, `shared/`
+      (`notifications/register` params) and the app's push service. Why
+      deferred: it is a direction decision for the maintainer.
 
 - [ ] **Bind LAN `qr_bootstrap` to a pairing-code proof.** The armed pairing
       window (`server-handshake.ts`, gated on `PairingCodeService.isArmed`) stops
@@ -498,9 +535,6 @@ push validation (FOR-HUMAN).
       the bridge half of the desktop's **Phase 6** (embedded sidecar + mobile
       pairing); see `uxnandesktop/architecture/02e-bridge-integration.md`. Unbuilt
       on both sides.
-- [ ] **`bridge/disconnectPhone`** — removes the session but does not close the live
-      transport (`FOR-DEV:` in `bridge-control-handler.ts`). Also close the live
-      transport so the phone is dropped immediately.
 
 ## Conversation history
 

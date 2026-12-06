@@ -90,6 +90,7 @@ import { UsageScanner } from './usage/usage-scan.js';
 import { MetricsService } from './metrics/metrics-service.js';
 import { MetricsStore } from './metrics/metrics-store.js';
 import { AgentManager } from './agents/agent-manager.js';
+import { KeepAwake, type KeepAwakeSpawner } from './power/keep-awake.js';
 import { SessionHolds } from './agents/session-holds.js';
 import { SessionTitles } from './agents/session-titles.js';
 import { EchoAgentAdapter } from './adapters/echo-agent-adapter.js';
@@ -163,6 +164,14 @@ export interface StartBridgeOptions {
    * test.
    */
   recordChildProcesses?: boolean;
+  /**
+   * Keep the machine from idle-sleeping while a turn runs (power/keep-awake.ts),
+   * unless the config's `keepAwakeWhileWorking` is off. Only the long-running
+   * daemon sets it: a test or a short command never holds the machine awake.
+   */
+  keepAwake?: boolean;
+  /** Starts the keep-awake helper (tests: a recorder, never a real inhibitor). */
+  keepAwakeSpawn?: KeepAwakeSpawner;
   /** Process inspection / signalling for the reap (tests). */
   reapDeps?: ReapDeps;
   /** The relay's Cloudflare and `/v1/version` HTTP (tests: a fake of the API). */
@@ -407,6 +416,12 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     store: viewStore,
     renderer: desktopRenderer(() => agentManager.desktopMcpServer()),
   });
+  // While any turn runs, the machine may not idle-sleep under it.
+  const keepAwake = new KeepAwake({
+    logger,
+    enabled: options.keepAwake === true && config.keepAwakeWhileWorking,
+    ...(options.keepAwakeSpawn !== undefined ? { spawn: options.keepAwakeSpawn } : {}),
+  });
   const agentManager = new AgentManager({
     store: threadStore,
     notify: (message) => sessionRegistry.broadcast(message),
@@ -426,6 +441,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     // An agent waiting on the person is worth a push: it stays blocked until
     // someone answers, however long that takes.
     onInputRequested: (info) => pushService.onInputRequested(info),
+    onActiveTurnsChange: (activeTurns) => keepAwake.update(activeTurns),
   });
   // Every change clients mirror is announced from the store that made it, with
   // its sync revision — the one place these notifications come from (§5.8.17).
@@ -698,8 +714,8 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     now,
   });
   const startedAt = now();
-  // Identifies this run, so a local client reconnecting after a restart knows
-  // the replay window it remembers is gone (see local-control-server.ts).
+  // Identifies this run, so a client reconnecting after a restart — a phone or
+  // a local one — knows the replay window it remembers is gone (planReplay).
   const instanceId = randomUUID();
   let localControl: LocalControlServerHandle | undefined;
   let localControlToken: string | undefined;
@@ -749,6 +765,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
   const context: BridgeContext = {
     version: BRIDGE_VERSION,
     startedAt,
+    instanceId,
     config,
     state,
     deviceState,
@@ -1038,6 +1055,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       await viewMcp.close();
       clearInterval(updateTimer);
       await agentManager.stopAll();
+      keepAwake.stop();
       if (childLedger) {
         recordChildrenIn(undefined);
         await childLedger.flush();

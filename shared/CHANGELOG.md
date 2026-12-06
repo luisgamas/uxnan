@@ -4,6 +4,26 @@ All notable changes to the shared contracts package are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+
+- **`HandshakeReady.bridgeInstanceId`, `HandshakeReady.gap` and
+  `HandshakeReady.outboundSeq`**, and **`ResumeState.bridgeInstanceId`**
+  (architecture/02a §5.9.2): a phone's catch-up cursor now names the run of the
+  bridge it came from. A cursor from another run (the bridge restarted) is not
+  replayed and `ready` says `gap: true`; the phone restarts its cursor at
+  `outboundSeq` — where the bridge's stream to it stood — and converges by
+  revision, instead of waiting forever for a `seq` the new run will not reach.
+  A cursor of 0 that names this run is a cursor: everything after it replays.
+- **`LocalControlHelloFrame.outboundSeq`**: the same field and rule for the
+  desktop's local control channel.
+- **`parseResumeState`**: reads `clientHello.resumeState` defensively (a
+  non-negative `seq`, a non-empty instance id of at most 128 characters).
+
+### Changed
+
+- **`TurnSendParams.clientTurnId` is also the idempotency key of `turn/send`**:
+  the bridge keeps it with the turn, and a retry with the same id answers with
+  the turn already made instead of running the prompt twice.
 
 ## [0.0.37-alpha.20261031] - 20261031
 ### Added

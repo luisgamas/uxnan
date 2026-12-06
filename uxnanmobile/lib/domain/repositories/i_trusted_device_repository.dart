@@ -44,6 +44,17 @@ abstract class ITrustedDeviceRepository {
   /// [seq]; a lower one than stored is ignored.
   Future<void> recordBridgeOutboundSeq(String macDeviceId, int seq);
 
+  /// Starts the PC [macDeviceId]'s bridge cursor over at [seq] for the bridge
+  /// run [bridgeInstanceId] (`ready.outboundSeq`). Used when the bridge
+  /// restarted (its sequence numbers begin again at 1) or could not replay
+  /// what this phone missed — the one write that may move the cursor
+  /// backwards.
+  Future<void> resetBridgeCursor(
+    String macDeviceId,
+    String bridgeInstanceId,
+    int seq,
+  );
+
   /// Deletes the device with [macDeviceId].
   Future<void> deleteDevice(String macDeviceId);
 }

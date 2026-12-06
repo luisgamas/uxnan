@@ -31,6 +31,7 @@ class ClientHello {
     required this.clientNonce,
     this.protocolVersion = ProtocolConstants.secureProtocolVersion,
     this.lastAppliedBridgeOutboundSeq = 0,
+    this.bridgeInstanceId,
   });
 
   /// Discriminator.
@@ -59,9 +60,15 @@ class ClientHello {
 
   /// Highest bridge→phone `seq` already applied for this device. Sent as
   /// `resumeState` so the bridge replays only the outbound with a greater seq
-  /// (spec 02a §5.9.2). 0 = nothing to resume (first pairing / no prior state),
-  /// in which case `resumeState` is omitted.
+  /// (spec 02a §5.9.2). With no [bridgeInstanceId] and 0 there is nothing to
+  /// resume (first pairing), and `resumeState` is omitted.
   final int lastAppliedBridgeOutboundSeq;
+
+  /// The bridge run [lastAppliedBridgeOutboundSeq] counts in (a previous
+  /// `ready.bridgeInstanceId`). The bridge replays only for its own run; for
+  /// another one it answers `gap` instead (spec 02a §5.9.2). With it, even a
+  /// seq of 0 is a cursor: everything that run sent since is owed.
+  final String? bridgeInstanceId;
 
   /// Serializes to wire JSON.
   Map<String, dynamic> toJson() => {
@@ -73,9 +80,10 @@ class ClientHello {
         'phoneIdentityPublicKey': phoneIdentityPublicKey.toHex(),
         'phoneEphemeralPublicKey': phoneEphemeralPublicKey.toHex(),
         'clientNonce': clientNonce.toHex(),
-        if (lastAppliedBridgeOutboundSeq > 0)
+        if (lastAppliedBridgeOutboundSeq > 0 || bridgeInstanceId != null)
           'resumeState': {
             'lastAppliedBridgeOutboundSeq': lastAppliedBridgeOutboundSeq,
+            if (bridgeInstanceId != null) 'bridgeInstanceId': bridgeInstanceId,
           },
       };
 }
@@ -195,14 +203,27 @@ class Ready {
     required this.sessionId,
     required this.keyEpoch,
     required this.macDeviceId,
+    this.bridgeInstanceId,
+    this.gap = false,
+    this.outboundSeq = 0,
   });
 
   /// Parses a [Ready] from wire JSON.
-  factory Ready.fromJson(Map<String, dynamic> json) => Ready(
-        sessionId: json['sessionId'] as String,
-        keyEpoch: json['keyEpoch'] as int,
-        macDeviceId: json['macDeviceId'] as String,
-      );
+  factory Ready.fromJson(Map<String, dynamic> json) {
+    final instance = json['bridgeInstanceId'];
+    return Ready(
+      sessionId: json['sessionId'] as String,
+      keyEpoch: json['keyEpoch'] as int,
+      macDeviceId: json['macDeviceId'] as String,
+      bridgeInstanceId:
+          instance is String && instance.isNotEmpty ? instance : null,
+      gap: json['gap'] == true,
+      outboundSeq: switch (json['outboundSeq']) {
+        final int seq when seq >= 0 => seq,
+        _ => 0,
+      },
+    );
+  }
 
   /// Discriminator.
   static const String kind = 'ready';
@@ -215,4 +236,17 @@ class Ready {
 
   /// Bridge device id.
   final String macDeviceId;
+
+  /// This run of the bridge: new on every bridge start, and what the stored
+  /// catch-up cursor is tied to. `null` from a bridge that does not say.
+  final String? bridgeInstanceId;
+
+  /// True when the bridge could not replay everything this phone missed
+  /// (it restarted since, or its retained window moved past it).
+  final bool gap;
+
+  /// The last `seq` the bridge had assigned on this phone's stream when the
+  /// connection opened. A phone that does not resume from its own cursor
+  /// (another run, or [gap]) restarts its cursor here, never at 0.
+  final int outboundSeq;
 }

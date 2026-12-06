@@ -236,6 +236,7 @@ async function cmdStart(): Promise<void> {
       ...(secretKey ? { secretKey } : {}),
       manageGlobalEntries: true,
       recordChildProcesses: true,
+      keepAwake: true,
     });
   } catch (err) {
     if (err instanceof SealedSecretsError) {

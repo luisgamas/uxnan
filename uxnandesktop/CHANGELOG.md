@@ -4,6 +4,15 @@ All notable changes to the Uxnan Desktop ADE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+
+- **The desktop never misses a notification after reconnecting to a bridge
+  that restarted.** When the bridge could not resume from where the desktop
+  had read (it restarted, or its window moved on), the desktop's read position
+  started again at 0, so a drop before the next notification made the bridge
+  treat it as a brand-new client and replay nothing. It now restarts at the
+  point the bridge names in its `hello` (`outboundSeq`, the same rule the phone
+  follows), so everything after it is replayed (`cursor_after_hello`).
 
 ## [0.0.88] - 20261109
 ### Fixed

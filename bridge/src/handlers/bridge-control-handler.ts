@@ -2,8 +2,7 @@
  * Bridge-control JSON-RPC handlers (desktop → bridge, and CLI introspection):
  * bridge/status, generatePairingQr, pairingCode, connectedPhones, trustedDevices,
  * removeTrustedDevice, disconnectPhone, update. They run against the live transport and
- * trust store. (disconnectPhone removes the session but does not yet force-close
- * the live transport — see FOR-DEV.md.)
+ * trust store: disconnecting or removing a phone closes its live connection.
  *
  * See uxnandesktop/architecture/02e-bridge-integration.md §4.4.
  */
@@ -60,7 +59,9 @@ export function registerBridgeControlHandlers(router: HandlerRouter): void {
   router.register('bridge/disconnectPhone', (params, ctx: BridgeContext) => {
     const deviceId = requireDeviceId(params);
     ctx.sessions.remove(deviceId);
-    // FOR-DEV: also close the live transport for this device once wired.
+    // Close its live connection; the outbound log stays so it can catch up if
+    // it reconnects (it is still trusted).
+    ctx.sessionRegistry.disconnect(deviceId);
     return null;
   });
 
@@ -72,8 +73,9 @@ export function registerBridgeControlHandlers(router: HandlerRouter): void {
     // deletes locally first and calls this best-effort).
     await ctx.trustStore.remove(deviceId);
     ctx.sessions.remove(deviceId);
-    // Forget (not just unregister): drop the outbound catch-up log too — an
-    // untrusted device has nothing left to catch up on.
+    // Forget (not just unregister): close its live connection — LAN, Tailscale
+    // or relay — and drop the outbound catch-up log too: an untrusted device
+    // has nothing left to catch up on.
     ctx.sessionRegistry.forget(deviceId);
     // Prune any push registration owned by this device so a revoked phone stops
     // receiving background push (it otherwise lingered until re-register/overwrite).

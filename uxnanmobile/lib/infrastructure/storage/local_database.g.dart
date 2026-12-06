@@ -2318,6 +2318,12 @@ class $TrustedDevicesTableTable extends TrustedDevicesTable
       GeneratedColumn<int>(
           'last_applied_bridge_outbound_seq', aliasedName, true,
           type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _bridgeInstanceIdMeta =
+      const VerificationMeta('bridgeInstanceId');
+  @override
+  late final GeneratedColumn<String> bridgeInstanceId = GeneratedColumn<String>(
+      'bridge_instance_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns => [
         macDeviceId,
@@ -2329,7 +2335,8 @@ class $TrustedDevicesTableTable extends TrustedDevicesTable
         sessionId,
         pairedAtMs,
         lastSeenMs,
-        lastAppliedBridgeOutboundSeq
+        lastAppliedBridgeOutboundSeq,
+        bridgeInstanceId
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2404,6 +2411,12 @@ class $TrustedDevicesTableTable extends TrustedDevicesTable
               data['last_applied_bridge_outbound_seq']!,
               _lastAppliedBridgeOutboundSeqMeta));
     }
+    if (data.containsKey('bridge_instance_id')) {
+      context.handle(
+          _bridgeInstanceIdMeta,
+          bridgeInstanceId.isAcceptableOrUnknown(
+              data['bridge_instance_id']!, _bridgeInstanceIdMeta));
+    }
     return context;
   }
 
@@ -2434,6 +2447,8 @@ class $TrustedDevicesTableTable extends TrustedDevicesTable
       lastAppliedBridgeOutboundSeq: attachedDatabase.typeMapping.read(
           DriftSqlType.int,
           data['${effectivePrefix}last_applied_bridge_outbound_seq']),
+      bridgeInstanceId: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}bridge_instance_id']),
     );
   }
 
@@ -2480,6 +2495,12 @@ class TrustedDeviceRow extends DataClass
   /// bridge replays only what was missed (spec 02a §5.9.2). Nullable/absent for
   /// older rows (schema < 5); treated as 0.
   final int? lastAppliedBridgeOutboundSeq;
+
+  /// The run of the bridge [lastAppliedBridgeOutboundSeq] counts in
+  /// (`ready.bridgeInstanceId`), sent back in `clientHello.resumeState`; the
+  /// cursor is reset when the bridge names another run (spec 02a §5.9.2).
+  /// Null for older rows (schema < 15) and before the first connection.
+  final String? bridgeInstanceId;
   const TrustedDeviceRow(
       {required this.macDeviceId,
       required this.displayName,
@@ -2490,7 +2511,8 @@ class TrustedDeviceRow extends DataClass
       required this.sessionId,
       required this.pairedAtMs,
       this.lastSeenMs,
-      this.lastAppliedBridgeOutboundSeq});
+      this.lastAppliedBridgeOutboundSeq,
+      this.bridgeInstanceId});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -2514,6 +2536,9 @@ class TrustedDeviceRow extends DataClass
     if (!nullToAbsent || lastAppliedBridgeOutboundSeq != null) {
       map['last_applied_bridge_outbound_seq'] =
           Variable<int>(lastAppliedBridgeOutboundSeq);
+    }
+    if (!nullToAbsent || bridgeInstanceId != null) {
+      map['bridge_instance_id'] = Variable<String>(bridgeInstanceId);
     }
     return map;
   }
@@ -2540,6 +2565,9 @@ class TrustedDeviceRow extends DataClass
           lastAppliedBridgeOutboundSeq == null && nullToAbsent
               ? const Value.absent()
               : Value(lastAppliedBridgeOutboundSeq),
+      bridgeInstanceId: bridgeInstanceId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bridgeInstanceId),
     );
   }
 
@@ -2558,6 +2586,7 @@ class TrustedDeviceRow extends DataClass
       lastSeenMs: serializer.fromJson<int?>(json['lastSeenMs']),
       lastAppliedBridgeOutboundSeq:
           serializer.fromJson<int?>(json['lastAppliedBridgeOutboundSeq']),
+      bridgeInstanceId: serializer.fromJson<String?>(json['bridgeInstanceId']),
     );
   }
   @override
@@ -2575,6 +2604,7 @@ class TrustedDeviceRow extends DataClass
       'lastSeenMs': serializer.toJson<int?>(lastSeenMs),
       'lastAppliedBridgeOutboundSeq':
           serializer.toJson<int?>(lastAppliedBridgeOutboundSeq),
+      'bridgeInstanceId': serializer.toJson<String?>(bridgeInstanceId),
     };
   }
 
@@ -2588,7 +2618,8 @@ class TrustedDeviceRow extends DataClass
           String? sessionId,
           int? pairedAtMs,
           Value<int?> lastSeenMs = const Value.absent(),
-          Value<int?> lastAppliedBridgeOutboundSeq = const Value.absent()}) =>
+          Value<int?> lastAppliedBridgeOutboundSeq = const Value.absent(),
+          Value<String?> bridgeInstanceId = const Value.absent()}) =>
       TrustedDeviceRow(
         macDeviceId: macDeviceId ?? this.macDeviceId,
         displayName: displayName ?? this.displayName,
@@ -2603,6 +2634,9 @@ class TrustedDeviceRow extends DataClass
         lastAppliedBridgeOutboundSeq: lastAppliedBridgeOutboundSeq.present
             ? lastAppliedBridgeOutboundSeq.value
             : this.lastAppliedBridgeOutboundSeq,
+        bridgeInstanceId: bridgeInstanceId.present
+            ? bridgeInstanceId.value
+            : this.bridgeInstanceId,
       );
   TrustedDeviceRow copyWithCompanion(TrustedDevicesTableCompanion data) {
     return TrustedDeviceRow(
@@ -2626,6 +2660,9 @@ class TrustedDeviceRow extends DataClass
       lastAppliedBridgeOutboundSeq: data.lastAppliedBridgeOutboundSeq.present
           ? data.lastAppliedBridgeOutboundSeq.value
           : this.lastAppliedBridgeOutboundSeq,
+      bridgeInstanceId: data.bridgeInstanceId.present
+          ? data.bridgeInstanceId.value
+          : this.bridgeInstanceId,
     );
   }
 
@@ -2641,7 +2678,9 @@ class TrustedDeviceRow extends DataClass
           ..write('sessionId: $sessionId, ')
           ..write('pairedAtMs: $pairedAtMs, ')
           ..write('lastSeenMs: $lastSeenMs, ')
-          ..write('lastAppliedBridgeOutboundSeq: $lastAppliedBridgeOutboundSeq')
+          ..write(
+              'lastAppliedBridgeOutboundSeq: $lastAppliedBridgeOutboundSeq, ')
+          ..write('bridgeInstanceId: $bridgeInstanceId')
           ..write(')'))
         .toString();
   }
@@ -2657,7 +2696,8 @@ class TrustedDeviceRow extends DataClass
       sessionId,
       pairedAtMs,
       lastSeenMs,
-      lastAppliedBridgeOutboundSeq);
+      lastAppliedBridgeOutboundSeq,
+      bridgeInstanceId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2672,7 +2712,8 @@ class TrustedDeviceRow extends DataClass
           other.pairedAtMs == this.pairedAtMs &&
           other.lastSeenMs == this.lastSeenMs &&
           other.lastAppliedBridgeOutboundSeq ==
-              this.lastAppliedBridgeOutboundSeq);
+              this.lastAppliedBridgeOutboundSeq &&
+          other.bridgeInstanceId == this.bridgeInstanceId);
 }
 
 class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
@@ -2686,6 +2727,7 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
   final Value<int> pairedAtMs;
   final Value<int?> lastSeenMs;
   final Value<int?> lastAppliedBridgeOutboundSeq;
+  final Value<String?> bridgeInstanceId;
   final Value<int> rowid;
   const TrustedDevicesTableCompanion({
     this.macDeviceId = const Value.absent(),
@@ -2698,6 +2740,7 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
     this.pairedAtMs = const Value.absent(),
     this.lastSeenMs = const Value.absent(),
     this.lastAppliedBridgeOutboundSeq = const Value.absent(),
+    this.bridgeInstanceId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TrustedDevicesTableCompanion.insert({
@@ -2711,6 +2754,7 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
     required int pairedAtMs,
     this.lastSeenMs = const Value.absent(),
     this.lastAppliedBridgeOutboundSeq = const Value.absent(),
+    this.bridgeInstanceId = const Value.absent(),
     this.rowid = const Value.absent(),
   })  : macDeviceId = Value(macDeviceId),
         displayName = Value(displayName),
@@ -2727,6 +2771,7 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
     Expression<int>? pairedAtMs,
     Expression<int>? lastSeenMs,
     Expression<int>? lastAppliedBridgeOutboundSeq,
+    Expression<String>? bridgeInstanceId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2741,6 +2786,7 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
       if (lastSeenMs != null) 'last_seen_ms': lastSeenMs,
       if (lastAppliedBridgeOutboundSeq != null)
         'last_applied_bridge_outbound_seq': lastAppliedBridgeOutboundSeq,
+      if (bridgeInstanceId != null) 'bridge_instance_id': bridgeInstanceId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2756,6 +2802,7 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
       Value<int>? pairedAtMs,
       Value<int?>? lastSeenMs,
       Value<int?>? lastAppliedBridgeOutboundSeq,
+      Value<String?>? bridgeInstanceId,
       Value<int>? rowid}) {
     return TrustedDevicesTableCompanion(
       macDeviceId: macDeviceId ?? this.macDeviceId,
@@ -2769,6 +2816,7 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
       lastSeenMs: lastSeenMs ?? this.lastSeenMs,
       lastAppliedBridgeOutboundSeq:
           lastAppliedBridgeOutboundSeq ?? this.lastAppliedBridgeOutboundSeq,
+      bridgeInstanceId: bridgeInstanceId ?? this.bridgeInstanceId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2807,6 +2855,9 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
       map['last_applied_bridge_outbound_seq'] =
           Variable<int>(lastAppliedBridgeOutboundSeq.value);
     }
+    if (bridgeInstanceId.present) {
+      map['bridge_instance_id'] = Variable<String>(bridgeInstanceId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2827,6 +2878,7 @@ class TrustedDevicesTableCompanion extends UpdateCompanion<TrustedDeviceRow> {
           ..write('lastSeenMs: $lastSeenMs, ')
           ..write(
               'lastAppliedBridgeOutboundSeq: $lastAppliedBridgeOutboundSeq, ')
+          ..write('bridgeInstanceId: $bridgeInstanceId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5687,6 +5739,7 @@ typedef $$TrustedDevicesTableTableCreateCompanionBuilder
   required int pairedAtMs,
   Value<int?> lastSeenMs,
   Value<int?> lastAppliedBridgeOutboundSeq,
+  Value<String?> bridgeInstanceId,
   Value<int> rowid,
 });
 typedef $$TrustedDevicesTableTableUpdateCompanionBuilder
@@ -5701,6 +5754,7 @@ typedef $$TrustedDevicesTableTableUpdateCompanionBuilder
   Value<int> pairedAtMs,
   Value<int?> lastSeenMs,
   Value<int?> lastAppliedBridgeOutboundSeq,
+  Value<String?> bridgeInstanceId,
   Value<int> rowid,
 });
 
@@ -5743,6 +5797,10 @@ class $$TrustedDevicesTableTableFilterComposer
 
   ColumnFilters<int> get lastAppliedBridgeOutboundSeq => $composableBuilder(
       column: $table.lastAppliedBridgeOutboundSeq,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get bridgeInstanceId => $composableBuilder(
+      column: $table.bridgeInstanceId,
       builder: (column) => ColumnFilters(column));
 }
 
@@ -5787,6 +5845,10 @@ class $$TrustedDevicesTableTableOrderingComposer
   ColumnOrderings<int> get lastAppliedBridgeOutboundSeq => $composableBuilder(
       column: $table.lastAppliedBridgeOutboundSeq,
       builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get bridgeInstanceId => $composableBuilder(
+      column: $table.bridgeInstanceId,
+      builder: (column) => ColumnOrderings(column));
 }
 
 class $$TrustedDevicesTableTableAnnotationComposer
@@ -5827,6 +5889,9 @@ class $$TrustedDevicesTableTableAnnotationComposer
 
   GeneratedColumn<int> get lastAppliedBridgeOutboundSeq => $composableBuilder(
       column: $table.lastAppliedBridgeOutboundSeq, builder: (column) => column);
+
+  GeneratedColumn<String> get bridgeInstanceId => $composableBuilder(
+      column: $table.bridgeInstanceId, builder: (column) => column);
 }
 
 class $$TrustedDevicesTableTableTableManager extends RootTableManager<
@@ -5869,6 +5934,7 @@ class $$TrustedDevicesTableTableTableManager extends RootTableManager<
             Value<int> pairedAtMs = const Value.absent(),
             Value<int?> lastSeenMs = const Value.absent(),
             Value<int?> lastAppliedBridgeOutboundSeq = const Value.absent(),
+            Value<String?> bridgeInstanceId = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               TrustedDevicesTableCompanion(
@@ -5882,6 +5948,7 @@ class $$TrustedDevicesTableTableTableManager extends RootTableManager<
             pairedAtMs: pairedAtMs,
             lastSeenMs: lastSeenMs,
             lastAppliedBridgeOutboundSeq: lastAppliedBridgeOutboundSeq,
+            bridgeInstanceId: bridgeInstanceId,
             rowid: rowid,
           ),
           createCompanionCallback: ({
@@ -5895,6 +5962,7 @@ class $$TrustedDevicesTableTableTableManager extends RootTableManager<
             required int pairedAtMs,
             Value<int?> lastSeenMs = const Value.absent(),
             Value<int?> lastAppliedBridgeOutboundSeq = const Value.absent(),
+            Value<String?> bridgeInstanceId = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               TrustedDevicesTableCompanion.insert(
@@ -5908,6 +5976,7 @@ class $$TrustedDevicesTableTableTableManager extends RootTableManager<
             pairedAtMs: pairedAtMs,
             lastSeenMs: lastSeenMs,
             lastAppliedBridgeOutboundSeq: lastAppliedBridgeOutboundSeq,
+            bridgeInstanceId: bridgeInstanceId,
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0

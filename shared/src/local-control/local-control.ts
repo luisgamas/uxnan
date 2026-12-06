@@ -77,6 +77,13 @@ export interface LocalControlHelloFrame {
   replayed: number;
   /** True when some notifications the client missed are unrecoverable. */
   gap: boolean;
+  /**
+   * The last `seq` assigned on this client's stream when the connection
+   * opened (0 when none) — the same rule as the phone's `ready.outboundSeq`. A
+   * client not resuming from its own cursor (`gap`, another `instanceId`)
+   * restarts its cursor here, so its next `resume` replays everything after.
+   */
+  outboundSeq: number;
 }
 
 /**

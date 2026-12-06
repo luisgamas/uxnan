@@ -17,7 +17,6 @@
  * Source: architecture/02a-system-architecture.md §5.8.5 (project resolution)
  * and §5.8.17 (one registry, mirrored).
  */
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
@@ -30,6 +29,7 @@ import {
 } from '@uxnan/shared';
 import type { DaemonState } from '../daemon-state.js';
 import { SyncLedger } from '../sync/sync-ledger.js';
+import { runGit } from '../git/git-runner.js';
 
 export const PROJECTS_FILE = 'projects.json';
 
@@ -61,22 +61,21 @@ export async function canonicalFolder(cwd: string): Promise<string> {
  * the folder itself otherwise. Never throws — a folder git cannot read is its
  * own project.
  */
-export function repositoryRoot(dir: string): Promise<string> {
-  return new Promise((resolveRoot) => {
-    execFile(
-      'git',
-      ['-C', dir, 'rev-parse', '--git-common-dir'],
-      { timeout: GIT_TIMEOUT_MS, windowsHide: true },
-      (err, stdout) => {
-        const commonDir = err ? '' : String(stdout).trim();
-        if (commonDir.length === 0) return resolveRoot(dir);
-        const absolute = resolve(dir, commonDir);
-        // `<repo>/.git` → `<repo>`. A bare repository (`app.git`) or anything
-        // unusual keeps the folder itself.
-        resolveRoot(basename(absolute) === '.git' ? dirname(absolute) : dir);
-      },
-    );
-  });
+export async function repositoryRoot(dir: string): Promise<string> {
+  let commonDir = '';
+  try {
+    const { stdout } = await runGit(dir, ['rev-parse', '--git-common-dir'], {
+      timeoutMs: GIT_TIMEOUT_MS,
+    });
+    commonDir = stdout.trim();
+  } catch {
+    return dir;
+  }
+  if (commonDir.length === 0) return dir;
+  const absolute = resolve(dir, commonDir);
+  // `<repo>/.git` → `<repo>`. A bare repository (`app.git`) or anything
+  // unusual keeps the folder itself.
+  return basename(absolute) === '.git' ? dirname(absolute) : dir;
 }
 
 export type ProjectChange =

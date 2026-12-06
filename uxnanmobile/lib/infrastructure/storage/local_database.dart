@@ -54,7 +54,7 @@ class UxnanDatabase extends _$UxnanDatabase {
   UxnanDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -179,6 +179,15 @@ class UxnanDatabase extends _$UxnanDatabase {
           // brings every thread's continuity with it.
           if (from < 14) {
             await m.addColumn(threadsTable, threadsTable.continuityJson);
+          }
+          // v15: the bridge cursor remembers which run of the bridge it counts
+          // in (architecture/02a §5.9.2). Null until the next connection names
+          // one; the stored cursor is then reset rather than trusted.
+          if (from < 15) {
+            await m.addColumn(
+              trustedDevicesTable,
+              trustedDevicesTable.bridgeInstanceId,
+            );
           }
         },
         beforeOpen: (details) async {
