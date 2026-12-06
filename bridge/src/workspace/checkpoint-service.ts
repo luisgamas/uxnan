@@ -141,6 +141,13 @@ export class CheckpointService {
   readonly #pruneDelayMs: number;
   /** Serializes every read-modify-write of `checkpoints.json`. */
   #lock: Promise<void> = Promise.resolve();
+  /**
+   * One snapshot at a time per repository. Two snapshots of the same tree in
+   * the same second write the very same commit object, and on Windows two git
+   * processes renaming the same loose object into place race (`commit-tree`
+   * fails). Snapshots of different repositories still run side by side.
+   */
+  readonly #repoLocks = new Map<string, Promise<unknown>>();
   #pruneTimer: NodeJS.Timeout | undefined;
   #pruning: Promise<number> | undefined;
 
@@ -209,14 +216,17 @@ export class CheckpointService {
   async snapshot(cwd: string, options: CaptureOptions): Promise<CapturedCheckpoint> {
     const { root, indexPath, head } = await repoOf(cwd);
     const id = randomUUID();
-    const treeSha = await writeWorktreeTree(root, indexPath, head);
     const label = options.label ?? 'checkpoint';
-    const commitSha = (
-      await runGit(root, ['commit-tree', treeSha, '-p', head, '-m', `uxnan-checkpoint ${label}`], {
-        env: { ...process.env, ...SNAPSHOT_ENV },
-      })
-    ).stdout.trim();
-    await runGit(root, ['update-ref', `refs/uxnan/checkpoints/${id}`, commitSha]);
+    const { treeSha, commitSha } = await this.#inRepo(root, async () => {
+      const tree = await writeWorktreeTree(root, indexPath, head);
+      const commit = (
+        await runGit(root, ['commit-tree', tree, '-p', head, '-m', `uxnan-checkpoint ${label}`], {
+          env: { ...process.env, ...SNAPSHOT_ENV },
+        })
+      ).stdout.trim();
+      await runGit(root, ['update-ref', `refs/uxnan/checkpoints/${id}`, commit]);
+      return { treeSha: tree, commitSha: commit };
+    });
 
     const record: CheckpointRecord = {
       id,
@@ -363,6 +373,18 @@ export class CheckpointService {
       assertRepoPath(rel);
       await rm(join(root, rel), { force: true });
     }
+  }
+
+  /** Run [work] after every earlier snapshot of [root] has finished. */
+  #inRepo<T>(root: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.#repoLocks.get(root) ?? Promise.resolve();
+    const run = previous.then(work, work);
+    const settled = run.catch(() => undefined);
+    this.#repoLocks.set(root, settled);
+    void settled.then(() => {
+      if (this.#repoLocks.get(root) === settled) this.#repoLocks.delete(root);
+    });
+    return run;
   }
 
   /** Read-modify-write `checkpoints.json`, one at a time. */

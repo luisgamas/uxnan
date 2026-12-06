@@ -240,6 +240,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Fixed
 
+- **Two snapshots of one repository no longer race.** Turn snapshots of the same
+  repository now take turns; on Windows two that started in the same second could
+  fail in `git commit-tree` (both writing the same object). Different
+  repositories still snapshot side by side.
+
 - **Two real usage limits the bridge did not recognise now end the turn as
   one.** Found by driving real turns through a scratch bridge on 2026-12-06:
   Grok's spent free allowance (`subscription:free-usage-exhausted … You've
