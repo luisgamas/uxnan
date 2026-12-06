@@ -12,7 +12,7 @@ user's bridge deploys into the user's **own** Cloudflare account
 (`uxnan-bridge relay setup`). It is optional: LAN and Tailscale stay direct and
 need no relay. Alpha-functional, **49 tests green** (42 on the real Workers
 runtime through Miniflare); the relay part of the suite passed against a relay deployed to a free
-Cloudflare account (2026-10-02), the shared-link and push-gateway parts only locally so far. The package is private — its bundle ships
+Cloudflare account (2026-10-02), shared links were then run live on a deployed Worker (2026-12-06: a `v1` Worker updated to `v2` through the bridge's own deploy path; a view and a Markdown file published, opened in a headless browser and revoked) and the push gateway is deployed and was probed live (see *Push gateway* below); the share and gateway test files themselves still run on the local runtime only. The package is private — its bundle ships
 inside the bridge package — so there is no relay npm release any more.
 
 **Implemented (DONE):**
@@ -41,6 +41,11 @@ inside the bridge package — so there is no relay npm release any more.
   writes bound to a one-time in-memory challenge, owner-only replace/delete,
   and the static viewer page (strict CSP, WebCrypto decrypt, sandboxed frame
   under the no-network view policy). `/v1/version` reports `shares: 1`.
+  **Verified live on a deployed Worker, 2026-12-06** (the dev Worker, updated
+  from `v1` with the bridge's `deployRelay`): decrypted pages in a browser,
+  a link without `#key` unreadable (the viewer says the link is incomplete,
+  the sealed body is ciphertext), revoke answers 404 and the page says it is
+  gone.
 - **Push gateway** (architecture/02a §5.10.2, `src/push-gateway/`) — a second,
   separate Worker the publisher deploys once (`scripts/deploy-push-gateway.mjs`,
   REST only): `POST /v1/push` signed by the bridge's Ed25519 identity (route,
@@ -49,8 +54,11 @@ inside the bridge package — so there is no relay npm release any more.
   nonces, an alarm deletes them) and per token SHA-256 (60/min and 30/min),
   3072-character ciphertext cap, dead tokens refused for 30 days, FCM HTTP v1
   with an OAuth token minted from the service-account secret and reused —
-  data-only on Android, generic `mutable-content` alert on iOS. **Not deployed
-  yet** (`bridge/FOR-HUMAN.md` → *Push gateway*); tested locally only.
+  data-only on Android, generic `mutable-content` alert on iOS. **Deployed
+  2026-12-06** at `https://uxnan-push-gateway.gamas.workers.dev` (`docs/push-gateway.md`
+  → *The published gateway*): version route, refusals and an FCM round trip
+  with a made-up token (`410 unregistered`) verified live; a real push to a
+  device is not yet checked.
 - **Tested against the real runtime** — `startLocalRelay` runs the deployed
   bundle on workerd; the bridge's relay e2e and the phone's opt-in integration
   test use it too.
@@ -67,14 +75,6 @@ the bridge reports the deployed relay's version (`relay/status`) and deploys
 the one it ships (`relay/update`).
 
 ## Pending
-
-- [ ] **Shared links against a deployed Worker.** FOR-DEV: run
-      `test/share.test.ts` and a real share opened in a browser against a
-      Worker on Cloudflare, including an **update from a `v1` Worker** (the
-      `v2` migration adding `ShareVault`, `bridge/src/relay/cloudflare.ts` →
-      `migrationsFrom`). Done so far only on the local runtime: the dev token
-      (`uxnan-dev-cloudflare-token`) was not in the keychain on 2026-12-05, and
-      the maintainer's own account needs the maintainer. Unblocks: the token.
 
 - [ ] **Device validation.** The relay passed its suite against a deployed
       relay, and the bridge and phone each passed against the local runtime;

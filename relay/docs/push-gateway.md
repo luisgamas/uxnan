@@ -79,6 +79,16 @@ Finally put the URL in the bridge — `DEFAULT_PUSH_GATEWAY_URL` in
 Uxnan Desktop). Until that constant is set, background push stays off and says
 so; nothing else changes.
 
+### The published gateway
+
+Deployed on 2026-12-06 at **`https://uxnan-push-gateway.gamas.workers.dev`**
+(`DEFAULT_PUSH_GATEWAY_URL` holds it). Checked live: `GET /v1/version` answers
+`configured: true`; a push without the signature headers and one with a bad
+signature are refused (`401 badSignature`); a push signed by a throwaway
+Ed25519 key for a made-up FCM token reaches FCM and comes back `410
+unregistered` — proof that the stored service account mints a working OAuth
+token — without a notification going to anyone.
+
 ### Your own build of the app
 
 If you build the app with **your own** Firebase project, deploy your own
@@ -110,4 +120,5 @@ bridge's client is tested against the same local gateway
 (`bridge/test/push/push-gateway-client.test.ts`).
 
 Against the deployed gateway, `GET /v1/version` must answer
-`"configured": true`; a real push needs a phone with the app.
+`"configured": true`; a real push needs a phone with the app (still to be
+checked on a device).

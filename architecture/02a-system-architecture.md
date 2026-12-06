@@ -5163,8 +5163,9 @@ nunca cobra.
 ##### Configuracion y estado
 
 - `DEFAULT_PUSH_GATEWAY_URL` (`bridge/src/push/push-gateway-client.ts`) es la
-  pasarela del publicador. Vacia hasta que el mantenedor la despliegue
-  (FOR-HUMAN): sin pasarela el push en segundo plano esta apagado, el bridge lo
+  pasarela del publicador, ya desplegada
+  (`https://uxnan-push-gateway.gamas.workers.dev`, 2026-12-06): sin pasarela
+  (`pushGatewayUrl` en blanco) el push en segundo plano esta apagado, el bridge lo
   dice al arrancar (`push: no push gateway configured — background push is off`)
   y en cada registro (`reason: 'noGateway'`), y el telefono lo explica en
   Ajustes → Notificaciones. Nunca falla nada.

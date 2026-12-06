@@ -25,7 +25,7 @@ how a subsystem works lives in that component's `docs/` — the same split §2
 back into this file: a reader who needs one component's state opens that
 component's `FOR-DEV.md`, and one that is out of date is a bug in **that** file.
 
-All code is new — no legacy, no users, no production data. Push notifications are code-complete but **gated** behind the publisher's push gateway, deployed once with human-provided Firebase/APNs credentials (see the relevant `FOR-HUMAN.md`).
+All code is new — no legacy, no users, no production data. Push notifications go through the publisher's push gateway (deployed); iOS delivery is still gated behind the human-provided APNs key (see the relevant `FOR-HUMAN.md`).
 
 This means:
 - There is no backwards-compatibility to maintain (yet).

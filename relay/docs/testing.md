@@ -46,8 +46,12 @@ relay's own 29:
   sealed shape; an expiry deleted by the alarm; at most 16 open challenges;
   `/v1/version` reporting `shares: 1`.
 
-The shared-link tests run against the local runtime only for now (the
-deployed-relay variables above drive `relay.test.ts`).
+The shared-link tests run against the local runtime only (the deployed-relay
+variables above drive `relay.test.ts`). Shared links were also run by hand on a
+deployed Worker (2026-12-06): the bridge's own `deployRelay` took a `v1` Worker
+to `v2` (the `ShareVault` migration), a view and a Markdown file were published
+through a scratch bridge, opened in a headless browser, shown unreadable
+without the `#key` and gone after revoke.
 
 > **Local-runtime quirk, handled in the helpers.** When the local runtime closes
 > a socket from a Durable Object **alarm** (the auth and dial deadlines), it

@@ -23,8 +23,8 @@ The bundled bridge sends background push exactly as an npm install does: it
 seals each push for the phone and hands it to the publisher's push gateway over
 HTTPS (`bridge/docs/push-notifications.md`), so it needs no Firebase SDK and no
 credential — the bridge no longer has the `firebase-admin` dependency it once
-left out here. Push stays gated on the gateway's one-time deploy
-(`bridge/FOR-HUMAN.md` → *Push gateway*).
+left out here. The published gateway is deployed
+(`relay/docs/push-gateway.md`).
 
 Measured on macOS arm64 (bridge 0.0.53, Node 24.22.2): 1 266 files, 128.4 MiB
 uncompressed — the Node binary is 116.9 MiB of it — about 41 MiB gzip-compressed

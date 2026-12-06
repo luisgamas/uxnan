@@ -18,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   `npm run deploy:push-gateway` deploys it over the REST API;
   `uxnan-relay/local-push-gateway` runs it on workerd for tests. 20 tests
   (`test/push-gateway.test.ts`, `test/push-gateway-unit.test.ts`); 49 in total.
+  Deployed on 2026-12-06 at `https://uxnan-push-gateway.gamas.workers.dev`.
 - **Shared links.** The Worker stores end-to-end encrypted pages a bridge
   publishes and serves them to browsers: a SQLite-backed `ShareVault` Durable
   Object per link (ciphertext in rows of at most 1 MiB, 10 MiB per link, an
@@ -27,6 +28,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   delete), `GET /v1/shares/<id>`, and the viewer at `GET /s/<id>` with its
   script, stylesheet and sandboxed frame. The key stays in the link's fragment:
   the Worker never receives it. `GET /v1/version` adds `shares: 1`.
+  Checked live on a deployed Worker: a `v1` Worker updated to `v2` by the
+  bridge's deploy path, pages opened in a browser, unreadable without the key,
+  gone after revoke.
 - 11 tests (`test/share.test.ts`): round trip across chunks, replay, a
   signature moved to another body or link, strangers and other bridges, owner
   delete, size cap, expiry alarm, the viewer's policies. 29 in total.

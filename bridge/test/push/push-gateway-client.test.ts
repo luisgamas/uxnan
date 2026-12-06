@@ -123,11 +123,9 @@ test('gone, throttled and failing answers map to what the push service acts on',
 });
 
 test('a gateway URL must be https, or http on this machine', () => {
-  // Unset, the published gateway — none until the maintainer deploys one.
-  assert.equal(
-    resolvePushGatewayUrl(undefined),
-    DEFAULT_PUSH_GATEWAY_URL ? new URL(DEFAULT_PUSH_GATEWAY_URL).origin : null,
-  );
+  // Unset, the published gateway.
+  assert.equal(DEFAULT_PUSH_GATEWAY_URL, 'https://uxnan-push-gateway.gamas.workers.dev');
+  assert.equal(resolvePushGatewayUrl(undefined), DEFAULT_PUSH_GATEWAY_URL);
   assert.equal(resolvePushGatewayUrl('  '), null);
   assert.equal(
     resolvePushGatewayUrl('https://uxnan-push-gateway.acme.workers.dev/'),

@@ -35,7 +35,7 @@ dev.luisgamas.uxnanmobile`). Remaining, all macOS-only:
       `GoogleService-Info.plist` is a member of the Runner target.
 
 Once the APNs key is uploaded, the push gateway's FCM path delivers to iOS with
-no further setup (the gateway itself is `bridge/FOR-HUMAN.md` → *Push gateway*):
+no further setup (the gateway is deployed: `relay/docs/push-gateway.md`):
 iOS then shows the gateway's generic text until the notification extension in
 `FOR-DEV.md` (*Show the sealed content on iOS*) lands.
 

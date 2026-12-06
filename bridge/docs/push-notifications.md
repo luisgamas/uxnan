@@ -3,13 +3,13 @@
 ![Android](https://img.shields.io/badge/Android-ready-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![iOS](https://img.shields.io/badge/iOS-pending_APNs-000000?style=for-the-badge&logo=apple&logoColor=white)
 ![Push](https://img.shields.io/badge/delivery-sealed_via_push_gateway-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)
-![Gated](https://img.shields.io/badge/code--complete-gated_on_the_gateway-orange?style=for-the-badge)
+![Gateway](https://img.shields.io/badge/gateway-deployed-brightgreen?style=for-the-badge)
 
 How notifications work in Uxnan, what a push carries and who can read it, how
 the publisher's push gateway is set up, how to point a self-built app at your
-own, and how to test it. Push is **code-complete and gated**: everything builds
-and runs without the gateway — background notifications simply stay off, and
-say so, until one is configured.
+own, and how to test it. The gateway is **deployed**; everything also builds
+and runs without one — background notifications simply stay off, and say so,
+when none is configured.
 
 > **The bridge seals, the gateway forwards.** For each event the bridge seals a
 > small payload to the phone's own push key and hands only the ciphertext and
@@ -95,11 +95,12 @@ whatever channel the app is on (LAN, Tailscale or your relay).
 - **Code:** complete on the bridge, the gateway (`relay/src/push-gateway/`) and
   the phone (Android), tested end to end against the gateway on the real Workers
   runtime with Google replaced by a stand-in.
-- **Gated on the gateway:** the published gateway is not deployed yet, so
-  `DEFAULT_PUSH_GATEWAY_URL` is empty and background push is off — the bridge
-  logs `push: no push gateway configured — background push is off` and the
-  phone's *Settings → Notifications* says why. Steps: [`../FOR-HUMAN.md`](../FOR-HUMAN.md)
-  → *Push gateway*.
+- **Gateway:** deployed (2026-12-06) at `https://uxnan-push-gateway.gamas.workers.dev`,
+  which `DEFAULT_PUSH_GATEWAY_URL` holds; checked live with a throwaway key and a
+  made-up token ([`relay/docs/push-gateway.md`](../../relay/docs/push-gateway.md)).
+  Not yet seen on a device. With no gateway configured (`pushGatewayUrl` blank)
+  the bridge logs `push: no push gateway configured — background push is off`
+  and the phone's *Settings → Notifications* says why.
 - **iOS:** needs the APNs key in Firebase and the Xcode capabilities
   (`uxnanmobile/FOR-HUMAN.md`); then it shows the generic text until the
   notification extension lands (`uxnanmobile/FOR-DEV.md`).
@@ -119,8 +120,8 @@ CLOUDFLARE_API_TOKEN=… node relay/scripts/deploy-push-gateway.mjs \
 # → https://uxnan-push-gateway.<subdomain>.workers.dev
 ```
 
-then set `DEFAULT_PUSH_GATEWAY_URL` in `src/push/push-gateway-client.ts` to that
-URL and release the bridge.
+then `DEFAULT_PUSH_GATEWAY_URL` in `src/push/push-gateway-client.ts` holds that
+URL (already done for the published gateway).
 
 ### Building the app with your own Firebase project
 
@@ -191,7 +192,7 @@ holds usable credentials.
 ### 5.4 Troubleshooting
 
 - `push: no push gateway configured — background push is off` → no
-  `pushGatewayUrl` and no published default yet.
+  `pushGatewayUrl` (blank or invalid), which overrides the published default.
 - `push not delivered (failed)` → the gateway is unreachable, answered
   `notConfigured` (deploy again with `--service-account`) or FCM failed.
 - `push not delivered (rateLimited)` → more than 60 pushes a minute from this
