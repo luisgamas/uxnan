@@ -18,6 +18,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { mountWithProviders, until } from '../../test/render';
 import { app } from '$lib/state/app.svelte';
+import { bridge } from '$lib/bridge/client.svelte';
+import { chat } from '$lib/bridge/chat.svelte';
 import Settings from './Settings.svelte';
 
 function browserCommands() {
@@ -104,3 +106,57 @@ describe('Settings → Browser', () => {
     expect(document.body.textContent).not.toMatch(/Bearer|127\.0\.0\.1/);
   });
 });
+
+describe('Settings → Agents → Keep awake while agents work', () => {
+  function bridgeCommands(answer: (params: Record<string, unknown>) => unknown) {
+    return {
+      detect_agents: () => [],
+      save_settings: () => undefined,
+      bridge_call: (args: Record<string, unknown>) =>
+        args.method === 'settings/set' ? answer((args.params ?? {}) as Record<string, unknown>) : {},
+    };
+  }
+
+  beforeEach(() => {
+    app.settingsOpen = true;
+    app.settingsSection = 'agents';
+    chat.settings = null;
+    document.body.style.pointerEvents = '';
+  });
+
+  it('without a bridge: on (the shared default), and says the bridge keeps it', async () => {
+    bridge.applyStatus({ state: 'off' });
+    const { screen } = mountWithProviders(Settings, { commands: bridgeCommands(() => ({})) });
+    const toggle = await screen.findByRole('switch', { name: 'Keep awake while agents work' });
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText(/The bridge keeps this setting/)).toBeInTheDocument();
+  });
+
+  it('with the bridge: asks it to change the shared setting', async () => {
+    bridge.applyStatus({ state: 'connected', bridgeVersion: '1', instanceId: 'i', managed: true });
+    const { screen, user, backend } = mountWithProviders(Settings, {
+      commands: bridgeCommands((params) => ({ ...SETTINGS, ...params })),
+    });
+    const toggle = await screen.findByRole('switch', { name: 'Keep awake while agents work' });
+    expect(toggle).toBeEnabled();
+    await user.click(toggle);
+    await until(() => backend.called('bridge_call'), { label: 'settings/set' });
+    expect(backend.lastCallTo('bridge_call')?.args).toEqual({
+      method: 'settings/set',
+      params: { keepAwakeWhileWorking: false },
+    });
+    await until(() => chat.settings?.keepAwakeWhileWorking === false, { label: 'answer applied' });
+    chat.settings = null;
+  });
+});
+
+const SETTINGS = {
+  home: '/h',
+  name: 'pc',
+  relay: null,
+  hosts: [],
+  agentSharing: false,
+  keepAwakeWhileWorking: true,
+  shareLifetimeDays: 30,
+};

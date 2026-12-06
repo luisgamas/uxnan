@@ -8,6 +8,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Added
 
+- **`BridgeSettings.keepAwakeWhileWorking`** (and `SettingsSetParams`): one
+  shared setting, owned by the bridge and on by default, for keeping the
+  machine awake while agents work — the bridge's own turns and the agents in
+  Uxnan Desktop's terminals (architecture/02a §5.8.17).
+- **`BridgeSettings.shareLifetimeDays`** (and `SettingsSetParams`) with
+  `SHARE_LIFETIME_DAYS` (`[1, 7, 30, null]`), `ShareLifetimeDays`,
+  `DEFAULT_SHARE_LIFETIME_DAYS` (30), `isShareLifetimeDays` and
+  `shareLifetimeMs`: how long a new shared link lives when its publisher does
+  not say (architecture/02a §5.10.4).
+
 - **`HandshakeReady.bridgeInstanceId`, `HandshakeReady.gap` and
   `HandshakeReady.outboundSeq`**, and **`ResumeState.bridgeInstanceId`**
   (architecture/02a §5.9.2): a phone's catch-up cursor now names the run of the
@@ -59,6 +69,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Changed
 
+- **`ShareCreateParams.expiresInMs`** is `number | null`: `null` keeps the link
+  until revoked; absent now means the bridge's `shareLifetimeDays` (it meant
+  "never" before).
 - **`TurnSendParams.clientTurnId` is also the idempotency key of `turn/send`**:
   the bridge keeps it with the turn, and a retry with the same id answers with
   the turn already made instead of running the prompt twice.

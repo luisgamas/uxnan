@@ -10,13 +10,17 @@
 //
 // A link carries its key: it is shown and copied, never logged.
 
-import type {
-  ShareAvailability,
-  ShareChangedParams,
-  ShareListResult,
-  ShareRecord,
-  ShareSourceParams,
+import {
+  DEFAULT_SHARE_LIFETIME_DAYS,
+  shareLifetimeMs,
+  type ShareAvailability,
+  type ShareChangedParams,
+  type ShareLifetimeDays,
+  type ShareListResult,
+  type ShareRecord,
+  type ShareSourceParams,
 } from '$shared/models/share';
+import { chatIfAny } from './chat.svelte';
 import {
   bridge,
   bridges,
@@ -32,17 +36,7 @@ export const SHARED_LINKS_ANCHOR = 'settings-shared-links';
 /** The notification that carries the whole list. */
 export const SHARE_CHANGED = 'stream/share/changed';
 
-/** Lifetimes the app offers for a new link, in days; `null` = until revoked. */
-export const SHARE_EXPIRY_DAYS = [1, 7, 30, null] as const;
-export type ShareExpiryDays = (typeof SHARE_EXPIRY_DAYS)[number];
-/** What a new link lives for unless the person picks otherwise. */
-export const DEFAULT_SHARE_EXPIRY: ShareExpiryDays = 30;
-
 const DAY_MS = 86_400_000;
-
-export function expiryMs(days: ShareExpiryDays): number | undefined {
-  return days === null ? undefined : days * DAY_MS;
-}
 
 /** Whether `value` is shaped like a `ShareRecord` (payloads cross a process boundary). */
 export function isShareRecord(value: unknown): value is ShareRecord {
@@ -151,13 +145,22 @@ export class ShareStore {
     return this.shares.find((s) => sameSource(s, source));
   }
 
-  /** Publish [source] as a new link. */
-  async create(source: ShareSourceParams, days: ShareExpiryDays, title?: string): Promise<ShareRecord> {
-    const ms = expiryMs(days);
+  /**
+   * How long a new link lives unless the person picks otherwise: the bridge's
+   * shared setting (`BridgeSettings.shareLifetimeDays`), read from the one
+   * replica of that bridge's settings; 30 days until it is known.
+   */
+  get defaultLifetime(): ShareLifetimeDays {
+    const days = chatIfAny(this.#client.target)?.settings?.shareLifetimeDays;
+    return days === undefined ? DEFAULT_SHARE_LIFETIME_DAYS : days;
+  }
+
+  /** Publish [source] as a new link living [days] (`null`: until revoked). */
+  async create(source: ShareSourceParams, days: ShareLifetimeDays, title?: string): Promise<ShareRecord> {
     const record = await this.#client.call<ShareRecord>('share/create', {
       source,
       ...(title ? { title } : {}),
-      ...(ms !== undefined ? { expiresInMs: ms } : {}),
+      expiresInMs: shareLifetimeMs(days),
     });
     this.#fold(record);
     return record;

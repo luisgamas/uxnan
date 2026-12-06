@@ -6,9 +6,11 @@
 import {
   DEFAULT_LAN_PORT,
   isRelayId,
+  isShareLifetimeDays,
   type AgentConfig,
   type AgentId,
   type RelayEndpoint,
+  type ShareLifetimeDays,
 } from '@uxnan/shared';
 
 /**
@@ -104,8 +106,11 @@ export interface DaemonConfig {
   /** Push when an agent starts waiting on the person (an approval or a question). */
   pushOnAgentNeedsInput: boolean;
   /**
-   * Keep the machine from idle-sleeping while a turn the bridge drives runs
-   * (`power/keep-awake.ts`); released as soon as none does. **Default `true`**.
+   * Keep the machine from idle-sleeping while agents work: the bridge holds it
+   * while a turn it drives runs (`power/keep-awake.ts`), and Uxnan Desktop
+   * while an agent in one of its terminals works. **Default `true`**. A shared
+   * setting (`BridgeSettings.keepAwakeWhileWorking`): every client shows and
+   * changes this same value (`settings/set`), and a change applies at once.
    */
   keepAwakeWhileWorking: boolean;
   autoReconnect: boolean;
@@ -114,13 +119,17 @@ export interface DaemonConfig {
   /** Agent the bridge uses when a thread does not pick one. */
   defaultAgent: AgentId;
   /**
-   * Keep at most N newest workspace checkpoints per project (`cwd`); older ones
-   * are pruned (ref + metadata) on the next capture. `0` = unlimited. A turn
-   * that changed files keeps two (before and after it), so the default keeps
-   * the last 100 such turns per folder undoable.
+   * Keep the snapshots of at most the N newest turns that changed files per
+   * folder (`cwd`) — a turn keeps two, before and after it — and of at most N
+   * `workspace/checkpoint` captures there. Older ones are pruned (ref +
+   * metadata) after a turn ends, never while one starts. `0` = unlimited.
+   * **Default `50`**.
    */
-  checkpointMaxPerProject: number;
-  /** Delete workspace checkpoints older than N days on capture. `0` = no TTL. */
+  checkpointMaxTurnsPerFolder: number;
+  /**
+   * Prune workspace checkpoints older than N days, the same way. `0` = no
+   * age limit. **Default `30`**.
+   */
   checkpointTtlDays: number;
   /**
    * Absolute project directories the phone may open. Empty → the bridge's own
@@ -159,6 +168,14 @@ export interface DaemonConfig {
    */
   agentSharing?: boolean;
   /**
+   * How long a new shared link lives when its publisher does not say, in days
+   * (shared setting `shareLifetimeDays`, architecture/02a §5.10.4): `1`, `7`,
+   * `30` or `null` (until revoked). Absent → 30. Changed from any client
+   * (`settings/set`) or with `uxnan-bridge config set shareLifetimeDays
+   * 1|7|30|never`.
+   */
+  shareLifetimeDays?: ShareLifetimeDays;
+  /**
    * Where `git/createWorktree` puts a worktree when the client does not name a
    * path. Mirrors the desktop's Settings → Git so one repository's checkouts
    * stay grouped in one place no matter which app created them:
@@ -196,8 +213,8 @@ export const DEFAULT_DAEMON_CONFIG: DaemonConfig = {
   maxConcurrentSessions: 1,
   sessionTimeoutMinutes: 30,
   defaultAgent: 'opencode',
-  checkpointMaxPerProject: 200,
-  checkpointTtlDays: 0,
+  checkpointMaxTurnsPerFolder: 50,
+  checkpointTtlDays: 30,
   workspaceRoots: [],
   browseRoots: [],
   worktrees: { location: 'managed' },
@@ -265,6 +282,12 @@ export function resolveDaemonConfig(partial?: Partial<DaemonConfig> | null): Dae
   if (merged.relay !== undefined && !isRelayEndpoint(merged.relay)) delete merged.relay;
   if (merged.agentSharing !== undefined && typeof merged.agentSharing !== 'boolean') {
     delete merged.agentSharing;
+  }
+  if (typeof merged.keepAwakeWhileWorking !== 'boolean') {
+    merged.keepAwakeWhileWorking = DEFAULT_DAEMON_CONFIG.keepAwakeWhileWorking;
+  }
+  if (merged.shareLifetimeDays !== undefined && !isShareLifetimeDays(merged.shareLifetimeDays)) {
+    delete merged.shareLifetimeDays;
   }
   if ((raw.defaultAgent as string | undefined) === 'gemini-cli') {
     merged.defaultAgent = DEFAULT_DAEMON_CONFIG.defaultAgent;

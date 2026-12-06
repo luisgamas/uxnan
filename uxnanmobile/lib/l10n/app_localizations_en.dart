@@ -1397,6 +1397,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bridgeHomeFailed => 'Couldn\'t change the start folder';
 
   @override
+  String get keepAwakeTitle => 'Keep awake while agents work';
+
+  @override
+  String get keepAwakeSubtitle =>
+      'This PC doesn\'t go to sleep on its own while an agent works on it — from here, Uxnan Desktop or a terminal. Closing a laptop\'s lid still sleeps it.';
+
+  @override
+  String get keepAwakeFailed => 'Couldn\'t change it on the PC';
+
+  @override
   String get newThreadBrowse => 'Browse…';
 
   @override
@@ -4275,6 +4285,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sharedLinksAgentSubtitle =>
       'An agent can then publish a page as a link when you ask it to. Off by default.';
+
+  @override
+  String get sharedLinksLifetimeTitle => 'New links work for';
+
+  @override
+  String get sharedLinksLifetimeSubtitle =>
+      'Where every new link starts, whoever makes it — this phone, Uxnan Desktop, the bridge\'s command line or an agent. You can still pick another lifetime for each link.';
 
   @override
   String get shareByAgent => 'by an agent';

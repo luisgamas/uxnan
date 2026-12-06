@@ -1579,9 +1579,10 @@ export const en = {
   "settings.agentNotifications": "Idle notifications",
   "settings.agentNotificationsDesc":
     "Notify when an agent goes idle, or asks you something in a chat, while you're looking elsewhere.",
-  "settings.preventSleep": "Prevent sleep while working",
-  "settings.preventSleepDesc":
-    "Keep the system awake while an agent is working (auto-releases after 2 h). On macOS and Linux this is experimental: it holds the system's own inhibitor (caffeinate / systemd-inhibit), but that has not been confirmed on real hardware yet.",
+  "settings.keepAwake": "Keep awake while agents work",
+  "settings.keepAwakeDesc":
+    "While an agent works — in a chat, from your phone or in a terminal — this computer does not go to sleep on its own (let go when they finish, and after 2 hours at most). Closing a laptop's lid still sleeps it. Shared with your phone through the bridge.",
+  "settings.keepAwakeNoBridge": "The bridge keeps this setting: turn it on in Bridge & mobile to change it.",
   "settings.pinAgentSessions": "Name agent sessions at launch",
   "settings.pinAgentSessionsDesc":
     "Give each session an id when the agent starts, so its tab comes back after a restart even if you never wrote a message. Adds one flag to the launched command, for the CLIs that support it (Claude Code, Grok, Pi).",
@@ -2147,7 +2148,8 @@ export const en = {
   "source.fix.threadsTip": "Send the unresolved review threads to this worktree's agent chat",
   "source.fix.threads": "Address review threads",
   "source.fix.sent": "Sent to the agent chat",
-  "source.fix.started": "Opened a new agent chat with the request ready to send",
+  "source.fix.started": "Started an agent chat with the request",
+  "source.fix.drafted": "Opened a new agent chat with the request ready to send",
   "source.fix.nothing": "Nothing to fix: no failing checks or unresolved threads.",
   "source.fix.noWorktree": "Check out this {change} to a worktree first, so the agent works on its branch.",
   "source.fix.failed": "Couldn't hand this to the agent",
@@ -2385,6 +2387,10 @@ export const en = {
   "source.settings.notificationsDesc": "Poll your unread GitHub notifications for the status bar's backend popover (an extra request). GitLab has no equivalent here.",
   "source.settings.confirmPr": "Confirm change-request actions",
   "source.settings.confirmPrDesc": "Ask before creating or merging a pull or merge request (in the source view and in the dock).",
+  "source.settings.fixWithAgent": "When fixing with an agent",
+  "source.settings.fixWithAgentDesc": "Start it: the request goes to the worktree's agent chat, starting your default agent there when none runs. Only prepare the prompt: a new chat opens with the request typed for you to review and send.",
+  "source.settings.fixWithAgent.start": "Start it",
+  "source.settings.fixWithAgent.prepare": "Only prepare the prompt",
   "source.confirm.createTitle": "Create this {change}?",
   "source.confirm.createDesc": "A new {change} will be opened on {provider}, merging {head} into {base}.",
   "source.confirm.mergeTitle": "Merge this {change}?",
@@ -3413,6 +3419,8 @@ export const en = {
   "share.settingsDesc": "Pages published as end-to-end encrypted links on your own relay. The key is in the link, so the relay cannot read them — and anyone with a link can, until it expires or you revoke it.",
   "share.agentSharing": "Let agents publish links",
   "share.agentSharingDesc": "An agent can then publish a page or a file as a link when you ask it to. Off by default.",
+  "share.defaultLifetime": "New links work for",
+  "share.defaultLifetimeDesc": "Where every new link starts, whoever makes it — here, your phone, the bridge's command line or an agent. You can still pick another lifetime for each link.",
   "share.unavailable": "Publishing is not available yet",
   "share.none": "No shared links. Use Share on an agent view or an HTML or Markdown file.",
   "share.byAgent": "published by an agent",

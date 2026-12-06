@@ -60,7 +60,7 @@ export {
 } from './projects/project-registry.js';
 export { AgentInstalls, type InstalledAgentSpec } from './agents/agent-installs.js';
 export { SyncLedger } from './sync/sync-ledger.js';
-export { BridgeSettingsStore } from './settings/bridge-settings.js';
+export { BridgeSettingsStore, configuredShareLifetime } from './settings/bridge-settings.js';
 export { PresenceRegistry } from './presence/presence-registry.js';
 export {
   KEEP_AWAKE_MAX_HOLD_MS,
@@ -336,6 +336,7 @@ export {
   TURN_DIFF_MAX_BYTES,
   boundDiff,
   summarize as summarizeTurnChanges,
+  turnMayWrite,
   type TurnCheckpointsOptions,
   type TurnMetaStore,
 } from './agents/turn-checkpoints.js';
@@ -478,7 +479,9 @@ export { runGit, GitCommandError, sanitizePaths, type RunGitResult } from './git
 export { WorkspaceService } from './workspace/workspace-service.js';
 export { BrowseService, browseRootIdFor } from './workspace/browse-service.js';
 export {
+  CHECKPOINT_PRUNE_DELAY_MS,
   CheckpointService,
+  retentionDrops,
   type CaptureOptions,
   type CapturedCheckpoint,
   type CheckpointComparison,

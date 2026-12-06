@@ -70,7 +70,7 @@ const BLOCKS_SCHEMA = {
   },
 } as const;
 
-export const SHARE_TOOL_DESCRIPTION = `Publish a page as a link anyone can open in a browser, end-to-end encrypted on the person's own Cloudflare relay. Use it ONLY when the person asks you to share, publish or send a link to something — never on your own initiative. Give exactly one of viewId (a view you showed: the id in the uxnan-view:<id> marker of view_show's answer) or path (an .html or .md file in the working folder, at most 10 MiB), and a short title. expiresInDays makes the link stop working after that many days (default: until revoked). Anyone with the link can read the page, so never publish secrets, credentials or anything the person did not ask to share. The answer carries the link; give it to the person as it is. If this tool says publishing is not allowed, do not try again or work around it.`;
+export const SHARE_TOOL_DESCRIPTION = `Publish a page as a link anyone can open in a browser, end-to-end encrypted on the person's own Cloudflare relay. Use it ONLY when the person asks you to share, publish or send a link to something — never on your own initiative. Give exactly one of viewId (a view you showed: the id in the uxnan-view:<id> marker of view_show's answer) or path (an .html or .md file in the working folder, at most 10 MiB), and a short title. expiresInDays makes the link stop working after that many days; leave it out to use the lifetime the person chose for new links in Uxnan (30 days unless they changed it). Anyone with the link can read the page, so never publish secrets, credentials or anything the person did not ask to share. The answer carries the link; give it to the person as it is. If this tool says publishing is not allowed, do not try again or work around it.`;
 
 /** What the MCP server needs to offer {@link SHARE_TOOL_NAME}. */
 export interface ShareTool {
@@ -281,7 +281,8 @@ const SHARE_TOOL = {
         type: 'integer',
         minimum: 1,
         maximum: 365,
-        description: 'Days until the link stops working; leave out to keep it until revoked.',
+        description:
+          "Days until the link stops working; leave out for the person's default lifetime.",
       },
     },
     required: ['title'],

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:uxnan/core/utils/logger.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
 import 'package:uxnan/domain/value_objects/share_link.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
@@ -13,16 +14,9 @@ import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/profile/shared_links_section.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
-import 'package:uxnan/presentation/widgets/connected_button_group.dart';
 import 'package:uxnan/presentation/widgets/expressive_progress.dart';
 import 'package:uxnan/presentation/widgets/ne_button.dart';
 import 'package:uxnan/presentation/widgets/ux_icon.dart';
-
-/// The lifetimes a new link can have, in days; `0` stands for "until revoked".
-const List<int> shareLifetimeDays = [1, 7, 30, 0];
-
-/// What a new link lives for unless the person picks otherwise.
-const int defaultShareLifetimeDays = 30;
 
 /// Opens the Share sheet of the agent view [viewId]: its link (create, send,
 /// copy, revoke) through the PC's bridge, and "Export as HTML file", which
@@ -93,7 +87,12 @@ class ViewShareSheet extends ConsumerStatefulWidget {
 }
 
 class _ViewShareSheetState extends ConsumerState<ViewShareSheet> {
-  int _days = defaultShareLifetimeDays;
+  /// Starts from the PC's default lifetime (a shared setting); picking
+  /// another here applies to this link only. `null`: until revoked.
+  late int? _days = switch (ref.read(pcPreferencesProvider).value) {
+    final PcPreferences preferences => preferences.shareLifetimeDays,
+    null => defaultShareLifetimeDays,
+  };
   bool _creating = false;
   bool _exporting = false;
 
@@ -110,7 +109,10 @@ class _ViewShareSheetState extends ConsumerState<ViewShareSheet> {
       final link = await ref.read(shareManagerProvider).shareView(
             widget.viewId,
             title: widget.title,
-            expiresIn: _days == 0 ? null : Duration(days: _days),
+            expiresIn: switch (_days) {
+              final int days => Duration(days: days),
+              null => null,
+            },
           );
       if (!mounted) return;
       // Straight to the system sheet: what the person came to do.
@@ -203,13 +205,9 @@ class _ViewShareSheetState extends ConsumerState<ViewShareSheet> {
         children: [
           Text(l10n.shareExpiryLabel, style: muted),
           const SizedBox(height: UxnanSpacing.sm),
-          ConnectedButtonGroup<int>(
-            values: shareLifetimeDays,
+          ShareLifetimePicker(
             selected: _days,
             onChanged: (days) => setState(() => _days = days),
-            labelBuilder: (days, _) => Text(
-              days == 0 ? l10n.shareExpiryNever : l10n.shareExpiryDays(days),
-            ),
           ),
           const SizedBox(height: UxnanSpacing.lg),
           NeButton.icon(

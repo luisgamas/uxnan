@@ -42,6 +42,7 @@ import type {
 } from '$shared/jsonrpc/methods';
 import type { Project } from '$shared/models/project';
 import type { BridgeSettings, ClientPresence, SyncChanges } from '$shared/models/sync';
+import type { ShareLifetimeDays } from '$shared/models/share';
 import type { TrustedDevice } from '$shared/models/session';
 import type {
   AgentSessionHandoffOutcome,
@@ -147,7 +148,9 @@ export class ChatStore {
   threadsLoaded = $state(false);
   /** The bridge's project registry, by id — the list the phone shows too. */
   projects = new SvelteMap<string, Project>();
-  /** Settings shared with every client (the start folder, the PC's name). */
+  /** Settings shared with every client (the start folder, the PC's name,
+   *  keep-awake, the default lifetime of a shared link). This store is the
+   *  one writer of this window's copy. */
   settings = $state<BridgeSettings | null>(null);
   /** Who is connected to the bridge right now (phones, this desktop). */
   clients = $state<ClientPresence[]>([]);
@@ -399,6 +402,28 @@ export class ChatStore {
   /** Rename this PC for every client; empty restores the machine's name. */
   async setPcName(name: string): Promise<void> {
     this.settings = await this.#client.call<BridgeSettings>('settings/set', { name });
+  }
+
+  /** Keep the machine awake while agents work, or let it sleep — for every
+   *  client, the bridge's own turns and this window's terminals alike. */
+  async setKeepAwake(keepAwakeWhileWorking: boolean): Promise<void> {
+    this.settings = await this.#client.call<BridgeSettings>('settings/set', { keepAwakeWhileWorking });
+  }
+
+  /** How long a new shared link lives unless its publisher says (`null`: until revoked). */
+  async setShareLifetime(shareLifetimeDays: ShareLifetimeDays): Promise<void> {
+    this.settings = await this.#client.call<BridgeSettings>('settings/set', { shareLifetimeDays });
+  }
+
+  /**
+   * Whether this machine stays awake while agents work: the bridge's shared
+   * setting (`BridgeSettings.keepAwakeWhileWorking`). With no bridge known —
+   * the app runs standalone, or it has not connected yet — the setting's own
+   * default, on: the owner decides, and its default is what a standalone app
+   * follows (architecture/02a §5.8.17).
+   */
+  get keepAwakeWhileWorking(): boolean {
+    return this.settings?.keepAwakeWhileWorking ?? true;
   }
 
   /** Name a paired phone for every client; empty restores its own name. */

@@ -11,8 +11,16 @@
  *   not a git repository, or one too slow to snapshot, simply has no turn
  *   changes — a turn never waits on, nor fails because of, its snapshot.
  * - A turn that changed nothing keeps nothing: both snapshots are dropped, so
- *   retention (`checkpointMaxPerProject`) only counts turns that did change
- *   files.
+ *   retention (`checkpointMaxTurnsPerFolder`) only counts turns that did
+ *   change files. Pruning runs after a turn ends, in the background
+ *   (`CheckpointService.schedulePrune`), never before one starts.
+ * - A turn in `plan` access mode is not snapshotted: the agent reads and plans
+ *   and writes nothing, so there is nothing to show or put back — and no git
+ *   work between the person's message and the agent.
+ * - The before-snapshot is taken before the turn is dispatched, never beside
+ *   it: an agent's first write landing ahead of the snapshot would hide it
+ *   from the turn's changes and from Undo. Measured cost: 60–150 ms on
+ *   repositories from 50 to 40 000 files (architecture/02a §5.8.7).
  * - Two conversations whose turns run in the same repository at once cannot
  *   tell their edits apart; both turns are marked `overlapped`.
  *
@@ -26,6 +34,7 @@ import {
   JsonRpcErrorCode,
   RpcError,
   TURN_CHANGES_MAX_FILES,
+  type AccessMode,
   type TurnChanges,
   type TurnChangesResult,
   type TurnUndoResult,
@@ -43,6 +52,14 @@ export const TURN_CHECKPOINT_BUDGET_MS = 10_000;
 
 /** Largest unified diff `turn/changes` answers with; past it the diff is cut at a file. */
 export const TURN_DIFF_MAX_BYTES = 2_000_000;
+
+/**
+ * Whether a turn in [mode] may change files, and so needs snapshots: every
+ * mode but `plan` (and an agent without modes) can write.
+ */
+export function turnMayWrite(mode: AccessMode | undefined): boolean {
+  return mode !== 'plan';
+}
 
 /** The slice of the thread store turn checkpoints read and write. */
 export interface TurnMetaStore {
@@ -85,11 +102,17 @@ export class TurnCheckpoints {
   }
 
   /**
-   * Snapshot [cwd] before [turnId] runs. Never throws and never takes longer
-   * than the budget; when it cannot snapshot, the turn has no changes.
+   * Snapshot [cwd] before [turnId] runs in [accessMode]. Never throws and never
+   * takes longer than the budget; when it cannot snapshot — or the mode cannot
+   * write ({@link turnMayWrite}) — the turn has no changes.
    */
-  async before(threadId: string, turnId: string, cwd: string | undefined): Promise<void> {
-    if (cwd === undefined) return;
+  async before(
+    threadId: string,
+    turnId: string,
+    cwd: string | undefined,
+    accessMode?: AccessMode,
+  ): Promise<void> {
+    if (cwd === undefined || !turnMayWrite(accessMode)) return;
     const live: LiveTurn = {
       threadId,
       cwd,
@@ -150,6 +173,8 @@ export class TurnCheckpoints {
           checkpoints: { before: before.id, after: after.id },
           changes,
         }));
+        // One more turn kept: older ones may go now, in the background.
+        this.#o.checkpoints.schedulePrune();
       } catch (err) {
         this.#o.logger.warn(`could not record turn ${turnId}'s changes: ${String(err)}`);
         await this.#discard([before.id, after.id]);
@@ -224,7 +249,7 @@ export class TurnCheckpoints {
     if (!kept) {
       throw new RpcError(
         JsonRpcErrorCode.ResourceNotFound,
-        "this turn's snapshots are no longer kept (checkpointMaxPerProject)",
+        "this turn's snapshots are no longer kept (checkpointMaxTurnsPerFolder, checkpointTtlDays)",
       );
     }
     return { checkpoints: meta.checkpoints, ...(meta.changes ? { changes: meta.changes } : {}) };

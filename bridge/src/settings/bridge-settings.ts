@@ -12,8 +12,13 @@
  *   on the LAN learns it and can leave home without pairing again.
  * - `agentSharing`, whether agents may publish shared links (§5.10.4) — off
  *   until a person turns it on.
+ * - `keepAwakeWhileWorking`, whether the machine stays awake while agents work
+ *   (the bridge's turns and the desktop's terminal agents) — on until a person
+ *   turns it off. The bridge's own hold follows it live (`onChange`).
+ * - `shareLifetimeDays`, how long a new shared link lives when its publisher
+ *   does not say — 30 days until a person picks another.
  *
- * All four live in `daemon-config.json`, so the bridge's own CLI edits the same
+ * All of them but `hosts` live in `daemon-config.json`, so the bridge's own CLI edits the same
  * values the clients do; a change takes a sync revision and is announced to
  * every client. When each was last decided is kept beside them
  * (`settings-decided.json`), so a change a client made offline and sends late
@@ -22,7 +27,15 @@
 import { stat, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
-import { JsonRpcErrorCode, RpcError, type BridgeSettings, type RelayEndpoint } from '@uxnan/shared';
+import {
+  DEFAULT_SHARE_LIFETIME_DAYS,
+  JsonRpcErrorCode,
+  RpcError,
+  isShareLifetimeDays,
+  type BridgeSettings,
+  type RelayEndpoint,
+  type ShareLifetimeDays,
+} from '@uxnan/shared';
 import type { DaemonConfig } from '../daemon-config.js';
 import { DAEMON_FILES, type DaemonState } from '../daemon-state.js';
 import { machineName } from '../presence/host-info.js';
@@ -51,6 +64,15 @@ export function configuredName(config: Pick<DaemonConfig, 'name'>): string {
   return name && name.length > 0 ? name : machineName();
 }
 
+/** The default lifetime of a new shared link a config asks for (30 days when unset). */
+export function configuredShareLifetime(
+  config: Pick<DaemonConfig, 'shareLifetimeDays'>,
+): ShareLifetimeDays {
+  return isShareLifetimeDays(config.shareLifetimeDays)
+    ? config.shareLifetimeDays
+    : DEFAULT_SHARE_LIFETIME_DAYS;
+}
+
 /** Longest PC name accepted. */
 const MAX_NAME_LENGTH = 80;
 
@@ -70,6 +92,8 @@ export interface SettingsChangeRequest {
   /** Only the relay service sets this (`null` removes the relay). */
   relay?: RelayEndpoint | null;
   agentSharing?: boolean;
+  keepAwakeWhileWorking?: boolean;
+  shareLifetimeDays?: ShareLifetimeDays;
 }
 
 type DecidedAt = Partial<Record<keyof BridgeSettings, number>>;
@@ -115,6 +139,8 @@ export class BridgeSettingsStore {
       relay: options.config.relay ?? null,
       hosts: [...(options.hosts ?? [])],
       agentSharing: options.config.agentSharing === true,
+      keepAwakeWhileWorking: options.config.keepAwakeWhileWorking !== false,
+      shareLifetimeDays: configuredShareLifetime(options.config),
     };
   }
 
@@ -173,7 +199,12 @@ export class BridgeSettingsStore {
   set(request: SettingsChangeRequest, at: number): Promise<BridgeSettings> {
     const run = this.#lock.then(async () => {
       const next: Partial<BridgeSettings> = {};
-      const stored: Partial<Pick<DaemonConfig, 'home' | 'name' | 'relay' | 'agentSharing'>> = {};
+      const stored: Partial<
+        Pick<
+          DaemonConfig,
+          'home' | 'name' | 'relay' | 'agentSharing' | 'keepAwakeWhileWorking' | 'shareLifetimeDays'
+        >
+      > = {};
       if (request.home !== undefined && this.#isLatest('home', at)) {
         next.home = await validateHome(request.home);
         stored.home = next.home;
@@ -193,6 +224,24 @@ export class BridgeSettingsStore {
         // Off is the default: nothing is kept in the config for it.
         stored.agentSharing = request.agentSharing ? true : undefined;
       }
+      if (
+        request.keepAwakeWhileWorking !== undefined &&
+        this.#isLatest('keepAwakeWhileWorking', at)
+      ) {
+        next.keepAwakeWhileWorking = request.keepAwakeWhileWorking;
+        stored.keepAwakeWhileWorking = request.keepAwakeWhileWorking;
+      }
+      if (request.shareLifetimeDays !== undefined && this.#isLatest('shareLifetimeDays', at)) {
+        if (!isShareLifetimeDays(request.shareLifetimeDays)) {
+          throw RpcError.invalidParams('shareLifetimeDays must be 1, 7, 30 or null');
+        }
+        next.shareLifetimeDays = request.shareLifetimeDays;
+        // The default is kept by leaving the key out; `null` (never) is stored.
+        stored.shareLifetimeDays =
+          request.shareLifetimeDays === DEFAULT_SHARE_LIFETIME_DAYS
+            ? undefined
+            : request.shareLifetimeDays;
+      }
       const decided = Object.keys(next) as (keyof BridgeSettings)[];
       if (decided.length === 0) return this.get();
       for (const key of decided) this.#decidedAt[key] = at;
@@ -207,6 +256,9 @@ export class BridgeSettingsStore {
       if ('relay' in stored && stored.relay === undefined) delete written.relay;
       if ('agentSharing' in stored && stored.agentSharing === undefined) {
         delete written.agentSharing;
+      }
+      if ('shareLifetimeDays' in stored && stored.shareLifetimeDays === undefined) {
+        delete written.shareLifetimeDays;
       }
       await this.#state.writeConfig(written);
       this.#settings = { ...this.#settings, ...next };

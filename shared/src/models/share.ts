@@ -22,6 +22,25 @@ export const SHARE_MAX_RECORDS = 500;
 /** The longest share title, in characters (longer ones are cut). */
 export const SHARE_MAX_TITLE_LENGTH = 120;
 
+/** Lifetimes a new link may have, in days; `null` = until revoked. */
+export const SHARE_LIFETIME_DAYS = [1, 7, 30, null] as const;
+
+/** One of {@link SHARE_LIFETIME_DAYS}. */
+export type ShareLifetimeDays = (typeof SHARE_LIFETIME_DAYS)[number];
+
+/** What `BridgeSettings.shareLifetimeDays` is until someone changes it. */
+export const DEFAULT_SHARE_LIFETIME_DAYS: ShareLifetimeDays = 30;
+
+/** Whether [value] is one of {@link SHARE_LIFETIME_DAYS}. */
+export function isShareLifetimeDays(value: unknown): value is ShareLifetimeDays {
+  return (SHARE_LIFETIME_DAYS as readonly unknown[]).includes(value);
+}
+
+/** A lifetime in days as the `expiresInMs` a publish carries (`null`: never). */
+export function shareLifetimeMs(days: ShareLifetimeDays): number | null {
+  return days === null ? null : days * 86_400_000;
+}
+
 /** What a share was made from, as `share/create` names it. */
 export type ShareSourceParams =
   /** An agent view the bridge stored (`view/read`). */
@@ -85,9 +104,10 @@ export interface ShareCreateParams {
   title?: string;
   /**
    * Delete the share this long after publishing (an age, ms; 1 second to 365
-   * days). Absent: it never expires.
+   * days); `null` keeps it until revoked. Absent: the bridge's default
+   * lifetime (`BridgeSettings.shareLifetimeDays`).
    */
-  expiresInMs?: number;
+  expiresInMs?: number | null;
 }
 
 export interface ShareUpdateParams {

@@ -10,7 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 - **Share a view or a file as a link.** A chat view's header and an HTML or
   Markdown file tab get a **Share** button: pick how long the link lives (1, 7
-  or 30 days, or until revoked) and create it — the bridge encrypts the page
+  or 30 days, or until revoked — preselected from the default lifetime every
+  client shares, set under Shared links → **New links work for**) and create it — the bridge encrypts the page
   end-to-end on your own relay and the link is copied. An existing link shows
   with Copy, Revoke and, for a file, Republish (its current content under the
   same link; unsaved edits are saved first). Without a relay the popover says
@@ -111,7 +112,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   jobs' log, and up to 20 threads with their file and line — as one bounded
   prompt that fences everything others wrote as data, and tells the agent not to
   weaken a check, push, merge or resolve anything. A chat already running there
-  receives it; otherwise a new chat opens with it ready to send.
+  receives it; otherwise it **starts a chat with your default agent and sends
+  it** — or, with Settings → Source control → **When fixing with an agent** set
+  to **Only prepare the prompt**, opens a new chat with it ready for you to
+  review and send.
 - **Publish branch.** A new worktree branch has no upstream until it is pushed,
   and the Changes panel used to offer no way to push it. It now shows **Publish
   branch**, which pushes it with `-u` to the remote git would pick, after which
@@ -120,6 +124,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   installed, signed in, login, signed-in hosts, and GitHub's API quota).
 
 ### Changed
+
+- **Keeping the computer awake while agents work is one setting, owned by the
+  bridge and on by default.** Settings → Agents → **Keep awake while agents
+  work** is the bridge's shared switch — the same one the phone shows and
+  `uxnan-bridge config set keepAwakeWhileWorking` changes — and it governs both
+  the bridge's own turns and the agents in this app's terminals. The app's own
+  opt-in **Prevent sleep while working** (off by default) is gone; without a
+  bridge the switch shows disabled with the reason, and terminal agents keep
+  the computer awake by the setting's default.
 
 - Opening Settings at an anchor (Remote access from the relay popover or a
   Share popover) is one helper, `src/lib/settingsAnchor.ts`.

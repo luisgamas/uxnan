@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uxnan/application/managers/share_manager.dart';
 import 'package:uxnan/application/processors/domain_event.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/view_share_sheet.dart';
@@ -14,8 +15,9 @@ import '../../support/share_fakes.dart';
 Future<ShareManager> _pump(
   WidgetTester tester,
   FakeShareBridge bridge,
-  Widget child,
-) async {
+  Widget child, {
+  PcPreferences? preferences,
+}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
@@ -28,7 +30,10 @@ Future<ShareManager> _pump(
   await manager.refresh();
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [shareManagerProvider.overrideWithValue(manager)],
+      overrides: [
+        shareManagerProvider.overrideWithValue(manager),
+        pcPreferencesProvider.overrideWithValue(AsyncData(preferences)),
+      ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -122,6 +127,49 @@ void main() {
       'title': 'Plan',
       'expiresInMs': 7 * 86400000,
     });
+  });
+
+  testWidgets("a new link starts from the PC's default lifetime",
+      (tester) async {
+    final bridge = FakeShareBridge(list: shareListJson());
+    await _pump(
+      tester,
+      bridge,
+      ViewShareSheet(
+        viewId: 'b' * 32,
+        title: 'Plan',
+        readHtml: () async => '<p>x</p>',
+      ),
+      preferences: const PcPreferences(
+        keepAwakeWhileWorking: true,
+        shareLifetimeDays: null,
+      ),
+    );
+    await tester.tap(find.text('Create link'));
+    await tester.pump();
+    expect(bridge.requests.last.$2, {
+      'source': {'viewId': 'b' * 32},
+      'title': 'Plan',
+      'expiresInMs': null,
+    });
+  });
+
+  testWidgets("the section shows the PC's default lifetime once it is known",
+      (tester) async {
+    final bridge = FakeShareBridge(list: shareListJson());
+    await _pump(tester, bridge, const SharedLinksSection());
+    expect(find.text('New links work for'), findsNothing);
+    await _pump(
+      tester,
+      bridge,
+      const SharedLinksSection(),
+      preferences: const PcPreferences(
+        keepAwakeWhileWorking: true,
+        shareLifetimeDays: 7,
+      ),
+    );
+    expect(find.text('New links work for'), findsOneWidget);
+    expect(find.text('7 d'), findsOneWidget);
   });
 
   testWidgets('a view with a link shows it with Copy and Revoke',

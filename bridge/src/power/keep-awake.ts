@@ -5,8 +5,11 @@
  * nobody touches it, so the OS sees an idle computer and may sleep in the
  * middle of the agent's work. While at least one turn runs the bridge holds a
  * sleep inhibitor, and lets go the moment none does. It owns this for every
- * turn it drives (Uxnan Desktop keeps its own switch for agents in its
- * terminals, which the bridge does not see).
+ * turn it drives. Whether to hold at all is the shared setting
+ * `keepAwakeWhileWorking` (`BridgeSettings`, on by default), followed live
+ * ({@link KeepAwake.setEnabled}): turned off mid-turn it lets go at once,
+ * turned on mid-turn it holds at once. Uxnan Desktop reads the same setting
+ * for the agents in its terminals, which the bridge does not see run.
  *
  * The inhibitor is a helper process the bridge starts and kills, per platform:
  *  - **macOS:** `caffeinate -i -w <bridge pid>` — prevents idle sleep and ends
@@ -82,7 +85,7 @@ export type KeepAwakeSpawner = (command: string, args: string[]) => KeepAwakeChi
 
 export interface KeepAwakeOptions {
   logger: Logger;
-  /** Off: never hold anything (daemon config `keepAwakeWhileWorking`). */
+  /** Off: hold nothing (shared setting `keepAwakeWhileWorking`; see {@link KeepAwake.setEnabled}). */
   enabled: boolean;
   platform?: NodeJS.Platform;
   /** The process whose exit ends a hold the bridge could not release. */
@@ -103,9 +106,12 @@ export class KeepAwake {
   /** The cap released the current run of activity; wait for it to end. */
   #capped = false;
   #unavailable = false;
+  #enabled: boolean;
+  #activeTurns = 0;
 
   constructor(options: KeepAwakeOptions) {
     this.#options = options;
+    this.#enabled = options.enabled;
     this.#command = keepAwakeCommand(
       options.platform ?? process.platform,
       options.pid ?? process.pid,
@@ -117,13 +123,30 @@ export class KeepAwake {
     return this.#child !== undefined;
   }
 
+  /** Whether it may hold at all (the shared setting). */
+  get enabled(): boolean {
+    return this.#enabled;
+  }
+
   /** The number of turns running changed: hold while it is above zero. */
   update(activeTurns: number): void {
+    this.#activeTurns = activeTurns;
     if (activeTurns > 0) this.#hold();
     else {
       this.#capped = false;
       this.#release();
     }
+  }
+
+  /**
+   * The setting changed: off lets go at once; on holds at once when a turn
+   * is running.
+   */
+  setEnabled(enabled: boolean): void {
+    if (enabled === this.#enabled) return;
+    this.#enabled = enabled;
+    if (!enabled) this.#release();
+    else if (this.#activeTurns > 0) this.#hold();
   }
 
   /** Release whatever is held (the bridge is stopping). */
@@ -132,7 +155,7 @@ export class KeepAwake {
   }
 
   #hold(): void {
-    if (!this.#options.enabled || this.#unavailable || this.#capped) return;
+    if (!this.#enabled || this.#unavailable || this.#capped) return;
     if (this.#child !== undefined || this.#command === undefined) return;
     let child: KeepAwakeChild;
     try {

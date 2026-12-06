@@ -179,11 +179,14 @@
     applyTheme(app.effectiveTheme());
   });
 
-  // Opt-in keep-awake: while enabled and an agent is working, ask the OS not to
-  // sleep (the backend auto-releases after 2 h). Re-runs when either changes.
+  // Keep-awake for agents in this window's terminals: while the bridge's shared
+  // setting `keepAwakeWhileWorking` says so (on when no bridge is known) and one
+  // of them works, ask the OS not to sleep (the backend auto-releases after
+  // 2 h). The bridge holds its own for the turns it drives. Re-runs when
+  // either changes.
   $effect(() => {
     if (petWindow) return;
-    const active = app.settings.preventSleep === true && anyAgentWorking();
+    const active = chat.keepAwakeWhileWorking && anyAgentWorking();
     void setPreventSleep(active).catch(() => {});
   });
 

@@ -525,7 +525,7 @@ has bitten us, and where it lives:
 - **Env vars, file names & paths** — `UXNAN_HOOK_URL`, `UXNAN_AGENT_ID`,
   `~/.uxnan/daemon-config.json`, `~/.uxnan/checkpoints.json`. Copy them from
   the code, never from memory.
-- **Default values & ports** — `DEFAULT_LAN_PORT`, `checkpointMaxPerProject`:
+- **Default values & ports** — `DEFAULT_LAN_PORT`, `checkpointMaxTurnsPerFolder`:
   quote the constant's real value.
 - **"Which agents / which features" claims** — when a capability lands, the prose
   enumerating it (`docs/agents.md`, `docs/testing.md`, …) is part of the change.

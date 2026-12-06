@@ -46,7 +46,7 @@
   import type { AgentCommandInvocation } from "$shared/agents/agent-capabilities";
   import type { TurnAttachment } from "$shared/models/workspace";
   import { useChat } from "$lib/bridge/chat.svelte";
-  import { bridgeAgentForCommand, bridgeAgentLogo } from "$lib/bridge/agents";
+  import { bridgeAgentForCommand, bridgeAgentLogo, startingAgent } from "$lib/bridge/agents";
   import { app } from "$lib/state/app.svelte";
   import { terminals, type ChatTab } from "$lib/state/terminals.svelte";
   import { relativeTime } from "$lib/relativeTime";
@@ -90,11 +90,7 @@
   // one installed.
   $effect(() => {
     if (agentId && agents.some((a) => a.agentId === agentId)) return;
-    const preferred = [tab.agentId, bridgeAgentForCommand(app.defaultAgent()?.command)];
-    const wanted = preferred
-      .map((id) => agents.find((a) => a.agentId === id && a.available))
-      .find((a) => a !== undefined);
-    agentId = (wanted ?? agents.find((a) => a.available))?.agentId;
+    agentId = startingAgent(agents, [tab.agentId, bridgeAgentForCommand(app.defaultAgent()?.command)]);
   });
 
   $effect(() => {

@@ -192,7 +192,7 @@
         scope: "all",
       });
       if (outcome === "nothing") toast.info(st.t("source.fix.nothing"));
-      else toast.success(st.t(outcome === "sent" ? "source.fix.sent" : "source.fix.started"));
+      else toast.success(st.t(`source.fix.${outcome}`));
     } catch (e) {
       toastError(e);
     } finally {

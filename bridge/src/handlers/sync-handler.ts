@@ -7,7 +7,13 @@
  * flagged `reset`. It is the call a client makes on every (re)connect and app
  * resume, and whenever a notification's revision skips one.
  */
-import { RpcError, type SyncChanges, type Thread } from '@uxnan/shared';
+import {
+  RpcError,
+  isShareLifetimeDays,
+  type ShareLifetimeDays,
+  type SyncChanges,
+  type Thread,
+} from '@uxnan/shared';
 import type { BridgeContext } from '../bridge-context.js';
 import type { HandlerRouter, RequestSession } from '../handler-router.js';
 import { decisionTime } from '../conversation/thread-store.js';
@@ -67,6 +73,8 @@ export function registerSyncHandlers(router: HandlerRouter): void {
         home: optionalString(p, 'home'),
         name: optionalString(p, 'name'),
         agentSharing: optionalBoolean(p, 'agentSharing'),
+        keepAwakeWhileWorking: optionalBoolean(p, 'keepAwakeWhileWorking'),
+        shareLifetimeDays: optionalShareLifetime(p),
       },
       decisionTime(now, optionalAge(p)),
     );
@@ -121,4 +129,14 @@ function requireDeviceName(params: unknown, key: string): string {
 function optionalDetail(params: unknown, key: string): Record<string, string> {
   const value = optionalString(params, key)?.trim();
   return value ? { [key]: value.slice(0, 80) } : {};
+}
+
+/** `shareLifetimeDays`: 1, 7, 30 or `null` (until revoked); absent leaves it. */
+function optionalShareLifetime(p: unknown): ShareLifetimeDays | undefined {
+  const value = asObject(p)['shareLifetimeDays'];
+  if (value === undefined) return undefined;
+  if (!isShareLifetimeDays(value)) {
+    throw RpcError.invalidParams("'shareLifetimeDays' must be 1, 7, 30 or null");
+  }
+  return value;
 }

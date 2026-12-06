@@ -1,7 +1,8 @@
 <script lang="ts">
   // Settings → Bridge & mobile → Shared links: every link this computer's
   // bridge published (from any client, or by an agent), with its time left,
-  // Copy and Revoke, and whether agents may publish at all.
+  // Copy and Revoke, whether agents may publish at all, and how long a new
+  // link lives unless its publisher says (the shared `shareLifetimeDays`).
   //
   // A client of the bridge like every other place that shows them: it reads the
   // one replica in `shares` and asks the bridge for each change (`share/*`,
@@ -9,6 +10,9 @@
   // agent switch says.
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
+  import { Segmented } from "$lib/components/ui/segmented";
+  import { chat } from "$lib/bridge/chat.svelte";
+  import { SHARE_LIFETIME_DAYS, type ShareLifetimeDays } from "$shared/models/share";
   import { Icon } from "$lib/components/ui/icon";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SettingsSection from "$lib/components/SettingsSection.svelte";
@@ -44,6 +48,26 @@
       toast.error(bridgeErrorText(err));
     } finally {
       switching = false;
+    }
+  }
+
+  const lifetimeOptions = SHARE_LIFETIME_DAYS.map((d) => ({
+    value: d === null ? "never" : String(d),
+    label: d === null ? i18n.t("share.expiryNever") : i18n.t("share.expiryDays", { n: d }),
+  }));
+  const lifetime = $derived(shares.defaultLifetime);
+  let savingLifetime = $state(false);
+
+  async function setLifetime(value: string): Promise<void> {
+    const days: ShareLifetimeDays = value === "never" ? null : (Number(value) as ShareLifetimeDays);
+    if (days === lifetime || savingLifetime) return;
+    savingLifetime = true;
+    try {
+      await chat.setShareLifetime(days);
+    } catch (err) {
+      toast.error(bridgeErrorText(err));
+    } finally {
+      savingLifetime = false;
     }
   }
 
@@ -84,6 +108,17 @@
             checked={shares.agentSharing}
             disabled={switching}
             onCheckedChange={(on) => void setAgentSharing(on)}
+          />
+        {/snippet}
+      </SettingsRow>
+
+      <SettingsRow label={i18n.t("share.defaultLifetime")} description={i18n.t("share.defaultLifetimeDesc")}>
+        {#snippet control()}
+          <Segmented
+            label={i18n.t("share.defaultLifetime")}
+            value={lifetime === null ? "never" : String(lifetime)}
+            options={lifetimeOptions}
+            onValueChange={(v) => void setLifetime(v)}
           />
         {/snippet}
       </SettingsRow>

@@ -163,7 +163,8 @@ export function resolveAgentView(tab: GroupTab, workspacePath: string): AgentVie
 }
 
 /** Whether any open terminal currently resolves to a "working" agent — drives
- *  the opt-in keep-awake. Reactive: reads the monitoring stores. */
+ *  the terminal side of keep-awake (`keepAwakeWhileWorking`). Reactive: reads
+ *  the monitoring stores. */
 export function anyAgentWorking(): boolean {
   for (const { tab } of terminals.tabsWithWorkspace()) {
     if (resolveAgentDisplay(tab)?.status === 'working') return true;

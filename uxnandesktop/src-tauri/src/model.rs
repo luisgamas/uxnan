@@ -580,10 +580,6 @@ pub struct AppSettings {
     /// looking at another space. Default on.
     #[serde(default = "default_true")]
     pub agent_notifications: bool,
-    /// Keep the system awake while an agent is actively working (opt-in; the
-    /// backend auto-releases after 2 h as a safety cap). Default off.
-    #[serde(default)]
-    pub prevent_sleep: bool,
     /// Name each agent session at launch, for the CLIs that accept a
     /// caller-chosen id (`claude`/`grok`/`pi --session-id`; not `agy --conversation`,
     /// which since agy 1.2 only resumes an id agy itself created).
@@ -1041,6 +1037,12 @@ pub struct SourceControlSettings {
     /// Extra free-form instructions appended to the PR-body prompt.
     #[serde(default)]
     pub ai_instructions: String,
+    /// What "Fix with agent" does with the prompt it builds: `Start` sends it
+    /// to the worktree's agent chat — starting the workspace's default agent
+    /// there when no chat runs — and `Prepare` only types it into a new chat's
+    /// composer for the person to send. Default `Start`.
+    #[serde(default)]
+    pub fix_with_agent: FixWithAgent,
 }
 
 impl Default for SourceControlSettings {
@@ -1056,6 +1058,7 @@ impl Default for SourceControlSettings {
             ai_enabled: false,
             ai_language: default_ai_commit_language(),
             ai_instructions: String::new(),
+            fix_with_agent: FixWithAgent::Start,
         }
     }
 }
@@ -1188,6 +1191,18 @@ pub enum SearchEngine {
     #[default]
     #[serde(other)]
     Google,
+}
+
+/// What "Fix with agent" does with its prompt (`SourceControlSettings::fix_with_agent`).
+/// An unknown value reads as `Start`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FixWithAgent {
+    Prepare,
+    // Last: serde's catch-all for a value this version does not know.
+    #[default]
+    #[serde(other)]
+    Start,
 }
 
 /// What the browser toolbar's ✕ does (Settings → Browser): clear the page,
@@ -1470,7 +1485,6 @@ impl Default for AppSettings {
             default_agent_id: None,
             agent_shell_profile_id: None,
             agent_notifications: true,
-            prevent_sleep: false,
             pin_agent_sessions: true,
             auto_install_hooks: true,
             language: default_language(),
@@ -2135,6 +2149,37 @@ mod tests {
         )
         .unwrap();
         assert_eq!(settings.ai_commit, AiCommitSettings::default());
+    }
+
+    #[test]
+    fn fix_with_agent_starts_the_agent_unless_told_to_only_prepare() {
+        assert_eq!(
+            SourceControlSettings::default().fix_with_agent,
+            FixWithAgent::Start
+        );
+        let old: SourceControlSettings = serde_json::from_str(r#"{"confirmPr":true}"#).unwrap();
+        assert_eq!(old.fix_with_agent, FixWithAgent::Start);
+        let prepare: SourceControlSettings =
+            serde_json::from_str(r#"{"fixWithAgent":"prepare"}"#).unwrap();
+        assert_eq!(prepare.fix_with_agent, FixWithAgent::Prepare);
+        let newer: SourceControlSettings =
+            serde_json::from_str(r#"{"fixWithAgent":"somefuture"}"#).unwrap();
+        assert_eq!(newer.fix_with_agent, FixWithAgent::Start);
+        let json = serde_json::to_string(&prepare).unwrap();
+        assert!(json.contains(r#""fixWithAgent":"prepare""#));
+    }
+
+    #[test]
+    fn the_retired_local_keep_awake_switch_is_dropped_on_load() {
+        // Keeping the machine awake is the bridge's shared setting now.
+        let retired: AppSettings = serde_json::from_str(
+            r#"{"theme":"system","leftSidebarWidth":280,"rightSidebarWidth":350,
+                "leftSidebarOpen":true,"rightSidebarOpen":true,"preventSleep":true}"#,
+        )
+        .unwrap();
+        assert!(!serde_json::to_string(&retired)
+            .unwrap()
+            .contains("preventSleep"));
     }
 
     #[test]

@@ -2396,6 +2396,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t change the start folder'**
   String get bridgeHomeFailed;
 
+  /// PC details: switch title for the PC's shared keep-awake setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep awake while agents work'**
+  String get keepAwakeTitle;
+
+  /// PC details: keep-awake switch subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'This PC doesn\'t go to sleep on its own while an agent works on it — from here, Uxnan Desktop or a terminal. Closing a laptop\'s lid still sleeps it.'**
+  String get keepAwakeSubtitle;
+
+  /// Snackbar when the PC refused or did not answer the keep-awake change.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t change it on the PC'**
+  String get keepAwakeFailed;
+
   /// No description provided for @newThreadBrowse.
   ///
   /// In en, this message translates to:
@@ -7351,6 +7369,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'An agent can then publish a page as a link when you ask it to. Off by default.'**
   String get sharedLinksAgentSubtitle;
+
+  /// Shared links: title of the PC's default lifetime for a new link.
+  ///
+  /// In en, this message translates to:
+  /// **'New links work for'**
+  String get sharedLinksLifetimeTitle;
+
+  /// Shared links: explains the default lifetime.
+  ///
+  /// In en, this message translates to:
+  /// **'Where every new link starts, whoever makes it — this phone, Uxnan Desktop, the bridge\'s command line or an agent. You can still pick another lifetime for each link.'**
+  String get sharedLinksLifetimeSubtitle;
 
   /// Marks a link an agent published.
   ///

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { GitCommandError } from '../../src/index.js';
-import { CheckpointService, DaemonState, runGit } from '../../src/index.js';
+import { CheckpointService, DaemonState, retentionDrops, runGit } from '../../src/index.js';
 import { rmrf } from '../helpers/fs.js';
 
 async function newRepoWithCommit(): Promise<string> {
@@ -94,46 +94,135 @@ test('apply recreates a file deleted after the checkpoint', async () => {
   await rmrf(repo);
 });
 
-test('capture prunes checkpoints beyond the per-project cap (ref + metadata)', async () => {
+test('a capture never prunes; prune() keeps the newest turns per folder (ref + metadata)', async () => {
   const repo = await newRepoWithCommit();
-  const service = new CheckpointService(newState(), { maxPerProject: 2, ttlDays: 0 });
-
-  await writeFile(join(repo, 'tracked.txt'), 'a\n');
-  const c1 = await service.capture(repo, { now: 1000 });
-  await writeFile(join(repo, 'tracked.txt'), 'b\n');
-  const c2 = await service.capture(repo, { now: 2000 });
-  await writeFile(join(repo, 'tracked.txt'), 'c\n');
-  const c3 = await service.capture(repo, { now: 3000 });
-
-  // The oldest (c1) is pruned: its ref is deleted and its metadata is gone.
-  await assert.rejects(runGit(repo, ['rev-parse', '--verify', `refs/uxnan/checkpoints/${c1.id}`]));
-  await assert.rejects(service.diff(c1.id));
-  // The two newest survive (refs resolve, diff works).
-  assert.ok(
-    (
-      await runGit(repo, ['rev-parse', '--verify', `refs/uxnan/checkpoints/${c2.id}`])
-    ).stdout.trim(),
+  let now = 1000;
+  const service = new CheckpointService(
+    newState(),
+    { maxTurnsPerFolder: 2, ttlDays: 0 },
+    { now: () => now },
   );
-  assert.ok(
-    (
-      await runGit(repo, ['rev-parse', '--verify', `refs/uxnan/checkpoints/${c3.id}`])
-    ).stdout.trim(),
-  );
+  // Three turns, each a before and an after snapshot under its turnId.
+  const turns: { before: string; after: string }[] = [];
+  for (const [i, turnId] of ['t1', 't2', 't3'].entries()) {
+    await writeFile(join(repo, 'tracked.txt'), `before ${i}\n`);
+    const before = await service.snapshot(repo, { now: now++, turnId, label: 'turn-before' });
+    await writeFile(join(repo, 'tracked.txt'), `after ${i}\n`);
+    const after = await service.snapshot(repo, { now: now++, turnId, label: 'turn-after' });
+    turns.push({ before: before.id, after: after.id });
+  }
+  // Nothing went while capturing: six snapshots, all anchored.
+  for (const turn of turns) {
+    assert.equal(await service.has(turn.before), true);
+    assert.equal(await service.has(turn.after), true);
+  }
+
+  assert.equal(await service.prune(), 2);
+  // The oldest turn went whole — both snapshots, refs and records.
+  for (const id of [turns[0]!.before, turns[0]!.after]) {
+    assert.equal(await service.has(id), false);
+    await assert.rejects(runGit(repo, ['rev-parse', '--verify', `refs/uxnan/checkpoints/${id}`]));
+  }
+  // The two newest turns stay, refs included.
+  for (const turn of turns.slice(1)) {
+    for (const id of [turn.before, turn.after]) {
+      assert.equal(await service.has(id), true);
+      assert.ok(
+        (await runGit(repo, ['rev-parse', '--verify', `refs/uxnan/checkpoints/${id}`])).stdout,
+      );
+    }
+  }
+  assert.equal(await service.prune(), 0);
   await rmrf(repo);
 });
 
-test('capture prunes checkpoints older than the TTL', async () => {
+test('prune drops checkpoints older than the age limit', async () => {
   const repo = await newRepoWithCommit();
-  const service = new CheckpointService(newState(), { maxPerProject: 0, ttlDays: 1 });
+  let now = 0;
+  const service = new CheckpointService(
+    newState(),
+    { maxTurnsPerFolder: 0, ttlDays: 1 },
+    { now: () => now },
+  );
 
   await writeFile(join(repo, 'tracked.txt'), 'old\n');
   const old = await service.capture(repo, { now: 0 });
-  // A capture two days later prunes the day-0 checkpoint.
+  now = 2 * 24 * 60 * 60 * 1000;
   await writeFile(join(repo, 'tracked.txt'), 'new\n');
-  const fresh = await service.capture(repo, { now: 2 * 24 * 60 * 60 * 1000 });
+  const fresh = await service.capture(repo, { now });
 
+  assert.equal(await service.prune(), 1);
   await assert.rejects(service.diff(old.id));
   assert.equal((await service.diff(fresh.id)).files.length >= 0, true);
+  service.stop();
+  await rmrf(repo);
+});
+
+test('a pruned snapshot leaves nothing reachable: git can collect its objects', async () => {
+  const repo = await newRepoWithCommit();
+  const service = new CheckpointService(newState(), { maxTurnsPerFolder: 1, ttlDays: 0 });
+  await writeFile(join(repo, 'only-in-snapshot.txt'), 'a blob nothing else has\n');
+  const first = await service.capture(repo, { now: 1 });
+  const commit = (
+    await runGit(repo, ['rev-parse', `refs/uxnan/checkpoints/${first.id}`])
+  ).stdout.trim();
+  await rm(join(repo, 'only-in-snapshot.txt'));
+  await service.capture(repo, { now: 2 });
+  service.stop();
+
+  assert.equal(await service.prune(), 1);
+  // No ref and no reflog keeps the pruned snapshot: it is unreachable.
+  const { stdout } = await runGit(repo, ['fsck', '--unreachable', '--no-reflogs']);
+  assert.match(stdout, new RegExp(`unreachable commit ${commit}`));
+  await rmrf(repo);
+});
+
+test('retentionDrops counts a turn once and keeps a turn as new as its newest snapshot', () => {
+  const day = 86_400_000;
+  const records = [
+    // An old turn that just ended: its before is old, its after new.
+    { id: 'a1', cwd: '/r', turnId: 'long', createdAt: 1 * day },
+    { id: 'a2', cwd: '/r', turnId: 'long', createdAt: 10 * day },
+    { id: 'b1', cwd: '/r', turnId: 'short', createdAt: 5 * day },
+    { id: 'b2', cwd: '/r', turnId: 'short', createdAt: 6 * day },
+    // A checkpoint taken on request is a unit of its own.
+    { id: 'm', cwd: '/r', createdAt: 7 * day },
+    // Another folder has its own budget.
+    { id: 'o1', cwd: '/other', turnId: 'x', createdAt: 2 * day },
+  ];
+  assert.deepEqual(
+    [...retentionDrops(records, { maxTurnsPerFolder: 2, ttlDays: 0 }, 11 * day)].sort(),
+    ['b1', 'b2'],
+  );
+  // The age limit goes by a turn's newest snapshot: a long turn that just
+  // ended keeps its old before-snapshot, and a pair always goes together.
+  assert.deepEqual(
+    [...retentionDrops(records, { maxTurnsPerFolder: 0, ttlDays: 5 }, 11 * day)].sort(),
+    ['o1'],
+  );
+  assert.deepEqual(
+    [...retentionDrops(records, { maxTurnsPerFolder: 0, ttlDays: 4 }, 11 * day)].sort(),
+    ['b1', 'b2', 'o1'],
+  );
+  assert.equal(retentionDrops(records, { maxTurnsPerFolder: 0, ttlDays: 0 }, 11 * day).size, 0);
+});
+
+test('schedulePrune folds calls into one background prune', async () => {
+  const repo = await newRepoWithCommit();
+  const service = new CheckpointService(
+    newState(),
+    { maxTurnsPerFolder: 1, ttlDays: 0 },
+    { pruneDelayMs: 10 },
+  );
+  await writeFile(join(repo, 'tracked.txt'), 'x\n');
+  const old = await service.snapshot(repo, { now: 1 });
+  await writeFile(join(repo, 'tracked.txt'), 'y\n');
+  await service.snapshot(repo, { now: 2 });
+  service.schedulePrune();
+  service.schedulePrune();
+  assert.equal(await service.has(old.id), true);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(await service.has(old.id), false);
   await rmrf(repo);
 });
 

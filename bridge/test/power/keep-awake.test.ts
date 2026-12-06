@@ -92,6 +92,25 @@ test('disabled, or on a machine without the helper, nothing is held', () => {
   assert.equal(missing.spawned.length, 1, 'never retried once the helper is missing');
 });
 
+test('the shared setting is followed live: off lets go at once, on holds a running turn', () => {
+  const { spawned, spawn } = recorder();
+  const awake = new KeepAwake({ logger, enabled: true, platform: 'darwin', spawn });
+  awake.update(1);
+  assert.equal(awake.holding, true);
+  awake.setEnabled(false);
+  assert.equal(awake.enabled, false);
+  assert.equal(spawned[0]!.child.killed, true, 'turned off mid-turn: released');
+  awake.update(2);
+  assert.equal(spawned.length, 1, 'off: turns hold nothing');
+  awake.setEnabled(true);
+  assert.equal(spawned.length, 2, 'turned on while a turn runs: held at once');
+  awake.update(0);
+  awake.setEnabled(false);
+  awake.setEnabled(true);
+  assert.equal(spawned.length, 2, 'turned on with no turn running: nothing held');
+  awake.stop();
+});
+
 test('a hold is released after the safety cap, and the next run of turns holds again', async () => {
   const { spawned, spawn } = recorder();
   const awake = new KeepAwake({

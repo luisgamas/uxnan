@@ -21,6 +21,7 @@ import {
   bridgeAgentLogo,
   hookAgentForBridgeAgent,
   isUserFacingAgent,
+  startingAgent,
 } from './agents';
 
 function thread(id: string, cwd: string, updatedAt: number, extra: Partial<Thread> = {}): Thread {
@@ -71,7 +72,7 @@ function changes(extra: Partial<SyncChanges> = {}): SyncChanges {
     storeId: 's1',
     rev: 10,
     reset: true,
-    settings: { home: '/Users/me', name: 'Studio', relay: null, hosts: [], agentSharing: false },
+    settings: { home: '/Users/me', name: 'Studio', relay: null, hosts: [], agentSharing: false, keepAwakeWhileWorking: true, shareLifetimeDays: 30 },
     projects: [],
     removedProjectIds: [],
     threads: [],
@@ -570,6 +571,58 @@ describe('helpers', () => {
     expect(bridgeAgentForCommand('/usr/local/bin/agy')).toBe('antigravity-cli');
     expect(bridgeAgentForCommand('aider')).toBeNull();
     expect(bridgeAgentForCommand(undefined)).toBeNull();
+  });
+
+  it('starts a new chat with the first preferred agent installed, else the first installed', () => {
+    const agents = [
+      { agentId: 'codex', available: true },
+      { agentId: 'grok', available: false },
+      { agentId: 'claude-code', available: true },
+    ];
+    expect(startingAgent(agents, [undefined, 'claude-code'])).toBe('claude-code');
+    expect(startingAgent(agents, ['grok', null])).toBe('codex');
+    expect(startingAgent([{ agentId: 'grok', available: false }], [])).toBeUndefined();
+  });
+
+  it('keeps the machine awake while agents work unless the bridge says otherwise', () => {
+    const store = new ChatStore(new BridgeClientStore());
+    expect(store.keepAwakeWhileWorking).toBe(true);
+    store.settings = {
+      home: '/h',
+      name: 'pc',
+      relay: null,
+      hosts: [],
+      agentSharing: false,
+      keepAwakeWhileWorking: false,
+      shareLifetimeDays: 30,
+    };
+    expect(store.keepAwakeWhileWorking).toBe(false);
+  });
+
+  it('asks the bridge to change keep-awake and the link lifetime, and takes its answer', async () => {
+    const client = new BridgeClientStore();
+    const calls: { method: string; params: unknown }[] = [];
+    const answer = {
+      home: '/h',
+      name: 'pc',
+      relay: null,
+      hosts: [],
+      agentSharing: false,
+      keepAwakeWhileWorking: false,
+      shareLifetimeDays: null,
+    };
+    client.call = vi.fn(async (method: string, params?: unknown) => {
+      calls.push({ method, params });
+      return answer as never;
+    }) as BridgeClientStore['call'];
+    const store = new ChatStore(client);
+    await store.setKeepAwake(false);
+    await store.setShareLifetime(null);
+    expect(calls).toEqual([
+      { method: 'settings/set', params: { keepAwakeWhileWorking: false } },
+      { method: 'settings/set', params: { shareLifetimeDays: null } },
+    ]);
+    expect(store.settings?.shareLifetimeDays).toBeNull();
   });
 
   it('maps a bridge agent back to the terminal agent that reopens its sessions', () => {

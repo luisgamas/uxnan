@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:uxnan/application/managers/share_manager.dart';
 import 'package:uxnan/core/utils/logger.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
 import 'package:uxnan/domain/value_objects/share_link.dart';
 import 'package:uxnan/l10n/app_localizations.dart';
@@ -13,6 +14,7 @@ import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
 import 'package:uxnan/presentation/theme/typography.dart';
+import 'package:uxnan/presentation/widgets/connected_button_group.dart';
 import 'package:uxnan/presentation/widgets/expressive_card.dart';
 import 'package:uxnan/presentation/widgets/settings_tiles.dart';
 
@@ -105,8 +107,40 @@ Future<bool> revokeShareLink(
   return revoked;
 }
 
+/// Picks how long a link lives: one of [shareLifetimeChoices] (`null`: until
+/// revoked). The same control for one new link and for the PC's default.
+class ShareLifetimePicker extends StatelessWidget {
+  /// Creates a [ShareLifetimePicker].
+  const ShareLifetimePicker({
+    required this.selected,
+    required this.onChanged,
+    super.key,
+  });
+
+  /// The lifetime chosen now, in days (`null`: until revoked).
+  final int? selected;
+
+  /// Called with the lifetime picked.
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ConnectedButtonGroup<int?>(
+      values: shareLifetimeChoices,
+      selected: selected,
+      onChanged: onChanged,
+      labelBuilder: (days, _) => Text(
+        days == null ? l10n.shareExpiryNever : l10n.shareExpiryDays(days),
+      ),
+    );
+  }
+}
+
 /// "Shared links" on the connected PC's details: whether agents may publish,
-/// and every link its bridge published — each opens Share / Copy / Revoke.
+/// how long a new link lives unless its publisher says (the PC's shared
+/// `shareLifetimeDays`), and every link its bridge published — each opens
+/// Share / Copy / Revoke.
 ///
 /// A client of the bridge (architecture/02a §5.10.4): it mirrors
 /// `shareListProvider` and asks through `ShareManager`. Hidden while the PC is
@@ -142,6 +176,23 @@ class _SharedLinksSectionState extends ConsumerState<SharedLinksSection> {
     }
   }
 
+  Future<void> _setLifetime(int? days) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(bridgeReplicaProvider).setShareLifetime(days);
+    } on RpcError catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } on Object catch (error, stackTrace) {
+      AppLogger.warn(
+        'settings/set shareLifetimeDays got no answer',
+        error,
+        stackTrace,
+      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.shareNoAnswer)));
+    }
+  }
+
   Future<void> _openLink(ShareLink link) => showModalBottomSheet<void>(
         context: context,
         useRootNavigator: true,
@@ -152,8 +203,10 @@ class _SharedLinksSectionState extends ConsumerState<SharedLinksSection> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final list = ref.watch(shareListProvider).value;
+    final preferences = ref.watch(pcPreferencesProvider).value;
     if (list == null) return const SizedBox.shrink();
     final hint = switch (list.availability) {
       ShareAvailability.ready => null,
@@ -194,6 +247,21 @@ class _SharedLinksSectionState extends ConsumerState<SharedLinksSection> {
         if (hint != null) NeSectionHint(text: hint),
         if (list.links.isEmpty && hint == null)
           NeSectionHint(text: l10n.sharedLinksEmpty),
+        if (preferences != null) ...[
+          const SizedBox(height: UxnanSpacing.lg),
+          Text(l10n.sharedLinksLifetimeTitle, style: textTheme.titleSmall),
+          const SizedBox(height: UxnanSpacing.xs),
+          Text(
+            l10n.sharedLinksLifetimeSubtitle,
+            style:
+                textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+          ),
+          const SizedBox(height: UxnanSpacing.sm),
+          ShareLifetimePicker(
+            selected: preferences.shareLifetimeDays,
+            onChanged: (days) => unawaited(_setLifetime(days)),
+          ),
+        ],
       ],
     );
   }

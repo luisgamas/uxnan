@@ -199,7 +199,7 @@ uxnan-bridge install-service  # run as your user's service (Task Scheduler / Lau
 uxnan-bridge uninstall-service
 uxnan-bridge service-status   # installed / running, as JSON (Uxnan Desktop reads it)
 uxnan-bridge service-start    # start the installed service
-uxnan-bridge config get       # shared settings; `config set home <folder>` / `name <name>` / `agentSharing on|off`
+uxnan-bridge config get       # shared settings; `config set home <folder>` / `name <name>` / `agentSharing on|off` / `keepAwakeWhileWorking on|off` / `shareLifetimeDays 1|7|30|never`
 uxnan-bridge relay setup --account <id> [--remember]  # deploy your own relay to Cloudflare (token prompted)
 uxnan-bridge relay status     # also: use <wss-url> · enable · disable · update · rotate · remove [--delete-worker]
 uxnan-bridge share create --view <id> | --file <path> [--title <t>] [--expires <days>|never]  # print an encrypted link

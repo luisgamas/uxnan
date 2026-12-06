@@ -22,12 +22,15 @@ import { basename, dirname, resolve as resolvePath } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import {
+  DEFAULT_SHARE_LIFETIME_DAYS,
   agentLocation,
   encodePairingQr,
+  isShareLifetimeDays,
   locateAgent,
   type BridgeSettings,
   type BridgeUpdate,
   type RelayStatus,
+  type ShareLifetimeDays,
   type ShareRecord,
 } from '@uxnan/shared';
 import { startBridge } from './bridge.js';
@@ -58,6 +61,7 @@ import { removeGlobalEntry } from './agents/global-mcp-entry.js';
 import {
   configuredHome,
   configuredName,
+  configuredShareLifetime,
   validateHome,
   validateName,
 } from './settings/bridge-settings.js';
@@ -83,6 +87,10 @@ Commands:
   config set name <name>     Set what every client calls this PC
   config set agentSharing on|off
                              Let agents publish shared links, or stop them
+  config set keepAwakeWhileWorking on|off
+                             Keep this PC awake while agents work, or let it sleep
+  config set shareLifetimeDays 1|7|30|never
+                             How long a new shared link lives unless its publisher says
   relay status               Print the relay's state (JSON)
   relay setup --account <id> [--remember]
                              Deploy your own relay to your Cloudflare account
@@ -484,8 +492,8 @@ async function cmdServiceStart(): Promise<void> {
 }
 
 /**
- * `config get [home|name]` / `config set home <folder>` / `config set name
- * <name>`. A running bridge is changed through its local channel, so every
+ * `config get [key]` / `config set <key> <value>` for the shared settings
+ * (home, name, agentSharing, keepAwakeWhileWorking, shareLifetimeDays). A running bridge is changed through its local channel, so every
  * client hears it at once; with none running, the config file is written and
  * the next start uses it.
  */
@@ -502,12 +510,49 @@ async function cmdConfig(args: string[]): Promise<void> {
       relay: config.relay ?? null,
       hosts: [],
       agentSharing: config.agentSharing === true,
+      keepAwakeWhileWorking: config.keepAwakeWhileWorking !== false,
+      shareLifetimeDays: configuredShareLifetime(config),
     };
     if (key === undefined) process.stdout.write(`${JSON.stringify(settings, null, 2)}\n`);
     else if (key === 'home' || key === 'name') process.stdout.write(`${settings[key]}\n`);
-    else if (key === 'agentSharing')
-      process.stdout.write(`${settings.agentSharing ? 'on' : 'off'}\n`);
+    else if (key === 'agentSharing' || key === 'keepAwakeWhileWorking')
+      process.stdout.write(`${settings[key] ? 'on' : 'off'}\n`);
+    else if (key === 'shareLifetimeDays')
+      process.stdout.write(`${settings.shareLifetimeDays ?? 'never'}\n`);
     else throw new Error(`unknown setting: ${key}`);
+    return;
+  }
+  if (action === 'set' && key === 'keepAwakeWhileWorking' && (value === 'on' || value === 'off')) {
+    const keepAwakeWhileWorking = value === 'on';
+    const label = (on: boolean): string =>
+      on ? 'This PC stays awake while agents work' : 'This PC may sleep while agents work';
+    const live = await callRunningBridge(state, 'settings/set', { keepAwakeWhileWorking });
+    if (live) {
+      process.stdout.write(`${label((live.result as BridgeSettings).keepAwakeWhileWorking)}\n`);
+      return;
+    }
+    await state.writeConfig({ ...(await state.readConfig()), keepAwakeWhileWorking });
+    process.stdout.write(`${label(keepAwakeWhileWorking)} (from the next start)\n`);
+    return;
+  }
+  if (action === 'set' && key === 'shareLifetimeDays') {
+    const shareLifetimeDays = value === 'never' ? null : Number(value);
+    if (!isShareLifetimeDays(shareLifetimeDays)) {
+      throw new Error('shareLifetimeDays takes 1, 7, 30 or never');
+    }
+    const label = (days: ShareLifetimeDays): string =>
+      `New shared links last ${days === null ? 'until revoked' : `${days} day(s)`}`;
+    const live = await callRunningBridge(state, 'settings/set', { shareLifetimeDays });
+    if (live) {
+      process.stdout.write(`${label((live.result as BridgeSettings).shareLifetimeDays)}\n`);
+      return;
+    }
+    const { shareLifetimeDays: _previous, ...config } = await state.readConfig();
+    // The default is kept by leaving the key out.
+    await state.writeConfig(
+      shareLifetimeDays === DEFAULT_SHARE_LIFETIME_DAYS ? config : { ...config, shareLifetimeDays },
+    );
+    process.stdout.write(`${label(shareLifetimeDays)} (from the next start)\n`);
     return;
   }
   if (action === 'set' && key === 'agentSharing' && (value === 'on' || value === 'off')) {
@@ -547,8 +592,10 @@ async function cmdConfig(args: string[]): Promise<void> {
     return;
   }
   throw new Error(
-    'usage: uxnan-bridge config get [home|name|agentSharing] | config set home <folder> | ' +
-      'config set name <name> | config set agentSharing on|off',
+    'usage: uxnan-bridge config get [home|name|agentSharing|keepAwakeWhileWorking|' +
+      'shareLifetimeDays] | config set home <folder> | config set name <name> | ' +
+      'config set agentSharing|keepAwakeWhileWorking on|off | ' +
+      'config set shareLifetimeDays 1|7|30|never',
   );
 }
 
@@ -681,7 +728,8 @@ async function cmdShare(args: string[]): Promise<void> {
         (await call('share/create', {
           source,
           ...(title !== undefined ? { title } : {}),
-          ...(expiresInMs !== undefined && expiresInMs !== null ? { expiresInMs } : {}),
+          // Not given: the bridge's default lifetime (`shareLifetimeDays`).
+          ...(expiresInMs !== undefined ? { expiresInMs } : {}),
         })) as ShareRecord,
       );
       return;
