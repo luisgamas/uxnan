@@ -6,7 +6,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-
+## [0.0.49-alpha.20261206+20261206] - 20261206
 ### Added
 
 - PC details → **Access for new agents**: choose how much a new agent may do
