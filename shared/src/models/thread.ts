@@ -137,7 +137,76 @@ export interface Turn {
    * agent did after it is that turn's. Absent otherwise, and on an older bridge.
    */
   continuedIn?: string;
+  /**
+   * The files this turn changed in its folder's git repository, measured by
+   * the bridge from a snapshot taken before the turn ran and one taken when it
+   * ended (architecture/02a §5.8.7, turn checkpoints). Absent when the turn
+   * changed nothing, ran outside a git repository, or its snapshots are gone.
+   * `turn/changes` serves the diff; `turn/undoChanges` puts the files back.
+   */
+  changes?: TurnChanges;
+  /**
+   * The turn ended because its agent's plan or provider hit a usage limit.
+   * Set by the bridge on the failed turn; the apps show a card that continues
+   * with another agent or when the limit resets.
+   */
+  usageLimit?: TurnUsageLimit;
 }
+
+/** Most files a {@link TurnChanges} lists one by one; the rest only count. */
+export const TURN_CHANGES_MAX_FILES = 100;
+
+/** One file a turn changed (`Turn.changes`, `turn/changes`). */
+export interface TurnChangedFile {
+  /** Path relative to the repository's top-level folder. */
+  path: string;
+  status: 'added' | 'modified' | 'deleted';
+  /** Lines added (0 for a binary file). */
+  additions: number;
+  /** Lines removed (0 for a binary file). */
+  deletions: number;
+  /** A binary file: its lines are not counted. */
+  binary?: boolean;
+}
+
+/** What a turn changed (`Turn.changes`). */
+export interface TurnChanges {
+  /** How many files changed — may be more than {@link files} lists. */
+  fileCount: number;
+  additions: number;
+  deletions: number;
+  /** The changed files, at most {@link TURN_CHANGES_MAX_FILES}. */
+  files: TurnChangedFile[];
+  /** The changes were put back (`turn/undoChanges`): the files are as before the turn. */
+  undone?: boolean;
+  /**
+   * Another conversation's turn ran in the same repository at the same time,
+   * so these changes may include its edits too.
+   */
+  overlapped?: boolean;
+}
+
+/**
+ * A turn that ended on a usage limit (`Turn.usageLimit`). Times travel as
+ * ages measured when the bridge sent them — "in how long", never "at what
+ * time" — because two devices' clocks never agree (AGENTS.md).
+ */
+export interface TurnUsageLimit {
+  /** The agent whose limit was reached. */
+  agentId: string;
+  /** How long until the limit resets, in ms, when known. */
+  resetsInMs?: number;
+  /**
+   * The bridge will send "continue" on this conversation in this many ms —
+   * set by `turn/scheduleContinue`, cleared by `turn/cancelContinue` or once
+   * it is sent. The bridge holds the timer, so it fires with every app closed
+   * and after a bridge restart.
+   */
+  continueInMs?: number;
+}
+
+/** The message the bridge sends when a scheduled continuation fires. */
+export const CONTINUE_AFTER_LIMIT_TEXT = 'Continue where you left off.';
 
 /**
  * Per-thread access mode: how much the agent may do before it must pause for

@@ -2,8 +2,10 @@
  * Workspace JSON-RPC handlers — file reads, listing and patch application,
  * confined to the project root with sensitive files excluded.
  *
- * Checkpoints (capture/diff/apply) are backed by {@link CheckpointService};
- * `capture` prunes old checkpoints per the configured retention.
+ * Checkpoints (capture/diff/apply) are backed by the bridge's one
+ * {@link CheckpointService}; `capture` prunes old checkpoints per the
+ * configured retention. A turn's own snapshots are read through
+ * `turn/changes` and put back with `turn/undoChanges` (`TurnCheckpoints`).
  *
  * Source: architecture/02a-system-architecture.md §5.8.7 / §5.8.9.
  */
@@ -18,7 +20,7 @@ import { join } from 'node:path';
 import type { BridgeContext } from '../bridge-context.js';
 import type { HandlerRouter } from '../handler-router.js';
 import { WorkspaceService } from '../workspace/workspace-service.js';
-import { CheckpointService, type CaptureOptions } from '../workspace/checkpoint-service.js';
+import type { CaptureOptions } from '../workspace/checkpoint-service.js';
 import { GitCommandError } from '../git/git-runner.js';
 import { asObject, optionalNumber, optionalString, requireArray, requireString } from './params.js';
 
@@ -29,14 +31,6 @@ function checkpointOp<T>(fn: () => Promise<T>): Promise<T> {
       throw new RpcError(JsonRpcErrorCode.GitOperationFailed, err.message, { stderr: err.stderr });
     }
     throw err;
-  });
-}
-
-/** A checkpoint service wired with the daemon's configured retention bounds. */
-function checkpoints(ctx: BridgeContext): CheckpointService {
-  return new CheckpointService(ctx.state, {
-    maxPerProject: ctx.config.checkpointMaxPerProject,
-    ttlDays: ctx.config.checkpointTtlDays,
   });
 }
 
@@ -73,13 +67,24 @@ export function registerWorkspaceHandlers(router: HandlerRouter): void {
       ...optionalField(p, 'label'),
       ...optionalThreadId(p),
     };
-    return checkpointOp(() => checkpoints(ctx).capture(cwd, options));
+    return checkpointOp(() => ctx.checkpoints.capture(cwd, options));
   });
   router.register('workspace/diffCheckpoint', (p, ctx: BridgeContext) =>
-    checkpointOp(() => checkpoints(ctx).diff(requireString(p, 'id'))),
+    checkpointOp(() => ctx.checkpoints.diff(requireString(p, 'id'))),
   );
   router.register('workspace/applyCheckpoint', (p, ctx: BridgeContext) =>
-    checkpointOp(() => checkpoints(ctx).apply(requireString(p, 'id'))),
+    checkpointOp(() => ctx.checkpoints.apply(requireString(p, 'id'))),
+  );
+  // What one turn changed (its before/after snapshots), and putting it back.
+  router.register('turn/changes', (p, ctx: BridgeContext) =>
+    checkpointOp(() =>
+      ctx.turnCheckpoints.changes(requireString(p, 'threadId'), requireString(p, 'turnId')),
+    ),
+  );
+  router.register('turn/undoChanges', (p, ctx: BridgeContext) =>
+    checkpointOp(() =>
+      ctx.turnCheckpoints.undo(requireString(p, 'threadId'), requireString(p, 'turnId')),
+    ),
   );
 }
 

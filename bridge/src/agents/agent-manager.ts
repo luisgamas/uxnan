@@ -41,10 +41,17 @@ import {
   type ApprovalResolvedParams,
   type QuestionResolvedParams,
   type TurnCreatedParams,
+  type TurnErrorParams,
+  type TurnUsageLimit,
   type ContentBlockParams,
 } from '@uxnan/shared';
 import { rm } from 'node:fs/promises';
-import type { ThreadStore } from '../conversation/thread-store.js';
+import {
+  servedUsageLimit,
+  type StoredUsageLimit,
+  type ThreadStore,
+} from '../conversation/thread-store.js';
+import { classifyUsageLimit, readUsageLimitHint } from './usage-limit.js';
 import type { Logger } from '../logger.js';
 import { buildRecoveryContext, withContextBefore } from '../conversation/transfer-context.js';
 import {
@@ -153,6 +160,20 @@ export interface AgentManagerOptions {
    * threads changes (e.g. keeping the machine awake while any runs).
    */
   onActiveTurnsChange?: (activeTurns: number) => void;
+
+  /**
+   * Snapshots of the turn's repository before it runs and when it ends, so
+   * each turn knows what it changed (`TurnCheckpoints`). Absent: turns carry
+   * no changes.
+   */
+  turnCheckpoints?: TurnCheckpointHooks;
+}
+
+/** What the manager tells turn checkpoints (see `TurnCheckpoints`). Never throw. */
+export interface TurnCheckpointHooks {
+  before(threadId: string, turnId: string, cwd: string | undefined): Promise<void>;
+  handOff(threadId: string, fromTurnId: string, toTurnId: string): Promise<void>;
+  after(threadId: string, turnId: string): Promise<void>;
 }
 
 /** An approval an adapter is waiting on, until a person answers it. */
@@ -1075,6 +1096,8 @@ export class AgentManager {
     this.#assistantByTurn.set(to, entry.assistantMessageId);
     this.#textOfTurn.delete(from);
     const persisted = this.#options.store.handOffTurn(threadId, from, to, now);
+    // What the earlier turn changed ends here; the later one starts from it.
+    void this.#options.turnCheckpoints?.handOff(threadId, from, to);
     this.#options.notify(
       makeNotification(StreamNotification.TurnCompleted, {
         threadId,
@@ -1114,6 +1137,9 @@ export class AgentManager {
       await adapter.start({ agentId });
       this.#started.add(agentId);
     }
+    // The folder as it is before the agent touches it — before this turn's
+    // attachments are written into it, too.
+    await this.#options.turnCheckpoints?.before(threadId, turnId, cwd);
 
     const resolved = await this.#resolveTurnText(adapter, turn, turnId);
     // A conversation that continues another (architecture/02a §5.8.21): the
@@ -2130,6 +2156,9 @@ export class AgentManager {
           void this.#cleanupAttachments(runId);
           await this.#persistAgentSession(threadId);
           this.#options.onTurnEnd?.({ threadId, turnId, status: 'completed' });
+          // What the turn changed is measured before anything else can run in
+          // its folder — the next queued turn included.
+          await this.#options.turnCheckpoints?.after(threadId, turnId);
           // Now there is an answer to summarize, so the thread can stop living
           // with the opening message as its name. Deliberately NOT awaited: it
           // spawns a CLI, and the queue must drain the instant the turn ends.
@@ -2157,18 +2186,23 @@ export class AgentManager {
             /* best-effort persistence */
           }
           await this.#options.store.failTurn(threadId, turnId, now);
+          // A plan or provider limit, read once for every agent: the turn
+          // carries it, and every client shows what can be done about it.
+          const usageLimit = await this.#recordUsageLimit(threadId, turnId, message, event.data);
           this.#options.notify(
             makeNotification(StreamNotification.TurnError, {
               threadId,
               turnId,
               error: { code: JsonRpcErrorCode.BridgeError, message },
-            }),
+              ...(usageLimit !== undefined ? { usageLimit } : {}),
+            } satisfies TurnErrorParams),
           );
           this.#assistantByTurn.delete(turnId);
           this.#forgetRun(runId, turnId, threadId);
           void this.#cleanupAttachments(runId);
           await this.#persistAgentSession(threadId);
           this.#options.onTurnEnd?.({ threadId, turnId, status: 'error' });
+          await this.#options.turnCheckpoints?.after(threadId, turnId);
           // The agent broke (auth, balance, a dead CLI). Hold the queue instead
           // of feeding follow-ups to something that just failed — unless the
           // person stopped it to send a message now (some agents report a
@@ -2190,6 +2224,8 @@ export class AgentManager {
           // A stopped turn still opened (or continued) the agent's session: keep
           // it, or the next message would start the conversation over.
           await this.#persistAgentSession(threadId);
+          // A stopped turn may have changed files before it stopped.
+          await this.#options.turnCheckpoints?.after(threadId, turnId);
           // The user stopped this turn. They stopped it for a reason, so the
           // follow-ups they queued earlier wait for an explicit resume —
           // unless they stopped it to send one now: that one runs.
@@ -2213,6 +2249,7 @@ export class AgentManager {
         this.#markIdle(threadId);
         this.#assistantByTurn.delete(turnId);
         this.#forgetRun(runId, turnId, threadId);
+        void this.#options.turnCheckpoints?.after(threadId, turnId);
         try {
           await this.#options.store.failTurn(threadId, turnId, now);
           this.#options.notify(
@@ -2237,6 +2274,35 @@ export class AgentManager {
         this.#pauseQueue(threadId, 'turnError');
       }
     }
+  }
+
+  /**
+   * When [message] (with the adapter's structured hint in [data]) says the
+   * agent hit a usage limit, keep it on the turn and answer it as clients get
+   * it. Best-effort: a turn that fails is failed whether or not this lands.
+   */
+  async #recordUsageLimit(
+    threadId: string,
+    turnId: string,
+    message: string,
+    data: unknown,
+  ): Promise<TurnUsageLimit | undefined> {
+    const now = this.#options.now();
+    const reading = classifyUsageLimit(message, readUsageLimitHint(data), now);
+    if (!reading) return undefined;
+    const limit: StoredUsageLimit = {
+      agentId: this.#agentByThread.get(threadId) ?? this.#options.defaultAgent,
+      ...(reading.resetsAt !== undefined ? { resetsAt: reading.resetsAt } : {}),
+    };
+    try {
+      await this.#options.store.updateTurnMeta(threadId, turnId, (meta) => ({
+        ...meta,
+        usageLimit: limit,
+      }));
+    } catch (err) {
+      this.#options.logger.warn(`could not record turn ${turnId}'s usage limit: ${String(err)}`);
+    }
+    return servedUsageLimit(limit, now);
   }
 
   /** A run ended: drop what linked it to the turns it answered, and whatever

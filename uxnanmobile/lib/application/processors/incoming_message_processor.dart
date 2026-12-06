@@ -58,6 +58,14 @@ class IncomingMessageProcessor {
           message: params['error'] is Map
               ? (params['error'] as Map)['message'] as String?
               : params['message'] as String?,
+          usageLimit: params['usageLimit'] is Map
+              ? params['usageLimit'] as Map<dynamic, dynamic>
+              : null,
+        ),
+      'stream/turn/updated' => TurnUpdatedEvent(
+          turnId: turnId,
+          threadId: threadId,
+          state: params,
         ),
       'stream/turn/aborted' =>
         TurnAbortedEvent(turnId: turnId, threadId: threadId),

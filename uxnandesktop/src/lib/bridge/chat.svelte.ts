@@ -36,6 +36,9 @@ import type {
   ThreadTransferContextResult,
   ThreadTransferResult,
   TurnAttachmentData,
+  TurnChangesResult,
+  TurnContinueResult,
+  TurnUndoResult,
 } from '$shared/jsonrpc/methods';
 import type { Project } from '$shared/models/project';
 import type { BridgeSettings, ClientPresence, SyncChanges } from '$shared/models/sync';
@@ -847,6 +850,28 @@ export class ChatStore {
   /** Stop the running turn, or take a queued one off the queue. */
   async cancel(threadId: string, turnId: string): Promise<void> {
     await this.#client.call('turn/cancel', { threadId, turnId });
+  }
+
+  /** The whole diff of what one turn changed (its before/after snapshots). */
+  turnChanges(threadId: string, turnId: string): Promise<TurnChangesResult> {
+    return this.#client.call<TurnChangesResult>('turn/changes', { threadId, turnId });
+  }
+
+  /** Put back what one turn changed. The bridge refuses — touching nothing —
+   *  when a file changed since; `conflicts` names them. Every client hears
+   *  the turn's new state (`stream/turn/updated`). */
+  undoTurnChanges(threadId: string, turnId: string): Promise<TurnUndoResult> {
+    return this.#client.call<TurnUndoResult>('turn/undoChanges', { threadId, turnId });
+  }
+
+  /** Have the bridge send "continue" once the turn's usage limit resets. */
+  scheduleContinue(threadId: string, turnId: string): Promise<TurnContinueResult> {
+    return this.#client.call<TurnContinueResult>('turn/scheduleContinue', { threadId, turnId });
+  }
+
+  /** Take back a continuation {@link scheduleContinue} set. */
+  cancelContinue(threadId: string, turnId: string): Promise<TurnContinueResult> {
+    return this.#client.call<TurnContinueResult>('turn/cancelContinue', { threadId, turnId });
   }
 
   async answerApproval(threadId: string, approvalId: string, decision: ApprovalDecision): Promise<void> {

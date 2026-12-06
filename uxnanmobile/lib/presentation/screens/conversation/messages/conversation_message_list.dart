@@ -25,6 +25,7 @@ class ConversationMessageList extends StatefulWidget {
     required this.keyFor,
     required this.arrived,
     this.onTapLink,
+    this.afterAnswer,
     this.padding = EdgeInsets.zero,
     super.key,
   });
@@ -43,6 +44,11 @@ class ConversationMessageList extends StatefulWidget {
   /// Handles links in assistant prose.
   final ValueChanged<String>? onTapLink;
 
+  /// What goes under a settled answer — what its turn changed and the limit
+  /// it stopped on. Called with the answer and whether its turn is the
+  /// newest in the timeline; built again only when either changes.
+  final Widget Function(Message answer, {required bool latest})? afterAnswer;
+
   /// Padding around the list.
   final EdgeInsetsGeometry padding;
 
@@ -58,6 +64,10 @@ class _ConversationMessageListState extends State<ConversationMessageList> {
   /// The widget last built for each message id, with what it was built from.
   final Map<String, _KeptBubble> _kept = {};
 
+  /// What was built under each settled answer, by message id, with whether
+  /// its turn was the newest then.
+  final Map<String, ({bool latest, Widget widget})> _keptAfter = {};
+
   @override
   void didUpdateWidget(ConversationMessageList oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -65,6 +75,7 @@ class _ConversationMessageListState extends State<ConversationMessageList> {
     if ((oldWidget.onTapLink == null) != (widget.onTapLink == null)) {
       _kept.clear();
     }
+    if (oldWidget.afterAnswer != widget.afterAnswer) _keptAfter.clear();
   }
 
   /// Forwards to the newest [ConversationMessageList.onTapLink]: a kept
@@ -112,17 +123,44 @@ class _ConversationMessageListState extends State<ConversationMessageList> {
     // Keep only the bubbles of messages still in the timeline.
     final shown = {for (final m in snapshot.messages) m.id};
     _kept.removeWhere((id, _) => !shown.contains(id));
+    _keptAfter.removeWhere((id, _) => !shown.contains(id));
+    final afterAnswer = widget.afterAnswer;
+    final newestTurnId =
+        snapshot.messages.isEmpty ? null : snapshot.messages.last.turnId;
     return SliverPadding(
       padding: widget.padding,
       sliver: SliverList.builder(
         itemCount: snapshot.messages.length,
         itemBuilder: (context, index) {
           final message = snapshot.messages[index];
-          return _bubbleFor(
+          final bubble = _bubbleFor(
             message,
             running: message.turnId == snapshot.streamingTurnId,
             steered: message.role == MessageRole.user &&
                 steeredTurnIds.contains(message.turnId),
+          );
+          if (afterAnswer == null || message.role != MessageRole.assistant) {
+            return bubble;
+          }
+          // An answer keeps one shape while it streams and after it settles
+          // (the bubble's element survives); what its turn did is added under
+          // it once the turn is over.
+          final settled = message.turnId.isNotEmpty &&
+              message.turnId != snapshot.streamingTurnId;
+          Widget? after;
+          if (settled) {
+            final latest = message.turnId == newestTurnId;
+            final kept = _keptAfter[message.id];
+            if (kept != null && kept.latest == latest) {
+              after = kept.widget;
+            } else {
+              after = afterAnswer(message, latest: latest);
+              _keptAfter[message.id] = (latest: latest, widget: after);
+            }
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [bubble, if (after != null) after],
           );
         },
       ),

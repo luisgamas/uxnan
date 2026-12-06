@@ -25,7 +25,10 @@ import type {
   TransferContextSummary,
   TransferStrategy,
   Turn,
+  TurnChangedFile,
+  TurnChanges,
   TurnList,
+  TurnUsageLimit,
 } from '../models/thread.js';
 import type { StepPage } from '../models/history.js';
 import type {
@@ -409,6 +412,46 @@ export interface ThreadSetAccessModeParams {
   /** The per-thread access (approval) mode to persist. */
   mode: AccessMode;
 }
+/** `turn/changes`, `turn/undoChanges`, `turn/scheduleContinue`, `turn/cancelContinue`: one turn. */
+export interface TurnRefParams {
+  threadId: string;
+  turnId: string;
+}
+
+/**
+ * `turn/changes`: what one turn changed, between the snapshot taken before it
+ * ran and the one taken when it ended — every file, whole (not bounded like
+ * `Turn.changes.files`), and the unified diff of them all.
+ */
+export interface TurnChangesResult {
+  /** Unified diff (`git diff`), paths relative to the repository's top level. */
+  diff: string;
+  files: TurnChangedFile[];
+  /** The repository's top-level folder the paths are relative to. */
+  root: string;
+  /** The diff was cut at a file boundary to stay under 2 MB; `files` still lists every file. */
+  truncated?: boolean;
+}
+
+/**
+ * `turn/undoChanges`: the files the turn changed are put back as they were
+ * before it — only those, and only if none of them changed again since the
+ * turn ended. When one did, nothing is touched and `conflicts` names them.
+ */
+export interface TurnUndoResult {
+  /** The files were put back. */
+  undone: boolean;
+  /** Files changed again since the turn ended (nothing was undone). */
+  conflicts: string[];
+  /** The turn's changes as they stand now (`undone: true` after an undo). */
+  changes?: TurnChanges;
+}
+
+/** `turn/scheduleContinue` / `turn/cancelContinue`: the turn's limit as it stands now. */
+export interface TurnContinueResult {
+  usageLimit: TurnUsageLimit;
+}
+
 export interface TurnSendResult {
   turnId: string;
   /**
@@ -658,6 +701,14 @@ export interface JsonRpcMethodRegistry {
   'turn/cancel': { params: { threadId: string; turnId: string }; result: void };
   /** The bytes of an image or file a user message carries (`Message.attachments`). */
   'turn/attachment': { params: TurnAttachmentParams; result: TurnAttachmentData };
+  /** The diff of what one turn changed (its before/after snapshots). */
+  'turn/changes': { params: TurnRefParams; result: TurnChangesResult };
+  /** Puts back what one turn changed, refusing when a file changed since. */
+  'turn/undoChanges': { params: TurnRefParams; result: TurnUndoResult };
+  /** Sends "continue" on the conversation once the turn's usage limit resets. */
+  'turn/scheduleContinue': { params: TurnRefParams; result: TurnContinueResult };
+  /** Cancels a continuation `turn/scheduleContinue` set. */
+  'turn/cancelContinue': { params: TurnRefParams; result: TurnContinueResult };
   'view/read': { params: ViewReadParams; result: ViewReadResult };
   // Message queue (follow-ups sent while a turn is in flight)
   /** Resumes draining after a stop/failure held the queue. */

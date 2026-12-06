@@ -10,6 +10,10 @@ test('isKnownMethod recognizes registered methods', () => {
   assert.ok(isKnownMethod('thread/transfer'));
   assert.ok(isKnownMethod('thread/transferContext'));
   assert.ok(isKnownMethod('thread/search'));
+  assert.ok(isKnownMethod('turn/changes'));
+  assert.ok(isKnownMethod('turn/undoChanges'));
+  assert.ok(isKnownMethod('turn/scheduleContinue'));
+  assert.ok(isKnownMethod('turn/cancelContinue'));
 });
 
 test('isKnownMethod rejects unknown methods', () => {

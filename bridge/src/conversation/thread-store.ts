@@ -46,8 +46,10 @@ import type {
   Turn,
   TurnAttachment,
   TurnAttachmentData,
+  TurnChanges,
   TurnList,
   TurnStatus,
+  TurnUsageLimit,
 } from '@uxnan/shared';
 import {
   JsonRpcErrorCode,
@@ -80,7 +82,40 @@ import type { ConversationMetricEvent, TurnMetricEvent } from '../metrics/metric
  */
 export type ThreadChange =
   | { type: 'updated'; thread: Thread }
-  | { type: 'deleted'; threadId: string; rev: number };
+  | { type: 'deleted'; threadId: string; rev: number }
+  | {
+      /** An ended turn's measured state changed ({@link ThreadStore.updateTurnMeta}). */
+      type: 'turn';
+      threadId: string;
+      turnId: string;
+      changes?: TurnChanges;
+      usageLimit?: TurnUsageLimit;
+    };
+
+/** The two snapshots a turn's changes are measured between (`CheckpointService` ids). */
+export interface TurnCheckpointIds {
+  before: string;
+  after: string;
+}
+
+/**
+ * A turn's usage limit as the store keeps it: times on the bridge's own clock
+ * (epoch ms). They go to clients as ages ({@link servedUsageLimit}).
+ */
+export interface StoredUsageLimit {
+  agentId: string;
+  /** When the limit resets, when known. */
+  resetsAt?: number;
+  /** When the bridge sends "continue" on the conversation, when scheduled. */
+  continueAt?: number;
+}
+
+/** What the bridge measured about a turn, beside its messages ({@link ThreadStore.updateTurnMeta}). */
+export interface TurnMeta {
+  checkpoints?: TurnCheckpointIds;
+  changes?: TurnChanges;
+  usageLimit?: StoredUsageLimit;
+}
 
 /** The name a thread has before anyone named it. */
 export const PLACEHOLDER_THREAD_TITLE = 'New thread';
@@ -106,6 +141,8 @@ export const DEFAULT_BODY_CACHE_BYTES = 64 * 1024 * 1024;
 export interface ThreadStoreOptions {
   /** Overrides {@link DEFAULT_BODY_CACHE_BYTES} (tests use a small one). */
   bodyCacheBytes?: number;
+  /** The bridge's clock, which turns' usage-limit ages are measured on. */
+  now?: () => number;
 }
 
 interface StoredMessage {
@@ -186,6 +223,12 @@ interface TurnRecord {
    * running the prompt twice ({@link ThreadStore.acceptedTurn}).
    */
   clientTurnId?: string;
+  /** The snapshots its file changes are measured between (`Turn.changes`). */
+  checkpoints?: TurnCheckpointIds;
+  /** What it changed in its repository (`Turn.changes`). */
+  changes?: TurnChanges;
+  /** The usage limit it ended on (`Turn.usageLimit`). */
+  usageLimit?: StoredUsageLimit;
   /** Its messages per day, so metrics never need the messages themselves. */
   messageDays?: MessageDay[];
   /** Size of its file on disk — what the body cache counts. */
@@ -499,6 +542,9 @@ export class ThreadStore {
   readonly #layouts = new Map<string, SegmentLayout>();
   /** How many times this process wrote each conversation's digest ({@link digestVersion}). */
   readonly #digestVersions = new Map<string, number>();
+  /** Turns whose measured state changed in the transaction running now. */
+  readonly #turnsChanged: { threadId: string; turnId: string }[] = [];
+  readonly #now: () => number;
 
   constructor(
     state: DaemonState,
@@ -510,6 +556,7 @@ export class ThreadStore {
     this.#metricsSink = metricsSink;
     this.#ledger = ledger ?? SyncLedger.memory();
     this.#bodyCacheBytes = options.bodyCacheBytes ?? DEFAULT_BODY_CACHE_BYTES;
+    this.#now = options.now ?? Date.now;
   }
 
   /** Listen for thread changes (after they are on disk). Returns an unsubscribe. */
@@ -599,7 +646,9 @@ export class ThreadStore {
     // `{"turns":[` … `]}` and a comma between turns.
     let used = 12;
     for (let index = end - 1; index >= start; index--) {
-      const turn = summarizeTurn(toTurn(await this.#loadTurn(thread, thread.turns[index]!)));
+      const turn = summarizeTurn(
+        toTurn(await this.#loadTurn(thread, thread.turns[index]!), this.#now()),
+      );
       const bytes = jsonBytes(turn) + (turns.length > 0 ? 1 : 0);
       if (turns.length > 0 && used + bytes > maxBytes) break;
       turns.push(turn);
@@ -627,7 +676,7 @@ export class ThreadStore {
       if (!turn) continue;
       const loaded = await this.#loadTurn(thread, turn);
       this.#evict();
-      return toTurn(loaded);
+      return toTurn(loaded, this.#now());
     }
     throw notFound(`turn not found: ${turnId}`);
   }
@@ -1581,6 +1630,66 @@ export class ThreadStore {
     });
   }
 
+  /** What the bridge measured about [turnId] (its snapshots, changes, usage limit). */
+  async turnMeta(threadId: string, turnId: string): Promise<TurnMeta> {
+    await this.#afterPendingWrites();
+    const turn = requireThread(await this.#records(), threadId).turns.find((t) => t.id === turnId);
+    if (!turn) throw notFound(`turn not found: ${turnId}`);
+    return metaOf(turn);
+  }
+
+  /**
+   * Change what the bridge measured about a turn: [change] gets the current
+   * {@link TurnMeta} and returns the new one (a field it leaves out is
+   * cleared). Announced as a `turn` change — with the thread's revision
+   * bumped, so a client catching up through `sync/changes` re-reads it —
+   * once it is on disk, and only when something actually changed.
+   */
+  updateTurnMeta(
+    threadId: string,
+    turnId: string,
+    change: (meta: TurnMeta) => TurnMeta,
+  ): Promise<TurnMeta> {
+    return this.#mutate(async (tx) => {
+      const header = tx.header(threadId, turnId);
+      const before = metaOf(header);
+      const next = change(structuredClone(before));
+      if (JSON.stringify(next) === JSON.stringify(before)) return before;
+      if (next.checkpoints !== undefined) header.checkpoints = next.checkpoints;
+      else delete header.checkpoints;
+      if (next.changes !== undefined) header.changes = next.changes;
+      else delete header.changes;
+      if (next.usageLimit !== undefined) header.usageLimit = next.usageLimit;
+      else delete header.usageLimit;
+      this.#bump(tx.thread(threadId));
+      this.#turnsChanged.push({ threadId, turnId });
+      return metaOf(header);
+    });
+  }
+
+  /** The id of [threadId]'s newest turn, or undefined when it has none. */
+  async lastTurnId(threadId: string): Promise<string | undefined> {
+    await this.#afterPendingWrites();
+    const turns = requireThread(await this.#records(), threadId).turns;
+    return turns[turns.length - 1]?.id;
+  }
+
+  /** Every turn whose usage limit has a continuation scheduled, for re-arming at startup. */
+  async scheduledContinuations(): Promise<
+    { threadId: string; turnId: string; limit: StoredUsageLimit }[]
+  > {
+    await this.#afterPendingWrites();
+    const found: { threadId: string; turnId: string; limit: StoredUsageLimit }[] = [];
+    for (const thread of (await this.#records()).values()) {
+      for (const turn of thread.turns) {
+        if (turn.usageLimit?.continueAt !== undefined) {
+          found.push({ threadId: thread.id, turnId: turn.id, limit: { ...turn.usageLimit } });
+        }
+      }
+    }
+    return found;
+  }
+
   failTurn(threadId: string, turnId: string, now: number): Promise<void> {
     return this.#setTurnStatus(threadId, turnId, 'error', now);
   }
@@ -1926,10 +2035,11 @@ export class ThreadStore {
     this.#mutation = m;
     this.#changed.clear();
     this.#deleted.length = 0;
+    this.#turnsChanged.length = 0;
     try {
       const result = await fn(this.#txFor(m, records));
       await this.#commit(m, records);
-      if (this.#changed.size > 0 || this.#deleted.length > 0) {
+      if (this.#changed.size > 0 || this.#deleted.length > 0 || this.#turnsChanged.length > 0) {
         // The revisions go to disk before anyone hears of them, so a client
         // can never hold a revision the bridge might hand out again.
         await this.#ledger.flush();
@@ -1940,6 +2050,7 @@ export class ThreadStore {
       this.#mutation = undefined;
       this.#changed.clear();
       this.#deleted.length = 0;
+      this.#turnsChanged.length = 0;
       this.#evict();
     }
   }
@@ -2159,6 +2270,19 @@ export class ThreadStore {
       if (thread) changes.push({ type: 'updated', thread: toThread(thread) });
     }
     for (const { threadId, rev } of this.#deleted) changes.push({ type: 'deleted', threadId, rev });
+    const now = this.#now();
+    for (const { threadId, turnId } of this.#turnsChanged) {
+      const turn = records.get(threadId)?.turns.find((t) => t.id === turnId);
+      if (!turn) continue;
+      const usageLimit = turn.usageLimit ? servedUsageLimit(turn.usageLimit, now) : undefined;
+      changes.push({
+        type: 'turn',
+        threadId,
+        turnId,
+        ...(turn.changes !== undefined ? { changes: structuredClone(turn.changes) } : {}),
+        ...(usageLimit !== undefined ? { usageLimit } : {}),
+      });
+    }
     for (const change of changes) {
       for (const listener of this.#listeners) {
         try {
@@ -2228,6 +2352,9 @@ function serializeIndex(thread: Frozen<ThreadRecord> | StoredThread): string {
       : {}),
     ...(turn.handedOffTo !== undefined ? { handedOffTo: turn.handedOffTo } : {}),
     ...(turn.clientTurnId !== undefined ? { clientTurnId: turn.clientTurnId } : {}),
+    ...(turn.checkpoints !== undefined ? { checkpoints: turn.checkpoints } : {}),
+    ...(turn.changes !== undefined ? { changes: turn.changes } : {}),
+    ...(turn.usageLimit !== undefined ? { usageLimit: turn.usageLimit } : {}),
     messageDays: turn.messageDays ?? [],
     bytes: turn.bytes ?? 0,
   }));
@@ -2631,7 +2758,34 @@ function isPlaceholderTitle(title: string): boolean {
   return trimmed.length === 0 || trimmed === PLACEHOLDER_THREAD_TITLE;
 }
 
-function toTurn(turn: StoredTurn): Turn {
+/**
+ * A stored usage limit as clients get it: its times as ages from [now] —
+ * never a timestamp, which another device's clock would misread. A reset
+ * already past reads as 0; a continuation already due, as 0.
+ */
+export function servedUsageLimit(limit: StoredUsageLimit, now: number): TurnUsageLimit {
+  return {
+    agentId: limit.agentId,
+    ...(limit.resetsAt !== undefined ? { resetsInMs: Math.max(0, limit.resetsAt - now) } : {}),
+    ...(limit.continueAt !== undefined
+      ? { continueInMs: Math.max(0, limit.continueAt - now) }
+      : {}),
+  };
+}
+
+function metaOf(turn: Frozen<TurnRecord> | TurnRecord): TurnMeta {
+  return structuredClone({
+    ...(turn.checkpoints !== undefined ? { checkpoints: turn.checkpoints } : {}),
+    ...(turn.changes !== undefined ? { changes: turn.changes } : {}),
+    ...(turn.usageLimit !== undefined ? { usageLimit: turn.usageLimit } : {}),
+  }) as TurnMeta;
+}
+
+/**
+ * A stored turn in the wire shape. [now] measures its usage limit's ages;
+ * without it (comparing two copies of a turn) the limit is left out.
+ */
+function toTurn(turn: StoredTurn, now?: number): Turn {
   const result: Turn = {
     id: turn.id,
     threadId: turn.threadId,
@@ -2642,6 +2796,10 @@ function toTurn(turn: StoredTurn): Turn {
   };
   if (turn.completedAt !== undefined) result.completedAt = turn.completedAt;
   if (turn.handedOffTo !== undefined) result.continuedIn = turn.handedOffTo;
+  if (turn.changes !== undefined) result.changes = structuredClone(turn.changes);
+  if (turn.usageLimit !== undefined && now !== undefined) {
+    result.usageLimit = servedUsageLimit(turn.usageLimit, now);
+  }
   return result;
 }
 

@@ -62,6 +62,17 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   published, with its time left and whether an agent published it, and **Let
   agents publish links** (off by default).
 
+### Added
+
+- **What a turn changed, and Undo.** Under a finished answer, "3 files
+  changed +12 −4" with **Review** (the turn's diff, one card per file) and
+  **Undo** (after a confirmation; nothing is touched when a file changed since,
+  and the app says which).
+- **A usage-limit card.** A turn that ended on the agent's usage limit says
+  when it resets and offers **Continue with another agent** or **Continue
+  when it resets** — your PC continues the conversation then, even with the
+  phone away.
+
 ### Changed
 
 - **Grok offers every access mode.** The picker shows *Approve for me* and

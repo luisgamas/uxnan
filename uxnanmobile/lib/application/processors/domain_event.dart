@@ -165,7 +165,12 @@ class TurnCompletedEvent extends DomainEvent {
 /// A turn ended in an error.
 class TurnErrorEvent extends DomainEvent {
   /// Creates a [TurnErrorEvent].
-  const TurnErrorEvent({required this.turnId, this.threadId, this.message});
+  const TurnErrorEvent({
+    required this.turnId,
+    this.threadId,
+    this.message,
+    this.usageLimit,
+  });
 
   /// The turn that errored.
   final String turnId;
@@ -176,8 +181,36 @@ class TurnErrorEvent extends DomainEvent {
   /// The error message, if any.
   final String? message;
 
+  /// The usage limit the turn ended on, raw (`TurnErrorParams.usageLimit`).
+  final Map<dynamic, dynamic>? usageLimit;
+
   @override
-  List<Object?> get props => [turnId, threadId, message];
+  List<Object?> get props => [turnId, threadId, message, usageLimit];
+}
+
+/// What the bridge measured about an ended turn changed — its file changes
+/// were recorded or undone, a continuation after its usage limit was set,
+/// cancelled or sent (`stream/turn/updated`). Whole state: [state] carries the
+/// turn's `changes` and `usageLimit` as they stand, each absent when none.
+class TurnUpdatedEvent extends DomainEvent {
+  /// Creates a [TurnUpdatedEvent].
+  const TurnUpdatedEvent({
+    required this.turnId,
+    required this.state,
+    this.threadId,
+  });
+
+  /// The turn.
+  final String turnId;
+
+  /// The owning thread, if provided.
+  final String? threadId;
+
+  /// The notification's params (`changes`, `usageLimit`).
+  final Map<dynamic, dynamic> state;
+
+  @override
+  List<Object?> get props => [turnId, threadId, state];
 }
 
 /// A turn was aborted by the user.

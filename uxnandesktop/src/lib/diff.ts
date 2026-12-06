@@ -156,3 +156,82 @@ export function toSideRows(diff: string): SideRow[] {
   }
   return rows;
 }
+
+/** What one line of a unified diff is, for anchoring a review note on it. */
+export interface DiffLine {
+  kind: "meta" | "hunk" | "context" | "add" | "del";
+  /** Which hunk it belongs to (-1 before the first). */
+  hunk: number;
+  /** Its number in the file before the change (context and removed lines). */
+  old?: number;
+  /** Its number in the file after the change (context and added lines). */
+  new?: number;
+  /** Its text, without the diff's `+`/`-`/` ` marker. */
+  text: string;
+}
+
+/** Every line of a single file's unified diff, numbered on each side. */
+export function diffLines(diff: string): DiffLine[] {
+  const out: DiffLine[] = [];
+  let hunk = -1;
+  let oldNo = 0;
+  let newNo = 0;
+  for (const line of diff.split("\n")) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if (header) {
+      hunk += 1;
+      oldNo = Number(header[1]);
+      newNo = Number(header[2]);
+      out.push({ kind: "hunk", hunk, text: line });
+    } else if (hunk < 0 || line === "\\ No newline at end of file") {
+      out.push({ kind: "meta", hunk, text: line });
+    } else if (line.startsWith("+")) {
+      out.push({ kind: "add", hunk, new: newNo++, text: line.slice(1) });
+    } else if (line.startsWith("-")) {
+      out.push({ kind: "del", hunk, old: oldNo++, text: line.slice(1) });
+    } else {
+      out.push({ kind: "context", hunk, old: oldNo++, new: newNo++, text: line.slice(1) });
+    }
+  }
+  return out;
+}
+
+/** Whether a review note can start on this line (a line of code, not a header). */
+export function isNoteLine(line: DiffLine | undefined): boolean {
+  return line !== undefined && (line.kind === "add" || line.kind === "del" || line.kind === "context");
+}
+
+/** The lines a review note covers: one side, a range on it, and the code. */
+export interface NoteRange {
+  side: "old" | "new";
+  startLine: number;
+  endLine: number;
+  quote: string;
+}
+
+/**
+ * The note a selection of diff lines [from]..[to] (0-based indexes into
+ * [lines], either order) anchors to, or null when it cannot: it must stay
+ * inside one hunk — so the same anchor can later be placed back, or posted as
+ * an inline comment — and hold at least one line of code. On the file as it
+ * is now (`new`) when any selected line is still there, else on the removed
+ * lines (`old`); the quote is that side's lines.
+ */
+export function noteRange(lines: readonly DiffLine[], from: number, to: number): NoteRange | null {
+  const start = Math.min(from, to);
+  const end = Math.max(from, to);
+  const picked = lines.slice(start, end + 1);
+  const code = picked.filter(isNoteLine);
+  if (code.length === 0) return null;
+  if (new Set(code.map((l) => l.hunk)).size > 1) return null;
+  const onNew = code.filter((l) => l.new !== undefined);
+  const side: "old" | "new" = onNew.length > 0 ? "new" : "old";
+  const sideLines = side === "new" ? onNew : code;
+  const numbers = sideLines.map((l) => (side === "new" ? l.new! : l.old!));
+  return {
+    side,
+    startLine: Math.min(...numbers),
+    endLine: Math.max(...numbers),
+    quote: sideLines.map((l) => l.text).join("\n"),
+  };
+}

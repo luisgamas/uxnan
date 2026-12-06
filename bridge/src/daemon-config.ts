@@ -115,7 +115,9 @@ export interface DaemonConfig {
   defaultAgent: AgentId;
   /**
    * Keep at most N newest workspace checkpoints per project (`cwd`); older ones
-   * are pruned (ref + metadata) on the next capture. `0` = unlimited.
+   * are pruned (ref + metadata) on the next capture. `0` = unlimited. A turn
+   * that changed files keeps two (before and after it), so the default keeps
+   * the last 100 such turns per folder undoable.
    */
   checkpointMaxPerProject: number;
   /** Delete workspace checkpoints older than N days on capture. `0` = no TTL. */
@@ -194,7 +196,7 @@ export const DEFAULT_DAEMON_CONFIG: DaemonConfig = {
   maxConcurrentSessions: 1,
   sessionTimeoutMinutes: 30,
   defaultAgent: 'opencode',
-  checkpointMaxPerProject: 25,
+  checkpointMaxPerProject: 200,
   checkpointTtlDays: 0,
   workspaceRoots: [],
   browseRoots: [],

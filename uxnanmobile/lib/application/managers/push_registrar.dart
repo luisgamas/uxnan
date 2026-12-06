@@ -242,6 +242,7 @@ class PushRegistrar {
             ThinkingDeltaEvent() ||
             TurnAbortedEvent() ||
             TurnCancelledEvent() ||
+            TurnUpdatedEvent() ||
             ThreadUpdatedEvent() ||
             ThreadDeletedEvent() ||
             TurnCreatedEvent() ||

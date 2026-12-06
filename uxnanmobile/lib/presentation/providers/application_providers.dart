@@ -15,6 +15,7 @@ import 'package:uxnan/application/managers/push_registrar.dart';
 import 'package:uxnan/application/managers/relay_manager.dart';
 import 'package:uxnan/application/managers/share_manager.dart';
 import 'package:uxnan/application/managers/thread_manager.dart';
+import 'package:uxnan/application/managers/turn_outcome_manager.dart';
 import 'package:uxnan/application/managers/workspace_browser.dart';
 import 'package:uxnan/application/processors/incoming_message_processor.dart';
 import 'package:uxnan/application/services/connection_log.dart';
@@ -67,6 +68,7 @@ import 'package:uxnan/domain/value_objects/relay_status.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
 import 'package:uxnan/domain/value_objects/share_link.dart';
 import 'package:uxnan/domain/value_objects/thread_queue_state.dart';
+import 'package:uxnan/domain/value_objects/turn_outcome.dart';
 import 'package:uxnan/domain/value_objects/turn_timeline_snapshot.dart';
 import 'package:uxnan/domain/value_objects/usage_summary.dart';
 import 'package:uxnan/infrastructure/discovery/bridge_discovery_service.dart';
@@ -914,6 +916,25 @@ final actionOutboxProvider = Provider<ActionOutbox>(
   ),
 );
 
+/// What the bridge measured about each ended turn — its file changes and the
+/// usage limit it ended on — and the actions on them (architecture/02a
+/// §5.8.7, §5.8.14).
+final turnOutcomeManagerProvider = Provider<TurnOutcomeManager>((ref) {
+  final coordinator = ref.watch(sessionCoordinatorProvider);
+  final processor = ref.watch(incomingMessageProcessorProvider);
+  final manager = TurnOutcomeManager(
+    sendRequest: coordinator.sendRequest,
+    domainEvents: processor.bind(coordinator.incomingMessages),
+  );
+  ref.onDispose(manager.dispose);
+  return manager;
+});
+
+/// Every known turn's outcome, by turn id.
+final turnOutcomesProvider = StreamProvider<Map<String, TurnOutcome>>(
+  (ref) => ref.watch(turnOutcomeManagerProvider).outcomesStream,
+);
+
 /// Coordinates threads and the active conversation timeline.
 final threadManagerProvider = Provider<ThreadManager>((ref) {
   final coordinator = ref.watch(sessionCoordinatorProvider);
@@ -934,6 +955,8 @@ final threadManagerProvider = Provider<ThreadManager>((ref) {
     // Renames, archives and deletes made while the PC is out of reach wait
     // here, and the replica sends them first when it is back.
     outbox: ref.watch(actionOutboxProvider),
+    // Every page of turns read also carries their changes and usage limits.
+    turnOutcomes: ref.watch(turnOutcomeManagerProvider),
   );
   ref.onDispose(manager.dispose);
   return manager;

@@ -4,12 +4,16 @@
   // files diff visually, before/after). Its state is the `DiffViewerState` passed
   // in; the tab shell (`FileTabView`) owns the header and the staged/unstaged
   // toggle. Self-contained — hunk actions apply against the diff's own worktree.
+  // Lines take review notes, which wait in the composer of that worktree's chat
+  // (`reviewNotes`).
   import type { DiffViewerState } from "$lib/state/git.svelte";
   import { cn } from "$lib/utils";
   import { text } from "$lib/design";
   import { i18n } from "$lib/i18n";
   import DiffView from "./DiffView.svelte";
   import ImageDiffView from "./ImageDiffView.svelte";
+  import { reviewNotes } from "$lib/state/reviewNotes.svelte";
+  import { toast } from "$lib/toast";
 
   let { state }: { state: DiffViewerState } = $props();
 </script>
@@ -30,6 +34,11 @@
       diff={state.diff}
       area={state.staged ? "staged" : "changes"}
       onHunk={(patch, action) => void state.applyHunk(patch, action)}
+      notePath={state.file}
+      onnote={(note) => {
+        const added = reviewNotes.add(state.worktree, { ...note, path: state.file });
+        toast(i18n.t(added ? "chat.reviewNoteAdded" : "chat.reviewNotesFull"));
+      }}
     />
   {/if}
 </div>

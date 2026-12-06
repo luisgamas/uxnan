@@ -21,8 +21,25 @@
 > never timestamps, and the full link (`url?`, key in the fragment).
 > `BridgeSettings` gains `agentSharing` (default off) and `settings/set` accepts
 > it. The relay Worker's share routes and the sealed envelope live in
-> `@uxnan/shared/relay` (`share-protocol.ts`, §1.6). **112 methods**, 27
+> `@uxnan/shared/relay` (`share-protocol.ts`, §1.6). **116 methods**, 28
 > notifications.
+>
+> **Also in 1.10.0:** reversible turns and usage limits (02a
+> §5.8.7, §5.8.14). Four new methods: **`turn/changes`** (`{ threadId, turnId }
+> → TurnChangesResult { diff, files, root, truncated? }`: the diff between the
+> snapshots the bridge took before and after the turn), **`turn/undoChanges`**
+> (`→ TurnUndoResult { undone, conflicts, changes? }`: puts those files back,
+> touching nothing when one changed since — `conflicts` names them; `-32009`
+> while an agent works in the same repository), **`turn/scheduleContinue`**
+> and **`turn/cancelContinue`** (`→ TurnContinueResult { usageLimit }`: the
+> bridge sends `CONTINUE_AFTER_LIMIT_TEXT` once the limit resets). `Turn`
+> gains `changes?: TurnChanges` and `usageLimit?: TurnUsageLimit` (ages, never
+> timestamps: `resetsInMs?`, `continueInMs?`); `TurnErrorParams` gains
+> `usageLimit?`; one new notification, **`stream/turn/updated`**
+> (`TurnUpdatedParams { threadId, turnId, changes?, usageLimit? }`, whole
+> state). Review notes: `ReviewNote` and `formatReviewNotes` /
+> `withReviewNotes` (`shared/src/models/review-notes.ts`), the one text every
+> agent receives. **116 methods**, 28 notifications.
 >
 > **Executive summary (1.9.0):** `UsageProvider` gains `antigravity` and
 > `opencode` (`USAGE_PROVIDERS` lists all six); `UsageSource` is `'cli'` only;
@@ -312,7 +329,7 @@ Toda la comunicacion entre la app movil y el bridge usa **JSON-RPC 2.0** sobre W
 ### 1.2 Metodos JSON-RPC completos
 
 > **Lista canonica:** la fuente de verdad en TypeScript es
-> `../../shared/src/jsonrpc/method-registry.ts` (`METHOD_NAMES`, 112 entradas).
+> `../../shared/src/jsonrpc/method-registry.ts` (`METHOD_NAMES`, 116 entradas).
 > El telefono mantiene una copia Dart sincronizada a mano
 > (`uxnanmobile/lib/domain/value_objects/...`); el bridge consume el paquete
 > compartido directamente y el relay empaqueta solo su subpath
@@ -325,7 +342,7 @@ Toda la comunicacion entre la app movil y el bridge usa **JSON-RPC 2.0** sobre W
 > `GET /pair/resolve?code=<code>` para manual-code pairing (ver
 > `02a` §5.5.3) — fuera del canal JSON-RPC, vive en su `http.Server`.
 
-**Threads y turns (25):**
+**Threads y turns (29):**
 ```
 thread/list             -> lista de threads del PC, con filtro opcional. Cada Thread lleva, en vivo y sin persistir, `activeTurnId?` (el turno que corre ahora, igual que `TurnList.activeTurnId`): un cliente recien conectado sabe que conversaciones trabajan sin leer los turnos de cada una
 thread/read             -> datos completos de un thread (con el mismo `activeTurnId?` en vivo)
@@ -348,6 +365,10 @@ turn/steps              -> los pasos guardados en `from`..`to` (inclusive) de la
 turn/step               -> un bloque guardado de la respuesta de un turno, entero (el comando y su salida completos, el diff con su cuerpo, la llamada con su entrada y resultado, un pensamiento `{ type:'thinking', text }` con todo su texto — no hay otro metodo para el razonamiento). Params: { threadId, turnId, index }. Result: { block }. Un indice fuera del mensaje o que apunta a una corrida de texto → -32008
 turn/send               -> enviar contenido a un turno activo (texto opcional, attachments, options, approvalResponse, questionResponse, command). `command` ({ name, args? }) invoca un comando anunciado por `agent/commands` en vez de texto libre: el bridge lo resuelve al prompt que corre el agente (plantilla custom expandida, o la forma nativa `/name args`). Cuando hay `command`, `text` es opcional. **Adjuntos en la frase:** el texto (o `command.args`) lleva un `ATTACHMENT_MARKER` (U+FFFC) por adjunto, en orden — el n-esimo marcador es `attachments[n-1]` — y un mensaje solo de adjuntos es solo sus marcadores; si los marcadores no casan uno a uno con `attachments`, o un adjunto no trae bytes, responde `invalidParams` (02a §5.8.12).
 turn/attachment         -> los bytes de una imagen o un archivo que un mensaje del usuario lleva (`MessageAttachment.name` es su nombre) (`Message.attachments[].id`, en el orden de los marcadores de `Message.content`). Params: { threadId, attachmentId }. Result: TurnAttachmentData { mimeType, base64Data }. El bridge guarda las imagenes con el turno (`~/.uxnan/attachments/<threadId>/`) y solo sirve un id que nombra un mensaje de ese hilo; un fork las copia y borrar el hilo las borra. Los clientes las piden al mostrarlas y las mantienen en memoria.
+turn/changes            -> lo que cambio un turno: el diff entre la instantanea del repositorio que el bridge tomo antes de que corriera y la de cuando termino (`02a` §5.8.7). Params: { threadId, turnId }. Result: TurnChangesResult { diff (unificado, cortado en un archivo pasados 2 MB → truncated), files: TurnChangedFile[] (todos), root }. `-32008` si el turno no cambio archivos o sus instantaneas ya no se guardan (`checkpointMaxPerProject`)
+turn/undoChanges        -> deshacer lo que cambio un turno: cada archivo vuelve a su contenido de antes del turno y uno que el turno creo se borra; nada mas se toca (ni el indice, ni HEAD, ni archivos sin seguimiento ajenos al turno, ni `.git`). Params: { threadId, turnId }. Result: TurnUndoResult { undone, conflicts, changes? }: si alguno de esos archivos cambio despues de terminar el turno no toca nada y `conflicts` los nombra. `-32009` mientras un agente trabaja en el mismo repositorio. Idempotente: deshacer otra vez responde `undone: true`. Todos los clientes lo oyen (`stream/turn/updated`, `changes.undone`)
+turn/scheduleContinue   -> "continuar cuando se restablezca": el bridge envia `CONTINUE_AFTER_LIMIT_TEXT` en la conversacion un minuto despues de que se restablezca el limite de uso con el que termino el turno (`02a` §5.8.14). Params: { threadId, turnId }. Result: TurnContinueResult { usageLimit } (con `continueInMs`). El temporizador es del bridge: sobrevive a un reinicio y se descarta si la conversacion siguio (otro turno) o si vence con mas de un dia de retraso. Rechazado (`-32602`) sin limite, sin hora de reinicio conocida o a mas de 8 dias. Reemplaza cualquier otra continuacion de la conversacion
+turn/cancelContinue     -> cancela la continuacion que `turn/scheduleContinue` programo. Params: { threadId, turnId }. Result: TurnContinueResult { usageLimit } (sin `continueInMs`)
 view/read               -> la pagina de una vista de agente (`ViewContentBlock.viewId`, §5.8.20 de 02a). Params: { viewId } (32 hex). Result: ViewReadResult { viewId, title, html, bytes }: el HTML del agente (≤ 512 KiB, `VIEW_MAX_HTML_BYTES`) con la CSP sin red y el bootstrap de la vista ya insertados por el bridge, listo para renderizarse en un iframe con sandbox (desktop) o un WebView (telefono). Un id desconocido responde un error de recurso no encontrado. Los clientes lo piden solo cuando la vista entra en pantalla y lo guardan en memoria acotada.
 turn/cancel             -> cancelar un turno: si esta EN CURSO lo aborta (status `aborted`); si esta ENCOLADO lo saca de la cola sin haber llegado nunca al adapter (status `cancelled`). El turno se conserva en el thread en ambos casos.
 queue/resume            -> reanudar el drenado de la cola de un thread tras una pausa (el usuario detuvo un turno, o uno fallo). Arranca el siguiente turno encolado de inmediato. Result: QueueStateResult { queuedTurnIds, paused, pausedReason?, deliveringTurnId? }.
@@ -688,7 +709,7 @@ desktop/detach                     -> { attached }  quitar las herramientas
 ### 1.4 Notificaciones de streaming (bridge -> phone)
 
 > **Lista canonica:** `../../shared/src/jsonrpc/notifications.ts`
-> (`StreamNotification`, 26 entradas). Son JSON-RPC notifications (sin `id`,
+> (`StreamNotification`, 27 entradas). Son JSON-RPC notifications (sin `id`,
 > unidireccionales). El telefono las decodifica via
 > `IncomingMessageProcessor` y las proyecta en la timeline via un reducer
 > sobre `TurnTimelineSnapshot`. Los parametros exactos viven en `shared/`.
@@ -699,9 +720,10 @@ stream/message/delta        -> MessageDeltaParams { threadId, turnId, messageId,
 stream/thinking/delta       -> ThinkingDeltaParams { threadId, turnId, messageId, delta }   (NUEVO 2026-06)
 stream/content/block        -> ContentBlockParams { threadId, turnId, messageId, content, index, beforeText? }  (NUEVO 2026-06; beforeText 2026-07; index + vista previa 2026-10)
 stream/turn/completed       -> TurnCompletedParams { threadId, turnId, messageId, text, usage?, continuedIn? }  (usage es TurnUsage; continuedIn: el turno donde siguio la ejecucion)
-stream/turn/error           -> TurnErrorParams     { threadId, turnId, error: { code, message } }
+stream/turn/error           -> TurnErrorParams     { threadId, turnId, error: { code, message }, usageLimit? }  (usageLimit 2026-12: el turno termino por el limite de uso del agente)
 stream/turn/aborted         -> TurnAbortedParams   { threadId, turnId }
 stream/turn/cancelled       -> TurnCancelledParams { threadId, turnId }                     (NUEVO 2026-07)
+stream/turn/updated         -> TurnUpdatedParams   { threadId, turnId, changes?, usageLimit? }  (NUEVO 2026-12; estado completo de lo que el bridge midio de un turno terminado: sus cambios medidos o deshechos, su continuacion programada, cancelada o enviada — 02a §5.8.7, §5.8.14)
 stream/queue/updated        -> QueueUpdatedParams  { threadId, queuedTurnIds, paused, pausedReason?, deliveringTurnId? }  (NUEVO 2026-07; deliveringTurnId 2026-09-29)
 stream/model/resolved       -> ModelResolvedParams { threadId, turnId, model }              (NUEVO 2026-06)
 stream/thread/updated       -> ThreadUpdatedParams { thread }                               (NUEVO 2026-09; reemplaza stream/thread/renamed)

@@ -59,6 +59,9 @@
     type ComposerAttachment,
   } from "$lib/bridge/composerAttachments";
   import { stripAttachmentMarkers } from "$shared/models/inline-attachments";
+  import { withReviewNotes } from "$shared/models/review-notes";
+  import { reviewNotes } from "$lib/state/reviewNotes.svelte";
+  import ChatReviewNotes from "./ChatReviewNotes.svelte";
   import { requestIdOf } from "$lib/bridge/timeline";
   import { terminals, type ChatTab } from "$lib/state/terminals.svelte";
   import { toast, toastError } from "$lib/toast";
@@ -620,12 +623,25 @@
   }
 
   // --- actions -------------------------------------------------------------
+  // Review notes written on this folder's diffs wait above the composer and
+  // go with the next message, before its words (`ChatReviewNotes`).
+  const notes = $derived(reviewNotes.notesFor(cwd));
+
   async function send(
     message: string,
     extras: { command?: AgentCommandInvocation; attachments?: TurnAttachment[] },
   ) {
     following = true;
-    await chat.send(threadId, message, { options: optionValues, ...extras });
+    // A command's text is its arguments: notes wait for a plain message. Once
+    // taken they are the message's own words — a send that fails keeps them
+    // in its bubble, with Retry, like any other text.
+    const taken = extras.command ? [] : reviewNotes.take(cwd);
+    const text = taken.length > 0 ? withReviewNotes(taken, message) : message;
+    await chat.send(threadId, text, { options: optionValues, ...extras });
+  }
+
+  function sendNotes() {
+    void send("", {}).catch(toastError);
   }
 
   // The thread's agent's commands (one function per agent and folder, so the
@@ -1017,6 +1033,12 @@
         </div>
       {/if}
 
+      <ChatReviewNotes
+        {notes}
+        disabled={thread?.status === "archived" || hold !== undefined}
+        onremove={(id) => reviewNotes.remove(cwd, id)}
+        onsend={sendNotes}
+      />
       <ChatComposer
         bind:this={composer}
         bind:value={draft}

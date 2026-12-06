@@ -30,7 +30,9 @@ named from the session's **terminal transcript** — the only material every age
 has, since only Claude reports a prompt through the hook; a hand-renamed tab
 always wins), **chat tabs that drive the Uxnan bridge's conversations next to
 the terminals, the same ones the phone shows** (`bridgeclient/` + `src/lib/bridge/`,
-`docs/chat.md`), **shared links — Share on chat views and on HTML/Markdown file
+`docs/chat.md`; each settled turn shows the files it changed with **Review** and
+**Undo**, a turn that hit a usage limit offers to continue elsewhere or at the
+reset, and diff lines take **review notes** for the folder's chat agent), **shared links — Share on chat views and on HTML/Markdown file
 tabs, Export as HTML file, and Settings → Shared links with the agent switch,
 asking the bridge's `share/*`** (`docs/agent-views.md` → *Sharing a view*), **a bridge that comes inside the installer** — a private Node
 runtime copied, verified, to a per-user folder and run as the user's service
@@ -1201,6 +1203,22 @@ bridge (`../bridge/`) is already implemented and is the contract reference
       ten lines is folded (`ChatUserText`); a match below the fold is counted
       and marked but stays under the fade until *Show more*. Unfold the bubble
       when the current match is inside it.
+
+### Turn changes, review notes and the usage-limit card (2026-12)
+- [ ] **Pending the maintainer's visual review** (AGENTS.md → *UI changes*): the
+      turn changes card (Review / Undo and its confirmation), the turn diff
+      dialog, the review-note gutter and editor in the diff view, the notes
+      strip above the composer and the usage-limit card were checked in a
+      browser harness at 1280 px and 760–320 px, not on the maintainer's
+      screen.
+- [ ] **Review notes: persistence and anchors** (plan 017, later phases). A
+      note lives in memory until it is sent; it is not kept across a restart,
+      re-anchored when the file changes (exact selection + context, else
+      *outdated*), tracked as delivered / resolved, or sent to a terminal
+      agent (`agent/send`). Notes are written only in the unified view, and
+      not on a pull request's diff (another workstream's panel). Site:
+      `FOR-DEV:` in `src/lib/state/reviewNotes.svelte.ts`. Unblocked by: the
+      anchor model and sidecar store plan 017 describes.
 
 ### Remote access (the user's own relay)
 - [ ] **Visual approval and a live run of Settings → Bridge & mobile → Remote

@@ -41,6 +41,7 @@ import 'package:uxnan/presentation/screens/conversation/composer/plan_chip.dart'
 import 'package:uxnan/presentation/screens/conversation/composer/rescued_drafts_card.dart';
 import 'package:uxnan/presentation/screens/conversation/composer/turn_control_shelf.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/conversation_message_list.dart';
+import 'package:uxnan/presentation/screens/conversation/messages/turn_outcome_cards.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/workspace_path_links.dart';
 import 'package:uxnan/presentation/screens/conversation/session_environment.dart';
 import 'package:uxnan/presentation/screens/conversation/support/access_mode_notice.dart';
@@ -1321,6 +1322,15 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                               message.orderIndex > newestOnOpen,
                           onTapLink: (href) =>
                               unawaited(_openMessageLink(href, cwd)),
+                          // A settled answer ends with what its turn
+                          // changed and the limit it stopped on, when the
+                          // bridge measured either.
+                          afterAnswer: (answer, {required latest}) =>
+                              TurnOutcomeCards(
+                            threadId: widget.threadId,
+                            turnId: answer.turnId,
+                            latest: latest,
+                          ),
                         );
                       },
                     ),
