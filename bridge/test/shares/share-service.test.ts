@@ -149,7 +149,9 @@ test('a view becomes a link whose page opens with the key, and the Worker only e
     assert.equal(share.kind, 'view');
     assert.equal(share.revision, 1);
     assert.equal(share.publishedBy, 'person');
-    assert.equal(share.expiresInMs, undefined);
+    // No lifetime asked for: the shared default, 30 days.
+    assert.ok(share.expiresInMs !== undefined && share.expiresInMs > 29 * 86_400_000);
+    assert.ok(share.expiresInMs <= 30 * 86_400_000);
     assert.match(share.url ?? '', /^http:\/\/127\.0\.0\.1:\d+\/s\/[0-9a-f]{32}#[A-Za-z0-9_-]{43}$/);
 
     // Opened the way the viewer page opens it: the same function, the key from the fragment.
@@ -334,6 +336,30 @@ test('without a relay, publishing says to set one up; listing still works', asyn
         /Set up your relay first/.test(String(err)) &&
         (err as { data?: { availability?: string } }).data?.availability === 'no-relay',
     );
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('a link takes the shared default lifetime unless its publisher says; null keeps it', async () => {
+  const h = await setup();
+  try {
+    const { viewId } = await h.bridge.context.viewStore.create({ title: 'T', html: '<p>x</p>' });
+    await h.bridge.context.settings.set({ shareLifetimeDays: 7 }, Date.now());
+    const byDefault = await h.bridge.context.shares.create({ source: { viewId } }, 'person');
+    assert.ok(byDefault.expiresInMs! > 6 * 86_400_000 && byDefault.expiresInMs! <= 7 * 86_400_000);
+    // An agent that leaves the lifetime out gets the same default.
+    await h.bridge.context.settings.set({ agentSharing: true }, Date.now());
+    const byAgent = await h.bridge.context.shares.publishForAgent({ source: { viewId } });
+    assert.ok(byAgent.expiresInMs! <= 7 * 86_400_000);
+    const forever = await h.bridge.context.shares.create(
+      { source: { viewId }, expiresInMs: null },
+      'person',
+    );
+    assert.equal(forever.expiresInMs, undefined);
+    await h.bridge.context.settings.set({ shareLifetimeDays: null }, Date.now());
+    const neverByDefault = await h.bridge.context.shares.create({ source: { viewId } }, 'person');
+    assert.equal(neverByDefault.expiresInMs, undefined);
   } finally {
     await h.cleanup();
   }

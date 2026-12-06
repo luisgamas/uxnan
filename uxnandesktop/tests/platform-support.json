@@ -386,7 +386,7 @@
     },
     {
       "id": "keep-awake",
-      "name": "Keep-awake (opt-in)",
+      "name": "Keep-awake (terminal agents)",
       "status": {
         "windows-x64": {
           "level": "smoke",

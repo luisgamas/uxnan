@@ -84,10 +84,11 @@ class ShareManager {
   }
 
   /// Publishes the view [viewId] as a link living [expiresIn] (`null`: until
-  /// revoked). Throws the bridge's `RpcError` when it refuses.
+  /// revoked — sent as such, since leaving it out would take the PC's default
+  /// lifetime). Throws the bridge's `RpcError` when it refuses.
   Future<ShareLink> shareView(
     String viewId, {
-    Duration? expiresIn,
+    required Duration? expiresIn,
     String? title,
   }) =>
       _record(
@@ -95,7 +96,7 @@ class ShareManager {
         {
           'source': {'viewId': viewId},
           if (title != null) 'title': title,
-          if (expiresIn != null) 'expiresInMs': expiresIn.inMilliseconds,
+          'expiresInMs': expiresIn?.inMilliseconds,
         },
         upload: true,
       );

@@ -33,7 +33,7 @@ function fakeShares(): ShareTool & { on: boolean; calls: ShareCreateParams[] } {
         url: `https://r.example.dev/s/${'a'.repeat(32)}#${'k'.repeat(43)}`,
         createdAgoMs: 0,
         updatedAgoMs: 0,
-        ...(params.expiresInMs !== undefined ? { expiresInMs: params.expiresInMs } : {}),
+        ...(typeof params.expiresInMs === 'number' ? { expiresInMs: params.expiresInMs } : {}),
         revision: 1,
         bytes: 10,
         publishedBy: 'agent',

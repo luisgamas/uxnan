@@ -31,8 +31,12 @@ re-hosting are implemented. Automated mobile tests cover decoding, protocol,
 LRU and loading/error/retry states; native WebView behavior still needs an
 on-device pass. **Sharing** (`share/*`): Share on a view (create a link with a
 lifetime and hand it to the system share sheet, copy, revoke), Export as HTML
-file, and the PC's **Shared links** section with the agent switch — widget- and
-unit-tested over the real `ShareManager`; not yet run on a device.
+file, and the PC's **Shared links** section with the agent switch and the PC's
+default lifetime for a new link (`shareLifetimeDays`, which the Share sheet
+preselects) — widget- and unit-tested over the real `ShareManager`; not yet run
+on a device. The PC's details also show the bridge's shared **Keep awake while
+agents work** switch (`keepAwakeWhileWorking`) while it is connected —
+widget- and unit-tested, not yet run on a device.
 The bridge's typed blocks (charts, tables, lists) arrive as ordinary views, and
 the page's colors are now split: the phone sends only its own theme variables,
 and the bridge's base stylesheet supplies the status colors and the chart

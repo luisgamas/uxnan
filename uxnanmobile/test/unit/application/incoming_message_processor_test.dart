@@ -3,6 +3,7 @@ import 'package:uxnan/application/processors/domain_event.dart';
 import 'package:uxnan/application/processors/incoming_message_processor.dart';
 import 'package:uxnan/domain/enums/git_action_phase_status.dart';
 import 'package:uxnan/domain/value_objects/message_content.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/domain/value_objects/relay_endpoint.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
 import 'package:uxnan/domain/value_objects/thread_queue_state.dart';
@@ -520,6 +521,25 @@ void main() {
         }),
       ) as SettingsUpdatedEvent;
       expect(silent.carriesRelay, isFalse);
+      expect(silent.preferences, isNull, reason: 'an older bridge');
+
+      final preferences = processor.classify(
+        note('stream/settings/updated', {
+          'settings': {
+            'home': '/work',
+            'keepAwakeWhileWorking': false,
+            'shareLifetimeDays': null,
+          },
+          'rev': 14,
+        }),
+      ) as SettingsUpdatedEvent;
+      expect(
+        preferences.preferences,
+        const PcPreferences(
+          keepAwakeWhileWorking: false,
+          shareLifetimeDays: null,
+        ),
+      );
 
       final malformed = processor.classify(
         note('stream/settings/updated', {

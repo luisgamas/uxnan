@@ -2,7 +2,7 @@
   // Settings → Source control. One account/session panel per provider (each
   // CLI — `gh`, `glab` — owns its own sign-in), the shared toggles (dock
   // surface, status-bar readout, poll interval, notifications, confirm before
-  // create/merge) and AI description drafting.
+  // create/merge, what "Fix with agent" does) and AI description drafting.
   import { app } from "$lib/state/app.svelte";
   import { sourceControl } from "$lib/state/source.svelte";
   import { PRESENTATION, PROVIDER_IDS, sourceText } from "$lib/source/presentation";
@@ -11,9 +11,9 @@
   import { Icon } from "$lib/components/ui/icon";
   import { i18n } from "$lib/i18n";
   import { cn } from "$lib/utils";
-  import { text } from "$lib/design";
+  import { field, text } from "$lib/design";
   import { aiCommitAgents, aiCommitModels } from "$lib/api";
-  import type { AgentModel } from "$lib/types";
+  import type { AgentModel, FixWithAgent } from "$lib/types";
   // The full list resolves a logo (deprecated entries included); the choices
   // helper decides what the picker actually offers.
   import { AI_COMMIT_AGENTS, aiCommitAgentChoices } from "$lib/aiCommitPresets";
@@ -26,6 +26,15 @@
   import SettingsSection from "$lib/components/SettingsSection.svelte";
   import SettingsRow from "$lib/components/SettingsRow.svelte";
   import StatusDot from "$lib/components/StatusDot.svelte";
+
+  const fixWithAgentGroups = $derived<ComboGroup[]>([
+    {
+      items: (["start", "prepare"] as const satisfies readonly FixWithAgent[]).map((value) => ({
+        value,
+        label: i18n.t(`source.settings.fixWithAgent.${value}`),
+      })),
+    },
+  ]);
 
   function errText(e: unknown): string {
     if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
@@ -257,6 +266,17 @@
           checked={app.settings.sourceControl?.confirmPr ?? true}
           aria-label={i18n.t("source.settings.confirmPr")}
           onCheckedChange={(v) => { ensureSettings().confirmPr = v; persist(); }}
+        />
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow label={i18n.t("source.settings.fixWithAgent")} description={i18n.t("source.settings.fixWithAgentDesc")}>
+      {#snippet control()}
+        <Combobox
+          value={app.settings.sourceControl?.fixWithAgent ?? "start"}
+          groups={fixWithAgentGroups}
+          searchable={false}
+          triggerClass={field.selectWide}
+          onChange={(v) => { ensureSettings().fixWithAgent = v as FixWithAgent; persist(); }}
         />
       {/snippet}
     </SettingsRow>

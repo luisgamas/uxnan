@@ -52,6 +52,22 @@ export function bridgeAgentForCommand(command: string | null | undefined): Agent
   return AGENT_BY_COMMAND[name] ?? null;
 }
 
+/**
+ * The agent a new chat starts with: the first of [preferred] (the launcher's
+ * choice, then the desktop's default agent) that the bridge offers installed,
+ * else the first installed one — one rule for the new-chat setup and for a
+ * chat started on the person's behalf ("Fix with agent").
+ */
+export function startingAgent(
+  agents: readonly { agentId: string; available: boolean }[],
+  preferred: readonly (string | null | undefined)[],
+): string | undefined {
+  const wanted = preferred
+    .map((id) => agents.find((a) => a.agentId === id && a.available))
+    .find((a) => a !== undefined);
+  return (wanted ?? agents.find((a) => a.available))?.agentId;
+}
+
 /** Bridge agent id → the agent type its terminal hooks report (`claude`,
  *  `antigravity`, …) — what `agentResume.ts` reopens a session with. Zero has
  *  none: its terminal UI cannot resume a session, so a chat of it stays a chat. */

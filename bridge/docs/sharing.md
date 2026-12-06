@@ -42,11 +42,14 @@ uxnan-bridge share list                    # every link, with its time left (JSO
 uxnan-bridge share update <shareId>        # republish the file's current content, same link
 uxnan-bridge share revoke <shareId>        # take it down
 uxnan-bridge config set agentSharing on|off  # let agents publish, or stop them
+uxnan-bridge config set shareLifetimeDays 1|7|30|never  # how long a new link lives by default
 ```
 
 `create` prints the link on stdout (and a one-line note on stderr). `--expires`
-takes whole days (1–365) or `never` (the default). A file must be `.html`,
-`.htm`, `.md` or `.markdown`, at most 10 MiB.
+takes whole days (1–365) or `never`; without it the link lives the **default
+lifetime** every publisher shares — 30 days until someone picks another (the
+shared setting `shareLifetimeDays`, also in the apps' Shared links settings).
+A file must be `.html`, `.htm`, `.md` or `.markdown`, at most 10 MiB.
 
 `uxnan-cli` — Uxnan Desktop's control CLI — has no share commands: it talks to
 the desktop app, and the owner of shared links is the bridge. Use the bridge's
@@ -70,7 +73,9 @@ Agents the bridge drives get a third tool on its `uxnan` MCP server,
 **`share_publish { title, viewId? | path?, expiresInDays? }`** — listed only
 while **Let agents publish links** (`agentSharing`) is on, which it is not by
 default. The bridge checks the setting again on every call, so turning it off
-stops an agent mid-session even if its tool list is older. The tool tells the
+stops an agent mid-session even if its tool list is older. Without
+`expiresInDays` the link lives the person's default lifetime
+(`shareLifetimeDays`, 30 days unless they changed it). The tool tells the
 agent to publish only when the person asks and never to retry a refusal. It
 returns the link, so the link appears in that conversation's transcript.
 

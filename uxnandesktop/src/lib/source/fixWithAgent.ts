@@ -3,12 +3,14 @@
 // neutral source API, build ONE bounded prompt (`fixPrompt.ts`) and hand it to
 // the worktree's agent chat.
 //
-// Delivery never acts on the person's behalf beyond what they asked:
+// Where the prompt goes follows Settings → Source control → "When fixing with
+// an agent" (`sourceControl.fixWithAgent`):
 // - a chat already running in that worktree receives the prompt as a message
-//   (it queues behind a busy turn, like anything typed there);
-// - otherwise a new chat opens in that worktree with the prompt in its
-//   composer and the default agent preselected — the person picks the agent
-//   and sends it.
+//   either way (it queues behind a busy turn, like anything typed there);
+// - otherwise, `start` (the default) starts a chat there with the workspace's
+//   default agent (the new-chat setup's own rule, `startingAgent`) and sends
+//   the prompt; `prepare` — or no agent to start — opens a new chat with the
+//   prompt in its composer for the person to review and send.
 // Nothing here resolves a review thread, pushes or merges; the prompt tells
 // the agent not to either.
 //
@@ -23,7 +25,7 @@ import {
   sourceReviewThreads,
 } from "$lib/api";
 import { chat } from "$lib/bridge/chat.svelte";
-import { bridgeAgentForCommand } from "$lib/bridge/agents";
+import { bridgeAgentForCommand, startingAgent } from "$lib/bridge/agents";
 import { app } from "$lib/state/app.svelte";
 import { projects } from "$lib/state/projects.svelte";
 import { terminals } from "$lib/state/terminals.svelte";
@@ -45,8 +47,9 @@ export interface FixRequest {
   scope: FixScope;
 }
 
-/** How the prompt reached the agent. */
-export type FixOutcome = "sent" | "drafted" | "nothing";
+/** How the prompt reached the agent: `sent` to a chat already running there,
+ *  `started` a new chat with it, `drafted` into a new chat's composer. */
+export type FixOutcome = "sent" | "started" | "drafted" | "nothing";
 
 /** Read everything the prompt needs. Each read degrades on its own: a
  *  provider that cannot list threads still gets its failing checks fixed. */
@@ -95,7 +98,8 @@ export async function gatherFixInput(req: FixRequest): Promise<FixPromptInput> {
   };
 }
 
-/** Hand `prompt` to the agent chat of `worktreePath`. */
+/** Hand `prompt` to the agent chat of `worktreePath`, as the person's
+ *  setting says (`start` unless they chose to only prepare it). */
 export async function deliverToAgentChat(worktreePath: string, prompt: string): Promise<FixOutcome> {
   const running = terminals.chatTabIn(worktreePath);
   if (running) {
@@ -104,8 +108,19 @@ export async function deliverToAgentChat(worktreePath: string, prompt: string): 
     await chat.send(running.threadId, prompt);
     return "sent";
   }
-  const agentId = bridgeAgentForCommand(app.defaultAgent()?.command) ?? undefined;
-  projects.openChatAt(worktreePath, { draft: prompt, ...(agentId ? { agentId } : {}) });
+  const preferred = bridgeAgentForCommand(app.defaultAgent()?.command);
+  const start = (app.settings.sourceControl?.fixWithAgent ?? "start") === "start";
+  const agentId = start ? startingAgent(chat.agents, [preferred]) : undefined;
+  if (agentId) {
+    const thread = await chat.startThread({ cwd: worktreePath, agentId });
+    projects.openChatAt(worktreePath, { threadId: thread.id });
+    app.closeSource();
+    // The conversation is empty on the bridge: its first page is known.
+    chat.conversation(thread.id).loaded = true;
+    await chat.send(thread.id, prompt);
+    return "started";
+  }
+  projects.openChatAt(worktreePath, { draft: prompt, ...(preferred ? { agentId: preferred } : {}) });
   app.closeSource();
   return "drafted";
 }

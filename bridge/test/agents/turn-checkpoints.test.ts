@@ -17,6 +17,7 @@ import {
   createLogger,
   runGit,
   summarizeTurnChanges,
+  turnMayWrite,
 } from '../../src/index.js';
 import type { ThreadChange } from '../../src/conversation/thread-store.js';
 import { rmrf } from '../helpers/fs.js';
@@ -174,6 +175,41 @@ test('a turn that changes nothing keeps no snapshots and no changes', async () =
   );
   await rmrf(repo);
   await rmrf(env.base);
+});
+
+test('a turn in plan mode takes no snapshot: the agent cannot write', async () => {
+  const repo = await newRepo();
+  const env = await setup();
+  (env.adapter as { capabilities: AgentCapabilities }).capabilities = {
+    ...CAPS,
+    accessModes: ['approveForMe', 'plan'],
+    defaultAccessMode: 'approveForMe',
+  };
+  const thread = await env.store.startThread({ projectId: 'p', cwd: repo }, 1);
+  env.adapter.work = async () => undefined;
+  const { turnId } = await env.manager.sendTurn(thread.id, 'plan it', {
+    cwd: repo,
+    accessMode: 'plan',
+  });
+  env.adapter.complete(thread.id, turnId);
+  await waitFor(() => env.manager.activeTurnId(thread.id) === undefined);
+  const refs = (await runGit(repo, ['for-each-ref', 'refs/uxnan/checkpoints'])).stdout;
+  assert.equal(refs.trim(), '', 'no snapshot was taken');
+  assert.deepEqual(await env.store.turnMeta(thread.id, turnId), {});
+  // The same conversation in a mode that writes is snapshotted again.
+  const next = await runTurn(env, thread.id, repo, async (cwd) => {
+    await writeFile(join(cwd, 'a.txt'), 'changed\n');
+  });
+  assert.equal((await env.store.getTurn(next)).changes?.fileCount, 1);
+  await rmrf(repo);
+  await rmrf(env.base);
+});
+
+test('turnMayWrite: every mode but plan can change files', () => {
+  assert.equal(turnMayWrite('plan'), false);
+  for (const mode of ['requestApproval', 'approveForMe', 'fullAccess', undefined] as const) {
+    assert.equal(turnMayWrite(mode), true, String(mode));
+  }
 });
 
 test('a turn outside a git repository still runs, with no changes', async () => {

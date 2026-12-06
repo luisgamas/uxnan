@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:uxnan/domain/enums/git_action_phase_status.dart';
 import 'package:uxnan/domain/value_objects/message_content.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/domain/value_objects/relay_endpoint.dart';
 import 'package:uxnan/domain/value_objects/thread_queue_state.dart';
 
@@ -358,6 +359,7 @@ class SettingsUpdatedEvent extends DomainEvent {
     this.carriesRelay = false,
     this.relay,
     this.hosts,
+    this.preferences,
   });
 
   /// The start folder new projects are explored from.
@@ -383,8 +385,13 @@ class SettingsUpdatedEvent extends DomainEvent {
   /// PC listens for none.
   final List<String>? hosts;
 
+  /// Keep-awake and the default lifetime of a shared link, or `null` when
+  /// the bridge predates them.
+  final PcPreferences? preferences;
+
   @override
-  List<Object?> get props => [home, name, rev, carriesRelay, relay, hosts];
+  List<Object?> get props =>
+      [home, name, rev, carriesRelay, relay, hosts, preferences];
 }
 
 /// Who is connected to the PC's bridge changed (`stream/presence/updated`):

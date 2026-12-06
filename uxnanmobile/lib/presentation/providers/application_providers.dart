@@ -59,6 +59,7 @@ import 'package:uxnan/domain/value_objects/git/git_status_change.dart'
     show GitStatusChange;
 import 'package:uxnan/domain/value_objects/metrics_snapshot.dart';
 import 'package:uxnan/domain/value_objects/notification_preferences.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/domain/value_objects/phone_details.dart';
 import 'package:uxnan/domain/value_objects/profile_avatar.dart';
 import 'package:uxnan/domain/value_objects/profile_metrics.dart';
@@ -1215,6 +1216,12 @@ final desktopLinkedProvider = Provider<ClientPresence?>((ref) {
 /// begins), when known.
 final bridgeHomeProvider = StreamProvider<String?>(
   (ref) => ref.watch(bridgeReplicaProvider).homeStream,
+);
+
+/// The connected PC's keep-awake and default link lifetime (shared settings
+/// its bridge owns), when known.
+final pcPreferencesProvider = StreamProvider<PcPreferences?>(
+  (ref) => ref.watch(bridgeReplicaProvider).preferencesStream,
 );
 
 /// Set of thread ids with an unread agent reply, for the list's unread style.

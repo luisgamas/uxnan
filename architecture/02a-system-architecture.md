@@ -1,11 +1,23 @@
 # Uxnan — Arquitectura del Sistema y Modulos
 
-> **Version:** 1.14.0
-> **Fecha:** 2026-12-05
+> **Version:** 1.15.0
+> **Fecha:** 2026-12-06
 > **Estado:** Definicion inicial — documento de arquitectura tecnica, sincronizado con codigo ALPHA
 > **Plataformas objetivo:** Android (principal), iOS (principal)
 > **Stack:** Flutter / Dart, Clean Architecture, Riverpod
 
+> **Executive summary (1.15.0):** two more settings every client shares
+> (§5.8.17). `keepAwakeWhileWorking` (on by default) is the one switch for
+> keeping the machine awake while agents work: the bridge follows it live for
+> its turns and Uxnan Desktop for its terminal agents, whose own switch is
+> gone. `shareLifetimeDays` (30 days by default) is where every new shared link
+> starts — the apps, `uxnan-bridge share create` and the agents'
+> `share_publish` (§5.10.4); `share/create { expiresInMs: null }` asks for a
+> link that lives until revoked. Turn snapshots (§5.8.7) skip `plan` turns, keep
+> the 50 newest turns that changed files per folder and nothing past 30 days,
+> and prune in the background, never inside a snapshot; the before-snapshot
+> stays ahead of the dispatch.
+>
 > **Executive summary (1.14.0):** the phone's transport is hardened (§5.9).
 > `ready` names the bridge run (`bridgeInstanceId`) and says when catch-up has a
 > `gap`; the phone keeps the instance with its cursor (`resumeState`), so a
@@ -2219,9 +2231,17 @@ un inhibidor de reposo por inactividad (`src/power/keep-awake.ts`): en macOS
 PowerShell con `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`
 que espera al bridge. Se suelta en cuanto no corre ninguno, y a las 2 h como
 tope de seguridad; el ayudante muere con el bridge. Solo el reposo por
-inactividad: cerrar la tapa sigue durmiendo el equipo. `keepAwakeWhileWorking`
-(daemon config, `true` por defecto) lo apaga. El ADE conserva su propio
-interruptor para los agentes de sus terminales, que el bridge no ve.
+inactividad: cerrar la tapa sigue durmiendo el equipo. Si se hace o no lo
+decide **un solo ajuste compartido**, `BridgeSettings.keepAwakeWhileWorking`
+(§5.8.17; `true` por defecto, guardado en `daemon-config.json` con la misma
+clave): el telefono y el desktop muestran el mismo interruptor, `uxnan-bridge
+config set keepAwakeWhileWorking on|off` lo cambia, y el bridge lo sigue en
+vivo (apagado a mitad de un turno suelta el inhibidor; encendido con un turno
+en marcha lo toma). El ADE ya no tiene interruptor propio: sostiene su propio
+inhibidor para los agentes de sus terminales —que el bridge no ve correr—
+mientras ese mismo ajuste lo diga; sin bridge (modo standalone) sigue el valor
+por defecto del ajuste (encendido) y el interruptor se muestra deshabilitado
+con el motivo, como el acceso remoto.
 
 #### 5.8.2 Entrypoint y estructura de archivos del bridge
 
@@ -2700,12 +2720,36 @@ turn knows what it changed whichever agent ran it:
   written; the after-snapshot when it ends — completed, failed or stopped —
   and before the next queued turn may run. A message taken mid-turn
   (§5.8.13) ends the earlier turn at a snapshot the later one starts from.
+- **Sequential with the dispatch, on purpose (2026-12).** The before-snapshot
+  finishes before the turn reaches the agent. Measured on this design's
+  repositories, a snapshot takes 60–165 ms (50 to 40 000 files); the earliest
+  agent write measured landed 2.2 s after `turn/send` (Claude Code haiku;
+  Codex 3.2 s, Grok 2.4 s, pi 2.7 s, Antigravity 3.9 s, OpenCode 10 s). The
+  margin is wide but nothing guarantees it — a fast model, a resident
+  session, a command run without a model round trip — and a write that lands
+  before the snapshot would vanish from the turn's changes and from Undo, so
+  running them side by side was rejected.
+- A turn in `plan` access mode takes **no snapshot**: the agent reads and
+  plans and writes nothing (`AccessMode`, 02b `thread/setAccessMode`), so there is nothing to show
+  or put back.
+- **Retention per turn, off the hot path (2026-12).** Per folder the bridge
+  keeps the snapshots of the **50 newest turns that changed files**
+  (`checkpointMaxTurnsPerFolder`; a turn's before and after count as one, and
+  go together) and nothing whose newest snapshot is older than **30 days**
+  (`checkpointTtlDays`). Pruning runs in the background
+  (`CheckpointService.schedulePrune`, a few seconds after a turn is recorded,
+  after a `workspace/checkpoint`, and once after start), never inside a
+  snapshot: records are dropped from `checkpoints.json` first, then their refs
+  in one `git update-ref --stdin` per repository. With no ref and no reflog
+  under `refs/uxnan/`, a pruned snapshot's objects are unreachable and git's
+  own housekeeping (`gc --auto`) collects them after its expiry; the bridge
+  never runs `gc` or `prune` in a user's repository. A turn leaves ~6 loose
+  objects (measured).
 - Bounded and never blocking: a folder that is not a git repository, or a
   snapshot past 10 s (`TURN_CHECKPOINT_BUDGET_MS`), leaves the turn without
   changes; the turn itself never waits on, nor fails because of, a snapshot.
 - A turn that changed nothing keeps nothing (both snapshots dropped), so
-  retention (`checkpointMaxPerProject`, default 200 — the last 100 turns that
-  changed files, per folder) counts only turns that did.
+  retention counts only turns that did.
 - What changed is kept on the turn (`Turn.changes`: file count, lines, the
   first `TURN_CHANGES_MAX_FILES` files) and announced by the store
   (`stream/turn/updated`). Two conversations working in one repository at
@@ -3745,6 +3789,21 @@ direcciones link-local `169.254.x.x`); si cambian, `setHosts` sube la revision
 y lo anuncia, y el anuncio mDNS se rehace con las direcciones nuevas. El QR toma
 sus `hosts` de aqui. Asi un telefono emparejado en otra red aprende, incluso por
 el relay, donde esta su PC ahora.
+
+**Mantener despierto y la vida de un enlace (2026-12).** Dos ajustes mas,
+editables desde cualquier cliente (`settings/set`) y desde la CLI del bridge
+(`uxnan-bridge config set …`), guardados en `daemon-config.json` y decididos
+con su fecha como los demas (gana el mas reciente):
+`keepAwakeWhileWorking` (`true` por defecto) dice si el equipo se mantiene
+despierto mientras trabajan los agentes —el bridge para sus turnos y el
+desktop para los agentes de sus terminales (§5.8.1)—, y `shareLifetimeDays`
+(`1 | 7 | 30 | null`, 30 por defecto) cuanto vive un enlace compartido nuevo
+cuando quien lo publica no lo dice (§5.10.4). **Sin bridge**, un cliente no
+puede cambiar un ajuste compartido: el desktop standalone muestra el
+interruptor deshabilitado con el motivo (como el acceso remoto) y sigue el
+ultimo valor que el bridge le dio en esta sesion, o el valor por defecto del
+ajuste; el telefono solo los muestra con su PC conectado. Un bridge anterior
+que no los envia no los ofrece en el telefono.
 
 **Nombres compartidos.** El PC y cada telefono tienen un nombre que ven todos
 los clientes. El del PC es el ajuste `name` (`settings/set`; por defecto el
@@ -4915,6 +4974,15 @@ cada llamada**. Listar y revocar nunca dependen de ese ajuste. Las
 instrucciones de la herramienta dicen: publicar solo cuando la persona lo pide
 y no reintentar si se niega. La respuesta al agente lleva el enlace (la persona
 lo pidio para usarlo), asi que queda en la transcripcion de esa conversacion.
+
+**Cuanto vive un enlace (2026-12).** Quien publica puede decirlo
+(`share/create { expiresInMs }`: de 1 s a 365 dias, o `null` hasta revocarlo).
+Si no lo dice, el bridge aplica el ajuste compartido
+`BridgeSettings.shareLifetimeDays` (`1 | 7 | 30 | null`, **30 dias** por
+defecto, §5.8.17): es el punto de partida de todos — el desktop y el telefono lo
+preseleccionan, `uxnan-bridge share create` sin `--expires` y `share_publish`
+sin `expiresInDays` lo toman. Antes la CLI y la herramienta de los agentes
+publicaban enlaces sin vencimiento.
 
 **Donde vive cada cosa.**
 - **El contenido**, solo cifrado, en el Worker del relay que el bridge ya

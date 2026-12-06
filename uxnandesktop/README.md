@@ -441,7 +441,7 @@ uxnandesktop/
 │       ├── agent_hooks.rs # the engine's hook installer, re-exported (+ profile repointing)
 │       ├── procscan.rs    # foreground-job agent detection (Layer 3), the engine's, re-exported
 │       ├── launchenv.rs   # per-terminal identity: scrubbed from this process + every child
-│       ├── power.rs       # keep-awake (Win; macOS/Linux experimental)
+│       ├── power.rs       # keep-awake for terminal agents (bridge's shared setting)
 │       ├── browse.rs      # in-app directory picker
 │       ├── fs.rs          # file read/write for the center editor
 │       ├── fswatch.rs     # filesystem watcher (file-tree auto-refresh)

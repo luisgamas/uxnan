@@ -207,7 +207,7 @@ evidence points at the benchmark scenarios
 | Filesystem watcher (active worktree) | `fswatch.rs` via `fsSetWatch` | event-driven | follows the active worktree only | — | not governed — necessary |
 | Folder-browser watcher | `browse_set_watch` | event-driven while a picker is open | parks on close | — | not governed — UI-scoped |
 | Updater check / download | `updater.start` | once per launch + on channel change; download opt-in | Settings → Updates | — | not governed |
-| Keep-awake | `power.rs` | none (a held OS request) | opt-in && agent working; 2 h cap | — | not governed — opt-in already |
+| Keep-awake | `power.rs` | none (a held OS request) | the bridge's shared `keepAwakeWhileWorking` (on by default) && a terminal agent working; 2 h cap | — | not governed — a person's explicit choice |
 | Terminal PTYs / xterm | user-owned | — | workspace sleep/wake lifecycle | R02–R04 | auto-sleep (above); manual sleep unchanged |
 | Terminal GPU renderers (WebGL) | `src/lib/terminal/instances.ts` | none — attached when shown | kept while hidden up to the budget, longest-hidden released first | — | `hiddenTerminalRenderers` |
 | Browser page webviews | `browser/host.rs` | — | one per workspace with its panel open; at most 3 alive (`MAX_LIVE_PAGES`), the oldest released; destroyed on close and when its workspace sleeps, in every preset | R07 | already minimal; no preloading in v1 |

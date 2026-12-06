@@ -7,9 +7,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ShareListResult, ShareRecord } from '$shared/models/share';
 import { BridgeClientStore } from './client.svelte';
+import { chat } from './chat.svelte';
 import {
   ShareStore,
-  expiryMs,
   isShareListResult,
   sameSource,
   shareExpiryLabel,
@@ -86,7 +86,26 @@ describe('ShareStore', () => {
     });
     expect(store.find({ viewId: 'b'.repeat(32) })?.shareId).toBe(created.shareId);
     await store.create({ viewId: 'c'.repeat(32) }, null);
-    expect(calls[1]?.params).toEqual({ source: { viewId: 'c'.repeat(32) } });
+    expect(calls[1]?.params).toEqual({ source: { viewId: 'c'.repeat(32) }, expiresInMs: null });
+  });
+
+  it("starts a new link from the bridge's default lifetime, 30 days until it is known", () => {
+    const { store } = harness(() => list());
+    chat.settings = null;
+    expect(store.defaultLifetime).toBe(30);
+    chat.settings = {
+      home: '/h',
+      name: 'pc',
+      relay: null,
+      hosts: [],
+      agentSharing: false,
+      keepAwakeWhileWorking: true,
+      shareLifetimeDays: null,
+    };
+    expect(store.defaultLifetime).toBeNull();
+    chat.settings = { ...chat.settings, shareLifetimeDays: 7 };
+    expect(store.defaultLifetime).toBe(7);
+    chat.settings = null;
   });
 
   it('revokes and asks the bridge to change the agent switch', async () => {
@@ -113,11 +132,9 @@ describe('share helpers', () => {
     expect(sameSource(file, { path: 'a.md', cwd: '/q' })).toBe(false);
   });
 
-  it('expiry: days to ms, and one label rule for every list', () => {
+  it('expiry: one label rule for every list', () => {
     const t = (key: string, params?: Record<string, string | number>) =>
       `${key}${params ? `:${Object.values(params).join(',')}` : ''}`;
-    expect(expiryMs(1)).toBe(86_400_000);
-    expect(expiryMs(null)).toBeUndefined();
     expect(shareExpiryLabel(undefined, t)).toBe('share.noExpiry');
     expect(shareExpiryLabel(30 * 60_000, t)).toBe('share.expiresSoon');
     expect(shareExpiryLabel(5 * 3_600_000, t)).toBe('share.expiresHours:5');

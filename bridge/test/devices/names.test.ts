@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeRequest, type TrustedDevice } from '@uxnan/shared';
+import { makeRequest, type BridgeSettings, type TrustedDevice } from '@uxnan/shared';
 import { DaemonState, InMemorySecretStore, startBridge } from '../../src/index.js';
 import { FileTrustStore } from '../../src/transport/trust-store.js';
 import { BridgeSettingsStore } from '../../src/settings/bridge-settings.js';
@@ -210,5 +210,88 @@ test('agents may publish shared links only once a person turns it on; off keeps 
     assert.equal(store.get().agentSharing, false);
     assert.equal((await state.readConfig()).agentSharing, undefined);
     assert.deepEqual(heard, [true, false]);
+  });
+});
+
+test('the machine stays awake while agents work until a person turns it off', async () => {
+  await withState(async (state) => {
+    const ledger = await SyncLedger.load(state);
+    const store = new BridgeSettingsStore({ state, ledger, config: DEFAULT_DAEMON_CONFIG });
+    await store.load();
+    assert.equal(store.get().keepAwakeWhileWorking, true);
+    const heard: boolean[] = [];
+    store.onChange(({ settings }) => heard.push(settings.keepAwakeWhileWorking));
+
+    const before = store.rev;
+    await store.set({ keepAwakeWhileWorking: false }, 100);
+    assert.equal(store.get().keepAwakeWhileWorking, false);
+    assert.equal((await state.readConfig()).keepAwakeWhileWorking, false);
+    assert.ok(store.rev > before, 'a change takes a revision');
+    // A change made earlier, sent late, does not undo it.
+    await store.set({ keepAwakeWhileWorking: true }, 50);
+    assert.equal(store.get().keepAwakeWhileWorking, false);
+    assert.deepEqual(heard, [false]);
+
+    // The config's value is where a restarted bridge starts from.
+    const again = new BridgeSettingsStore({ state, ledger, config: await state.readConfig() });
+    assert.equal(again.get().keepAwakeWhileWorking, false);
+  });
+});
+
+test('a new shared link lives 30 days unless a person picks another lifetime', async () => {
+  await withState(async (state) => {
+    const ledger = await SyncLedger.load(state);
+    const store = new BridgeSettingsStore({ state, ledger, config: DEFAULT_DAEMON_CONFIG });
+    await store.load();
+    assert.equal(store.get().shareLifetimeDays, 30);
+
+    await store.set({ shareLifetimeDays: null }, 100);
+    assert.equal(store.get().shareLifetimeDays, null);
+    assert.equal((await state.readConfig()).shareLifetimeDays, null);
+    await store.set({ shareLifetimeDays: 7 }, 200);
+    assert.equal((await state.readConfig()).shareLifetimeDays, 7);
+    // Back to the default: nothing is kept for it.
+    await store.set({ shareLifetimeDays: 30 }, 300);
+    assert.equal('shareLifetimeDays' in (await state.readConfig()), false);
+
+    await assert.rejects(
+      store.set({ shareLifetimeDays: 5 as never }, 400),
+      /shareLifetimeDays must be 1, 7, 30 or null/,
+    );
+    assert.equal(store.get().shareLifetimeDays, 30);
+  });
+});
+
+test('over the router: settings/set carries keep-awake and the link lifetime; sync has them', async () => {
+  await withState(async (_state, dir) => {
+    const bridge = await startBridge({
+      baseDir: dir,
+      secretStore: new InMemorySecretStore(),
+      logLevel: 'error',
+    });
+    try {
+      const set = await bridge.router.dispatch(
+        makeRequest('1', 'settings/set', { keepAwakeWhileWorking: false, shareLifetimeDays: 1 }),
+      );
+      assert.ok('result' in set);
+      const sync = await bridge.router.dispatch(makeRequest('2', 'sync/changes', {}));
+      assert.ok('result' in sync);
+      const settings = (sync.result as { settings: BridgeSettings }).settings;
+      assert.equal(settings.keepAwakeWhileWorking, false);
+      assert.equal(settings.shareLifetimeDays, 1);
+      const never = await bridge.router.dispatch(
+        makeRequest('3', 'settings/set', { shareLifetimeDays: null }),
+      );
+      assert.equal(
+        ('result' in never ? (never.result as BridgeSettings) : undefined)?.shareLifetimeDays,
+        null,
+      );
+      const bad = await bridge.router.dispatch(
+        makeRequest('4', 'settings/set', { shareLifetimeDays: 3 }),
+      );
+      assert.ok('error' in bad);
+    } finally {
+      await bridge.stop();
+    }
   });
 });

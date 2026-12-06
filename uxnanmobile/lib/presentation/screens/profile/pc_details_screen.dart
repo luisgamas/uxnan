@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,8 +34,8 @@ import 'package:uxnan/presentation/widgets/ux_icon.dart';
 /// connected PC, and its activity — the same sections as the profile, scoped
 /// to this PC. Reached from the profile's PC list and the device card's
 /// overflow menu. While this PC is connected the screen also shows its shared
-/// start folder (`settings/set`, architecture/02a §5.8.17), which the phone
-/// can change. Its *Remote access* section ([RemoteAccessSection]) says how
+/// start folder and whether it stays awake while agents work (`settings/set`,
+/// architecture/02a §5.8.17), which the phone can change. Its *Remote access* section ([RemoteAccessSection]) says how
 /// the phone reaches this PC from other networks and manages the PC's own
 /// relay (architecture/02a §5.10).
 ///
@@ -146,6 +148,8 @@ class PcDetailsScreen extends ConsumerWidget {
             if (isConnected) ...[
               const SizedBox(height: UxnanSpacing.lg),
               const NeEntranceRow(index: 1, child: _StartFolderCard()),
+              const SizedBox(height: UxnanSpacing.sm),
+              const NeEntranceRow(index: 1, child: KeepAwakeTile()),
             ],
             const SizedBox(height: UxnanSpacing.xl),
             NeEntranceRow(
@@ -186,6 +190,51 @@ class PcDetailsScreen extends ConsumerWidget {
         ),
       ),
     ];
+  }
+}
+
+/// Whether the connected PC stays awake while agents work — its turns from
+/// any client and the agents in Uxnan Desktop's terminals. A setting the
+/// PC's bridge owns and every client shows (`keepAwakeWhileWorking`); hidden
+/// when the bridge predates it.
+class KeepAwakeTile extends ConsumerStatefulWidget {
+  /// Creates a [KeepAwakeTile].
+  const KeepAwakeTile({super.key});
+
+  @override
+  ConsumerState<KeepAwakeTile> createState() => _KeepAwakeTileState();
+}
+
+class _KeepAwakeTileState extends ConsumerState<KeepAwakeTile> {
+  bool _saving = false;
+
+  Future<void> _set(bool enabled) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _saving = true);
+    try {
+      await ref.read(bridgeReplicaProvider).setKeepAwake(enabled: enabled);
+    } on Object {
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(l10n.keepAwakeFailed)));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final preferences = ref.watch(pcPreferencesProvider).value;
+    if (preferences == null) return const SizedBox.shrink();
+    return NeSwitchTile(
+      icon: UxIcons.lightMode,
+      title: l10n.keepAwakeTitle,
+      subtitle: l10n.keepAwakeSubtitle,
+      value: preferences.keepAwakeWhileWorking,
+      onChanged: _saving ? (_) {} : (value) => unawaited(_set(value)),
+    );
   }
 }
 

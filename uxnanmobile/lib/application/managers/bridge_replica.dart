@@ -17,6 +17,7 @@ import 'package:uxnan/domain/repositories/i_trusted_device_repository.dart';
 import 'package:uxnan/domain/value_objects/agent_session.dart';
 import 'package:uxnan/domain/value_objects/bridge_update.dart';
 import 'package:uxnan/domain/value_objects/client_presence.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/domain/value_objects/pending_action.dart';
 import 'package:uxnan/domain/value_objects/relay_endpoint.dart';
 import 'package:uxnan/domain/value_objects/replica_cursor.dart';
@@ -88,6 +89,8 @@ class BridgeReplica {
   final BehaviorSubject<List<ClientPresence>> _presence =
       BehaviorSubject.seeded(const []);
   final BehaviorSubject<String?> _home = BehaviorSubject.seeded(null);
+  final BehaviorSubject<PcPreferences?> _preferences =
+      BehaviorSubject.seeded(null);
   final PublishSubject<void> _agentsChanged = PublishSubject<void>();
   final BehaviorSubject<List<PairedPhone>> _devices =
       BehaviorSubject.seeded(const []);
@@ -109,6 +112,10 @@ class BridgeReplica {
 
   /// The PC's shared start folder, when known.
   Stream<String?> get homeStream => _home.stream;
+
+  /// The connected PC's keep-awake and default link lifetime, as its bridge
+  /// last said; `null` until it has, or when it predates them.
+  Stream<PcPreferences?> get preferencesStream => _preferences.stream;
 
   /// The phones paired to the connected PC — this one among them.
   Stream<List<PairedPhone>> get devicesStream => _devices.stream;
@@ -295,6 +302,7 @@ class BridgeReplica {
       _ => null,
     };
     _home.add(home);
+    _preferences.add(PcPreferences.fromSettings(settings));
     if (settings case {'name': final String name}) {
       await _adoptPcName(deviceId, name);
     }
@@ -398,9 +406,11 @@ class BridgeReplica {
           :final carriesRelay,
           :final relay,
           :final hosts,
+          :final preferences,
         ):
         unawaited(
           _whenAdmitted(deviceId, rev, () async {
+            if (preferences != null) _preferences.add(preferences);
             if (name != null) await _adoptPcName(deviceId, name);
             if (carriesRelay) await _adoptRelay(deviceId, relay);
             if (hosts != null) await _adoptHosts(deviceId, hosts);
@@ -497,6 +507,25 @@ class BridgeReplica {
     if (result is Map && result['home'] is String) {
       _home.add(result['home'] as String);
     }
+  }
+
+  /// Keeps the connected PC awake while agents work, or lets it sleep
+  /// (`settings/set`) — for every client. Throws the bridge's [RpcError].
+  Future<void> setKeepAwake({required bool enabled}) =>
+      _setPreference({'keepAwakeWhileWorking': enabled});
+
+  /// How long a new shared link lives unless its publisher says
+  /// (`settings/set`; [days] one of [shareLifetimeChoices], `null`: until
+  /// revoked) — for every client. Throws the bridge's [RpcError].
+  Future<void> setShareLifetime(int? days) =>
+      _setPreference({'shareLifetimeDays': days});
+
+  Future<void> _setPreference(Map<String, dynamic> change) async {
+    final response = await _sendRequest('settings/set', change);
+    final error = response.error;
+    if (error != null) throw error;
+    final preferences = PcPreferences.fromSettings(response.result);
+    if (preferences != null) _preferences.add(preferences);
   }
 
   /// Renames the PC [deviceId] for every client (`settings/set { name }`):
@@ -606,6 +635,7 @@ class BridgeReplica {
     await _bridgeUpdate.close();
     await _holds.close();
     await _home.close();
+    await _preferences.close();
     await _agentsChanged.close();
   }
 }

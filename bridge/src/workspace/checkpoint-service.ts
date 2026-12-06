@@ -27,10 +27,18 @@
  *
  * Source: architecture/02a-system-architecture.md §5.8.7.
  *
- * Retention: on each capture the service prunes old checkpoints beyond a
- * per-project count cap and/or a TTL, deleting both their
- * `refs/uxnan/checkpoints/*` anchors and their `checkpoints.json` entries, so
- * the set never grows unbounded.
+ * Retention ({@link CheckpointRetention}): per folder, the snapshots of the
+ * newest turns that changed files (a turn's before and after count as one) and
+ * nothing older than the age limit. Pruning runs off the hot path —
+ * {@link schedulePrune} after a turn ends or a checkpoint is taken, and once
+ * at startup — never inside a capture, so a turn never waits for it. It drops
+ * the `checkpoints.json` entries first, then deletes their
+ * `refs/uxnan/checkpoints/*` anchors in one `git update-ref --stdin` per
+ * repository. Those anchors are the only thing keeping a snapshot's objects
+ * reachable (no reflog is written under `refs/uxnan/`), so once deleted the
+ * objects are ordinary unreachable objects that git's own housekeeping
+ * (`gc --auto` after the user's next commit or fetch) collects after its
+ * expiry; the bridge never runs `gc` or `prune` in a user's repository.
  *
  * Limitation: checkpoint commits use a fixed internal identity (never pushed).
  */
@@ -92,13 +100,20 @@ export interface CaptureOptions {
   now: number;
 }
 
-/** Bounds on how many checkpoints are retained (per project / by age). */
+/** Bounds on how many checkpoints are retained (per folder / by age). */
 export interface CheckpointRetention {
-  /** Keep at most N newest checkpoints per project `cwd` (0 = unlimited). */
-  maxPerProject: number;
-  /** Delete checkpoints older than N days (0 = no TTL). */
+  /**
+   * Keep the snapshots of the N newest turns per folder (`cwd`); a turn's
+   * snapshots count as one, and so does each checkpoint taken without a turn
+   * (0 = unlimited).
+   */
+  maxTurnsPerFolder: number;
+  /** Prune checkpoints older than N days (0 = no age limit). */
   ttlDays: number;
 }
+
+/** How long {@link CheckpointService.schedulePrune} waits, so pruning never meets a turn's start. */
+export const CHECKPOINT_PRUNE_DELAY_MS = 5_000;
 
 /** What changed between two checkpoints, file by file. */
 export interface CheckpointComparison {
@@ -116,23 +131,77 @@ export interface RevertResult {
   reverted: string[];
 }
 
-const DEFAULT_RETENTION: CheckpointRetention = { maxPerProject: 200, ttlDays: 0 };
+const DEFAULT_RETENTION: CheckpointRetention = { maxTurnsPerFolder: 50, ttlDays: 30 };
 const MS_PER_DAY = 86_400_000;
 
 export class CheckpointService {
   readonly #state: DaemonState;
   readonly #retention: CheckpointRetention;
+  readonly #now: () => number;
+  readonly #pruneDelayMs: number;
   /** Serializes every read-modify-write of `checkpoints.json`. */
   #lock: Promise<void> = Promise.resolve();
+  #pruneTimer: NodeJS.Timeout | undefined;
+  #pruning: Promise<number> | undefined;
 
-  constructor(state: DaemonState, retention: Partial<CheckpointRetention> = {}) {
+  constructor(
+    state: DaemonState,
+    retention: Partial<CheckpointRetention> = {},
+    options: { now?: () => number; pruneDelayMs?: number } = {},
+  ) {
     this.#state = state;
     this.#retention = { ...DEFAULT_RETENTION, ...retention };
+    this.#now = options.now ?? Date.now;
+    this.#pruneDelayMs = options.pruneDelayMs ?? CHECKPOINT_PRUNE_DELAY_MS;
+  }
+
+  /**
+   * Prune once, a little later ({@link CHECKPOINT_PRUNE_DELAY_MS}), in the
+   * background: calls while one is pending or running fold into it. Never
+   * throws; the timer does not keep the process alive.
+   */
+  schedulePrune(): void {
+    if (this.#pruneTimer !== undefined) return;
+    this.#pruneTimer = setTimeout(() => {
+      this.#pruneTimer = undefined;
+      void this.prune().catch(() => undefined);
+    }, this.#pruneDelayMs);
+    this.#pruneTimer.unref?.();
+  }
+
+  /** Cancel a pending {@link schedulePrune} (the bridge is stopping). */
+  stop(): void {
+    clearTimeout(this.#pruneTimer);
+    this.#pruneTimer = undefined;
+  }
+
+  /**
+   * Drop what the retention no longer keeps: the records first (so nothing
+   * offers them any more), then their refs, one `update-ref --stdin` per
+   * repository, outside the lock a capture waits on. Answers how many went.
+   */
+  prune(): Promise<number> {
+    if (this.#pruning) return this.#pruning;
+    const run = (async () => {
+      let dropped: CheckpointRecord[] = [];
+      await this.#update(async (records) => {
+        const removeIds = retentionDrops(records, this.#retention, this.#now());
+        dropped = records.filter((record) => removeIds.has(record.id));
+        return removeIds.size === 0 ? records : records.filter((r) => !removeIds.has(r.id));
+      });
+      await deleteRefs(dropped);
+      return dropped.length;
+    })();
+    this.#pruning = run;
+    return run.finally(() => {
+      this.#pruning = undefined;
+    });
   }
 
   /** Snapshot [cwd]'s repository and record it. Throws outside a git repository. */
   async capture(cwd: string, options: CaptureOptions): Promise<Checkpoint> {
     const { treeSha: _tree, root: _root, ...checkpoint } = await this.snapshot(cwd, options);
+    this.schedulePrune();
     return checkpoint;
   }
 
@@ -160,10 +229,8 @@ export class CheckpointService {
       ...(options.threadId !== undefined ? { threadId: options.threadId } : {}),
       ...(options.turnId !== undefined ? { turnId: options.turnId } : {}),
     };
-    await this.#update(async (records) => {
-      records.push(record);
-      return this.#prune(records, options.now);
-    });
+    // Only the record is written here: pruning is never on a capture's path.
+    await this.#update(async (records) => [...records, record]);
     return { ...toCheckpoint(record), treeSha, root };
   }
 
@@ -271,12 +338,12 @@ export class CheckpointService {
   async discard(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return;
     const drop = new Set(ids);
+    let dropped: CheckpointRecord[] = [];
     await this.#update(async (records) => {
-      for (const record of records) {
-        if (drop.has(record.id)) await deleteRef(record);
-      }
+      dropped = records.filter((record) => drop.has(record.id));
       return records.filter((record) => !drop.has(record.id));
     });
+    await deleteRefs(dropped);
   }
 
   async apply(id: string): Promise<void> {
@@ -296,38 +363,6 @@ export class CheckpointService {
       assertRepoPath(rel);
       await rm(join(root, rel), { force: true });
     }
-  }
-
-  /**
-   * Drop checkpoints beyond the retention bounds: those older than the TTL, and
-   * the oldest-over-cap per project. Deletes each pruned checkpoint's git ref
-   * (best-effort — the repo/ref may be gone) and returns the survivors to persist.
-   */
-  async #prune(records: CheckpointRecord[], now: number): Promise<CheckpointRecord[]> {
-    const { maxPerProject, ttlDays } = this.#retention;
-    const ttlCutoff = ttlDays > 0 ? now - ttlDays * MS_PER_DAY : undefined;
-    const removeIds = new Set<string>();
-    const byCwd = new Map<string, CheckpointRecord[]>();
-    for (const record of records) {
-      if (ttlCutoff !== undefined && record.createdAt < ttlCutoff) {
-        removeIds.add(record.id);
-        continue;
-      }
-      const list = byCwd.get(record.cwd) ?? [];
-      list.push(record);
-      byCwd.set(record.cwd, list);
-    }
-    if (maxPerProject > 0) {
-      for (const list of byCwd.values()) {
-        list.sort((a, b) => b.createdAt - a.createdAt); // newest first
-        for (let i = maxPerProject; i < list.length; i += 1) removeIds.add(list[i]!.id);
-      }
-    }
-    if (removeIds.size === 0) return records;
-    for (const record of records) {
-      if (removeIds.has(record.id)) await deleteRef(record);
-    }
-    return records.filter((record) => !removeIds.has(record.id));
   }
 
   /** Read-modify-write `checkpoints.json`, one at a time. */
@@ -489,11 +524,61 @@ async function removeEmptyParents(root: string, dir: string): Promise<void> {
   }
 }
 
-async function deleteRef(record: CheckpointRecord): Promise<void> {
-  try {
-    await runGit(rootOf(record), ['update-ref', '-d', `refs/uxnan/checkpoints/${record.id}`]);
-  } catch {
-    // The ref or its repo is already gone — nothing to clean up.
+/**
+ * The ids of the checkpoints [retention] no longer keeps at [now]: per folder,
+ * those of every turn older than the age limit or past the newest
+ * `maxTurnsPerFolder`. A turn's snapshots share its `turnId` and always go
+ * together (half a pair can show and undo nothing); a checkpoint without one
+ * is a turn of its own. A turn is as new as its newest snapshot.
+ */
+export function retentionDrops(
+  records: readonly Pick<CheckpointRecord, 'id' | 'cwd' | 'turnId' | 'createdAt'>[],
+  retention: CheckpointRetention,
+  now: number,
+): Set<string> {
+  const { maxTurnsPerFolder, ttlDays } = retention;
+  const cutoff = ttlDays > 0 ? now - ttlDays * MS_PER_DAY : undefined;
+  const drop = new Set<string>();
+  /** cwd → unit (turnId or the lone record's id) → its records and newest time. */
+  const folders = new Map<string, Map<string, { ids: string[]; newest: number }>>();
+  for (const record of records) {
+    const units = folders.get(record.cwd) ?? new Map<string, { ids: string[]; newest: number }>();
+    folders.set(record.cwd, units);
+    const key = record.turnId !== undefined ? `turn:${record.turnId}` : `id:${record.id}`;
+    const unit = units.get(key) ?? { ids: [], newest: record.createdAt };
+    unit.ids.push(record.id);
+    unit.newest = Math.max(unit.newest, record.createdAt);
+    units.set(key, unit);
+  }
+  for (const units of folders.values()) {
+    const newestFirst = [...units.values()].sort((a, b) => b.newest - a.newest);
+    newestFirst.forEach((unit, rank) => {
+      const tooOld = cutoff !== undefined && unit.newest < cutoff;
+      const pastCap = maxTurnsPerFolder > 0 && rank >= maxTurnsPerFolder;
+      if (tooOld || pastCap) for (const id of unit.ids) drop.add(id);
+    });
+  }
+  return drop;
+}
+
+/**
+ * Delete the refs anchoring [records], one `git update-ref --stdin` per
+ * repository. Best effort: a repository that is gone has nothing to clean.
+ */
+async function deleteRefs(records: readonly CheckpointRecord[]): Promise<void> {
+  const byRoot = new Map<string, string[]>();
+  for (const record of records) {
+    const list = byRoot.get(rootOf(record)) ?? [];
+    list.push(`delete refs/uxnan/checkpoints/${record.id}\n`);
+    byRoot.set(rootOf(record), list);
+  }
+  for (const [root, lines] of byRoot) {
+    try {
+      // A ref already gone is no error for `delete` without an old value.
+      await runGit(root, ['update-ref', '--stdin'], { input: lines.join('') });
+    } catch {
+      // The repository itself is gone — nothing to clean up.
+    }
   }
 }
 

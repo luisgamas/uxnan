@@ -39,12 +39,12 @@ runtime copied, verified, to a per-user folder and run as the user's service
 from the first launch, updated with the app, switched atomically with rollback
 (`bridgeclient/runtime.rs`, `docs/bridge-runtime.md`) — and **a welcome tour
 that leaves it ready**: the agents found turned on (one owner with Settings →
-Agents) and a phone paired with the running bridge's QR. 1,236 Rust tests (773 unit in the app crate + 24 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 19 in `uxnan-cli` + 321
+Agents) and a phone paired with the running bridge's QR. 1,238 Rust tests (775 unit in the app crate + 24 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 19 in `uxnan-cli` + 321
 in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (29 against the daemon itself) + 51
 integration), of which 56 are ignored probes that need something real to talk to
 (one copies and runs a built bridge runtime, 48 live SSH probes — 3 of them against a **Linux host in a
 container**, `npm run test:ssh:linux` — and 7 supervised live
-GitHub tests) + 2,290 frontend Vitest tests across two
+GitHub tests) + 2,299 frontend Vitest tests across two
 projects — pure logic and **Svelte
 component tests** — plus a **real E2E suite** (WebdriverIO + tauri-driver: 8
 journeys, 24 tests, green on Windows, plus an opt-in GitHub journey pending its
@@ -304,7 +304,9 @@ Continue as chat / Open in terminal, holds and the sessions list — is built
   design tokens, full EN/ES i18n + Language picker, agents registry + install
   detection + manual + auto-launch, per-agent env vars, a configurable agent
   launch shell (Command Prompt by default on Windows), virtualized lists
-  (`@tanstack/svelte-virtual`), opt-in keep-awake (Windows). The left sidebar's
+  (`@tanstack/svelte-virtual`), keep-awake for terminal agents, governed by the
+  bridge's shared `keepAwakeWhileWorking` (on by default; Settings → Agents shows
+  the bridge's switch, disabled with the reason when no bridge runs). The left sidebar's
   quick actions are just **Search**: Settings moved into a configurable **profile
   card pinned to the sidebar footer** (`SidebarProfile.svelte` — avatar via the
   shared `IconPicker`/`EntityIcon`, name, description; persisted in
@@ -2015,10 +2017,11 @@ when an announced state exceeds the evidence. Announced today: **Windows
       `keyboard.rs`), WebView2's browser keys off in a release build, the
       Alt+←/→ split defaults and Ctrl+Shift+C/V in a terminal compile and are
       unit-tested, but nobody has pressed them on a real machine.
-- [ ] **keep-awake** is implemented for macOS/Linux and its state machine +
-      spawn/kill path are now unit-tested (each CI runner toggles its own real
-      inhibitor once), but **whether the machine actually stays awake** is
-      untested there (`power.rs`); Windows works.
+- [ ] **keep-awake** (terminal agents) is implemented for macOS/Linux and its
+      state machine + spawn/kill path are unit-tested (each CI runner toggles
+      its own real inhibitor once), but **whether the machine actually stays
+      awake** is untested there (`power.rs`); Windows works. (The bridge's own
+      hold for chat turns is verified on macOS.)
 - [ ] **Update UI (pinned sonner toast + in-Settings download/install) — visual +
       functional validation pending.** The former top banner is now a pinned
       sonner toast (`UpdateToast.svelte` + `updateToast.svelte.ts`) and the
@@ -2035,7 +2038,7 @@ when an announced state exceeds the evidence. Announced today: **Windows
   (Vitest) + vite build + cargo fmt/clippy/test. CI covers `{ubuntu, windows,
   macos-15}` (via `verify-desktop.yml`'s `os-list` input; one Apple Silicon leg —
   Intel runners are being retired and the code is arch-identical); the release gate
-  keeps the default `{ubuntu, windows}`. 1,236 Rust + 2,290 Vitest tests (both
+  keeps the default `{ubuntu, windows}`. 1,238 Rust + 2,299 Vitest tests (both
   projects: pure logic and components). E2E has its own **dispatch-only** Windows
   workflow (`e2e-desktop.yml`), outside the required gate — and it does not pass
   on a hosted runner at all: E2E is a local layer, for the measured reason in the

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dialogFocusSettled, mountWithProviders, until } from "../../test/render";
 import { bridge } from "$lib/bridge/client.svelte";
 import { shares } from "$lib/bridge/shares.svelte";
+import { chat } from "$lib/bridge/chat.svelte";
 import type { ShareRecord } from "$shared/models/share";
 import ShareSettings from "./ShareSettings.svelte";
 
@@ -64,6 +65,22 @@ describe("ShareSettings", () => {
     const { screen } = mountWithProviders(ShareSettings);
     expect(screen.getByText(/No shared links/)).toBeTruthy();
     expect(screen.getByText(/Set it up under Remote access first/)).toBeTruthy();
+  });
+
+  it("shows the shared default lifetime of a new link and asks the bridge to change it", async () => {
+    chat.settings = null;
+    const { screen, backend, user } = mountWithProviders(ShareSettings, {
+      commands: bridgeCall({ "settings/set": (params) => ({ shareLifetimeDays: params.shareLifetimeDays }) }),
+    });
+    const group = screen.getByRole("group", { name: "New links work for" });
+    expect(group.querySelector('[data-state="on"]')?.textContent).toContain("30 d");
+    await user.click(screen.getByRole("radio", { name: "Until revoked" }));
+    await until(() => backend.called("bridge_call"));
+    expect(backend.lastCallTo("bridge_call")?.args).toEqual({
+      method: "settings/set",
+      params: { shareLifetimeDays: null },
+    });
+    chat.settings = null;
   });
 
   it("asks the bridge to let agents publish", async () => {

@@ -30,13 +30,16 @@ The **Share** button in a view's header asks the bridge that ran the
 conversation (the local one, or a host's own) for a link (`share/create`,
 architecture/02a §5.10.4): the bridge seals the page end-to-end and uploads only
 ciphertext to the user's own relay Worker; the key rides in the link's
-`#fragment`. The popover offers a lifetime (1, 7 or 30 days, or until revoked),
+`#fragment`. The popover offers a lifetime (1, 7 or 30 days, or until revoked)
+starting from the bridge's shared default (`shareLifetimeDays`, 30 days until
+changed under Settings → Bridge & mobile → Shared links → **New links work
+for**, which the phone and `uxnan-bridge` share),
 **Create link** (which also copies it), and — once a link exists — the link,
 Copy and Revoke. Without a relay, or with one deployed before shared links, it
 says so and opens Settings → Bridge & mobile → Remote access. **Export as HTML
 file** saves the prepared page (`fs_write_file` after a save dialog); it is
 already self-contained and needs no relay. Every link the bridge published,
-with **Let agents publish links**, is under Settings → Bridge & mobile →
+with **Let agents publish links** and the default lifetime, is under Settings → Bridge & mobile →
 **Shared links** (`ShareSettings.svelte`). The store is `src/lib/bridge/shares.svelte.ts`
 (one replica per bridge, fed by `share/list` and `stream/share/changed`).
 

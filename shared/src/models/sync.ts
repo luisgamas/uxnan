@@ -17,6 +17,7 @@
  * `reset: true` that the client applies by replacing its replica.
  */
 import type { RelayEndpoint } from './relay.js';
+import type { ShareLifetimeDays } from './share.js';
 import type { Project } from './project.js';
 import type { Thread } from './thread.js';
 import type { ConnectionRoute, TrustedDevice } from './session.js';
@@ -58,6 +59,21 @@ export interface BridgeSettings {
    * for; people publish, list and revoke whatever it says.
    */
   agentSharing: boolean;
+  /**
+   * Keep the machine from idle-sleeping while an agent works on it — a turn
+   * the bridge drives, and an agent in a Uxnan Desktop terminal. On until a
+   * person turns it off, on any client or with `uxnan-bridge config set
+   * keepAwakeWhileWorking off`. The bridge holds the inhibitor for its own
+   * turns; the desktop holds one for its terminals while this says so.
+   */
+  keepAwakeWhileWorking: boolean;
+  /**
+   * How long a new shared link lives when whoever publishes it does not say
+   * (`share/create` without `expiresInMs`): a desktop, a phone, `uxnan-bridge
+   * share create` and the agents' `share_publish` all start from it. One of
+   * {@link SHARE_LIFETIME_DAYS}; `null` = until revoked. Defaults to 30 days.
+   */
+  shareLifetimeDays: ShareLifetimeDays;
 }
 
 export interface SettingsSetParams {
@@ -67,6 +83,10 @@ export interface SettingsSetParams {
   name?: string;
   /** Let agents publish shared links, or stop them. */
   agentSharing?: boolean;
+  /** Keep the machine awake while agents work, or let it sleep. */
+  keepAwakeWhileWorking?: boolean;
+  /** The lifetime a new shared link starts from (`null`: until revoked). */
+  shareLifetimeDays?: ShareLifetimeDays;
   /**
    * See `ActionAgeMs`: a change made offline and sent now, applied to each
    * setting only if nobody changed that setting later.

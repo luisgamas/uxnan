@@ -12,7 +12,8 @@
   //
   // The bridge does the work (`share/*`); this only asks it, through the share
   // replica of the bridge the artifact lives on.
-  import type { ShareSourceParams } from "$shared/models/share";
+  import { SHARE_LIFETIME_DAYS, type ShareLifetimeDays, type ShareSourceParams } from "$shared/models/share";
+  import { untrack } from "svelte";
   import * as Popover from "$lib/components/ui/popover";
   import { Button } from "$lib/components/ui/button";
   import { Segmented } from "$lib/components/ui/segmented";
@@ -22,13 +23,7 @@
   import CopyIcon from "@hugeicons/core-free-icons/Copy01Icon";
   import DownloadIcon from "@hugeicons/core-free-icons/Download01Icon";
   import { bridgeErrorText } from "$lib/bridge/client.svelte";
-  import {
-    DEFAULT_SHARE_EXPIRY,
-    SHARE_EXPIRY_DAYS,
-    shareExpiryLabel,
-    type ShareExpiryDays,
-    type ShareStore,
-  } from "$lib/bridge/shares.svelte";
+  import { shareExpiryLabel, type ShareStore } from "$lib/bridge/shares.svelte";
   import { REMOTE_ACCESS_ANCHOR } from "$lib/bridge/relay.svelte";
   import { openSettingsAt } from "$lib/settingsAnchor";
   import { clipboardWrite } from "$lib/clipboard";
@@ -60,12 +55,17 @@
 
   let open = $state(false);
   let busy = $state<"create" | "update" | "revoke" | "export" | null>(null);
-  let days = $state<ShareExpiryDays>(DEFAULT_SHARE_EXPIRY);
+  // Starts from the bridge's default lifetime (a shared setting) every time
+  // the popover opens; picking another here applies to this link only.
+  let days = $state<ShareLifetimeDays>(untrack(() => store.defaultLifetime));
+  $effect(() => {
+    if (open) days = untrack(() => store.defaultLifetime);
+  });
   const existing = $derived(source ? store.find(source) : undefined);
   const availability = $derived(store.availability);
   const label = $derived(i18n.t("share.action"));
 
-  const expiryOptions = SHARE_EXPIRY_DAYS.map((d) => ({
+  const expiryOptions = SHARE_LIFETIME_DAYS.map((d) => ({
     value: d === null ? "never" : String(d),
     label: d === null ? i18n.t("share.expiryNever") : i18n.t("share.expiryDays", { n: d }),
   }));
@@ -191,7 +191,7 @@
             label={i18n.t("share.expiryLabel")}
             value={days === null ? "never" : String(days)}
             options={expiryOptions}
-            onValueChange={(v) => (days = v === "never" ? null : (Number(v) as ShareExpiryDays))}
+            onValueChange={(v) => (days = v === "never" ? null : (Number(v) as ShareLifetimeDays))}
           />
         </div>
         <Button size="sm" class="w-full" disabled={busy !== null} onclick={create}>

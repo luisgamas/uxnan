@@ -78,10 +78,21 @@ void main() {
     expect(manager.list?.forView('b' * 32), link);
   });
 
+  test('until revoked is sent as such: absent would take the PC default',
+      () async {
+    bridge.list = shareListJson();
+    await manager.refresh();
+    await manager.shareView('b' * 32, expiresIn: null);
+    expect(bridge.requests.last.$2, {
+      'source': {'viewId': 'b' * 32},
+      'expiresInMs': null,
+    });
+  });
+
   test('a refusal comes back as the bridge wrote it', () async {
     bridge.refusals['share/create'] = 'Set up your relay first.';
     expect(
-      () => manager.shareView('b' * 32),
+      () => manager.shareView('b' * 32, expiresIn: null),
       throwsA(
         isA<RpcError>().having(
           (e) => e.message,

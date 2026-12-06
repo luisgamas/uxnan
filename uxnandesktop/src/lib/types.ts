@@ -230,8 +230,6 @@ export interface AppSettings {
   agentShellProfileId?: string | null;
   /** Notify when an agent goes idle while you're in another space. Default on. */
   agentNotifications?: boolean;
-  /** Keep the system awake while an agent is working (opt-in). Default off. */
-  preventSleep?: boolean;
   /** Name each agent session at launch for the CLIs that accept a caller-chosen
    *  id, so a tab is resumable from the moment the agent starts rather than only
    *  once a hook has reported one (see `agentSessionId.ts`). Default on. */
@@ -569,6 +567,10 @@ export interface SourceControlSettings {
   aiLanguage?: string;
   /** Extra free-form instructions appended to the description prompt. */
   aiInstructions?: string;
+  /** What "Fix with agent" does with its prompt: send it, starting the
+   *  workspace's default agent when no chat runs (`start`, the default), or
+   *  only type it into a new chat for the person to send (`prepare`). */
+  fixWithAgent?: FixWithAgent;
 }
 
 /** Left-sidebar grouping mode. Three questions, three views:
@@ -603,6 +605,9 @@ export type BrowserLinkPolicy = "internal" | "external" | "ask";
 /** Where the browser's address bar sends what is not an address (mirror of
  *  Rust `SearchEngine`; the URL templates live in `browserAddress.ts`). */
 export type SearchEngine = "google" | "duckduckgo" | "bing" | "brave" | "custom";
+
+/** What "Fix with agent" does with its prompt (mirror of Rust `FixWithAgent`). */
+export type FixWithAgent = "start" | "prepare";
 
 /** What the browser toolbar's ✕ does (mirror of Rust `BrowserCloseAction`):
  *  clear the page, go back to the home page, or close the browser and its dock. */
@@ -1978,7 +1983,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultAgentId: null,
   agentShellProfileId: null,
   agentNotifications: true,
-  preventSleep: false,
   pinAgentSessions: true,
   autoInstallHooks: true,
   language: "system",

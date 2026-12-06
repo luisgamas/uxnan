@@ -174,7 +174,7 @@ export interface StartBridgeOptions {
   recordChildProcesses?: boolean;
   /**
    * Keep the machine from idle-sleeping while a turn runs (power/keep-awake.ts),
-   * unless the config's `keepAwakeWhileWorking` is off. Only the long-running
+   * unless the shared setting `keepAwakeWhileWorking` is off. Only the long-running
    * daemon sets it: a test or a short command never holds the machine awake.
    */
   keepAwake?: boolean;
@@ -453,15 +453,22 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
   // While any turn runs, the machine may not idle-sleep under it.
   const keepAwake = new KeepAwake({
     logger,
-    enabled: options.keepAwake === true && config.keepAwakeWhileWorking,
+    enabled: options.keepAwake === true && settings.get().keepAwakeWhileWorking,
     ...(options.keepAwakeSpawn !== undefined ? { spawn: options.keepAwakeSpawn } : {}),
   });
+  // The shared setting, followed live: any client (or the CLI) turns it off or on.
+  settings.onChange(({ settings: next }) =>
+    keepAwake.setEnabled(options.keepAwake === true && next.keepAwakeWhileWorking),
+  );
   // Working-tree snapshots: one service (it serializes `checkpoints.json`),
   // and the turn checkpoints the manager takes around every turn it drives.
-  const checkpoints = new CheckpointService(state, {
-    maxPerProject: config.checkpointMaxPerProject,
-    ttlDays: config.checkpointTtlDays,
-  });
+  const checkpoints = new CheckpointService(
+    state,
+    { maxTurnsPerFolder: config.checkpointMaxTurnsPerFolder, ttlDays: config.checkpointTtlDays },
+    { now },
+  );
+  // What aged out while the bridge was stopped goes soon after it starts.
+  checkpoints.schedulePrune();
   const turnCheckpoints = new TurnCheckpoints({ checkpoints, store: threadStore, now, logger });
   const agentManager = new AgentManager({
     turnCheckpoints,
@@ -1128,6 +1135,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       limitContinuations.stop();
       await agentManager.stopAll();
       keepAwake.stop();
+      checkpoints.stop();
       if (childLedger) {
         recordChildrenIn(undefined);
         await childLedger.flush();

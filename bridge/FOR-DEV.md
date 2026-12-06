@@ -14,7 +14,7 @@ only a human can provide.)
 ## Status
 
 The bridge is **alpha-functional** on its primary path (LAN/Tailscale-direct,
-standalone). It builds clean and the suite is green (bridge 1478, shared 137, relay
+standalone). It builds clean and the suite is green (bridge 1488, shared 140, relay
 29). The **npm releases shipped** — `uxnan-bridge` is published to npm; releases
 publish to the **`latest`** dist-tag (`@uxnan/shared` pinned to the same version by
 the release workflow). Nothing below blocks LAN/Tailscale-direct use; the remaining
@@ -379,9 +379,12 @@ push validation (FOR-HUMAN).
   `turn/send` with the same `clientTurnId` answers with the turn it made.
 - **Keep awake** — while any turn runs, `uxnan-bridge start` holds an
   idle-sleep inhibitor (`caffeinate` on macOS, `systemd-inhibit` on Linux,
-  `SetThreadExecutionState` through PowerShell on Windows; config
-  `keepAwakeWhileWorking`, 2 h cap). Verified on macOS; the Linux and Windows
-  helpers are exercised only through an injected spawner.
+  `SetThreadExecutionState` through PowerShell on Windows; 2 h cap). Whether
+  to is the shared setting `keepAwakeWhileWorking` (on by default), followed
+  live; the phone and the desktop show the same switch, and the desktop
+  holds its own for its terminal agents while it is on. Verified on macOS;
+  the Linux and Windows helpers are exercised only through an injected
+  spawner.
 - **Push privacy** — a background push carries fixed text and opaque ids
   only, never the agent's words or what it asks.
 - **Durable global profile metrics** — the version-2 `metrics.json` ledger keeps

@@ -171,7 +171,12 @@ export interface AgentManagerOptions {
 
 /** What the manager tells turn checkpoints (see `TurnCheckpoints`). Never throw. */
 export interface TurnCheckpointHooks {
-  before(threadId: string, turnId: string, cwd: string | undefined): Promise<void>;
+  before(
+    threadId: string,
+    turnId: string,
+    cwd: string | undefined,
+    accessMode?: AccessMode,
+  ): Promise<void>;
   handOff(threadId: string, fromTurnId: string, toTurnId: string): Promise<void>;
   after(threadId: string, turnId: string): Promise<void>;
 }
@@ -1138,8 +1143,11 @@ export class AgentManager {
       this.#started.add(agentId);
     }
     // The folder as it is before the agent touches it — before this turn's
-    // attachments are written into it, too.
-    await this.#options.turnCheckpoints?.before(threadId, turnId, cwd);
+    // attachments are written into it, too. Taken before the turn is
+    // dispatched, never beside it (an early write would escape Undo); a turn
+    // in a mode that cannot write takes none.
+    const access = accessModeFor(adapter, options.accessMode);
+    await this.#options.turnCheckpoints?.before(threadId, turnId, cwd, access.accessMode);
 
     const resolved = await this.#resolveTurnText(adapter, turn, turnId);
     // A conversation that continues another (architecture/02a §5.8.21): the
@@ -1159,7 +1167,7 @@ export class AgentManager {
       ...(options.effort !== undefined ? { effort: options.effort } : {}),
       ...(options.options !== undefined ? { options: options.options } : {}),
       ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
-      ...accessModeFor(adapter, options.accessMode),
+      ...access,
       ...(prompt.command !== undefined ? { command: prompt.command } : {}),
       mcpServers: this.#mcpServersFor(options.desktopClient),
       recoverHistory: () => this.#recoverHistory(threadId, agentId),

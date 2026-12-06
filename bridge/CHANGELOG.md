@@ -13,9 +13,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   asleep in the middle of the agent's work. While any turn runs, `uxnan-bridge
   start` now holds an idle-sleep inhibitor (`caffeinate` on macOS,
   `systemd-inhibit` on Linux when installed, `SetThreadExecutionState` on
-  Windows) and lets go as soon as none does, or after 2 hours at most. Turn it
-  off with `keepAwakeWhileWorking: false`. Closing a laptop's lid still sleeps
-  it.
+  Windows) and lets go as soon as none does, or after 2 hours at most. It is
+  one **shared setting**, `BridgeSettings.keepAwakeWhileWorking` (on by
+  default): the phone and Uxnan Desktop show the same switch, Uxnan Desktop
+  follows it for the agents in its terminals, `uxnan-bridge config set
+  keepAwakeWhileWorking on|off` changes it, and a change applies at once —
+  turned off mid-turn the hold is released, turned on mid-turn it is taken.
+  Closing a laptop's lid still sleeps it.
+- **New shared links last 30 days unless someone picks otherwise.** One shared
+  setting, `BridgeSettings.shareLifetimeDays` (`1`, `7`, `30` or `null` for
+  until revoked; 30 by default), is where every publisher starts: the apps
+  preselect it, and `share/create` without `expiresInMs` — what
+  `uxnan-bridge share create` without `--expires` and an agent's
+  `share_publish` without `expiresInDays` send — takes it. Before, the CLI and
+  the agents' tool published links that never expired. `share/create` takes
+  `expiresInMs: null` for a link that lives until revoked. `uxnan-bridge
+  config set shareLifetimeDays 1|7|30|never` changes it.
 - **Every turn knows what it changed, and can be undone.** The bridge snapshots
   the conversation's git repository before each turn it drives and when the
   turn ends — every agent, since the bridge looks at the files — and keeps
@@ -24,7 +37,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   nothing) when one of them changed after the turn, or while an agent works in
   the same repository. A turn that changed nothing keeps no snapshots; a
   folder that is not a git repository, or a snapshot past 10 s, simply has no
-  changes. `stream/turn/updated` tells every client.
+  changes. A turn in `plan` mode, where the agent cannot write, takes no
+  snapshot at all. `stream/turn/updated` tells every client.
+  Retention keeps the **50 newest turns that changed files** per folder
+  (`checkpointMaxTurnsPerFolder`; a turn's two snapshots count as one) and
+  nothing older than **30 days** (`checkpointTtlDays`), pruned in the
+  background a few seconds after a turn ends and after start — never inside a
+  snapshot. Taking pruning off the snapshot path saves 13–14 ms per snapshot
+  at the old cap (median, 40 interleaved runs: 85 → 73 ms on a 50-file repo,
+  96 → 82 ms on a 2 578-file one, 165 → 152 ms on a 40 000-file one), and
+  `checkpoints.json` holds half as many records per folder. Pruned refs go in
+  one `git update-ref --stdin` per repository; with no reflog under
+  `refs/uxnan/`, their objects are unreachable and git's own housekeeping
+  collects them (the bridge never runs `gc` in your repository). The
+  before-snapshot stays sequential with the dispatch: the earliest agent write
+  measured came 2.2 s after `turn/send`, against a 60–165 ms snapshot, but
+  nothing guarantees that margin, and an Undo that misses a write is worse
+  than a fraction of a second.
 - **A turn that ends on a usage limit says so.** One classifier for every
   agent: Claude Code (`error: "rate_limit"`, `rate_limit_event`), Codex
   (`codexErrorInfo`) and OpenCode 2 (`provider.*` limit errors) name it in a
@@ -88,8 +117,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   temporary index with a copy of the real one, so git re-reads only files that
   changed: 9.2 s → 0.7 s on a 41 862-file repository, 0.40 s → 0.09 s on a
   2 449-file one. The service is one instance for the bridge, so concurrent
-  snapshots never lose a `checkpoints.json` record, and `checkpointMaxPerProject`
-  defaults to 200 (a turn that changed files keeps two).
+  snapshots never lose a `checkpoints.json` record. Retention is per turn
+  (`checkpointMaxTurnsPerFolder`, 50, and `checkpointTtlDays`, 30; see
+  *Every turn knows what it changed* above) — `checkpointMaxPerProject` is
+  gone.
 - **Codex resumes a thread without its history.** `thread/resume` now asks for
   `excludeTurns`: on a 20-turn thread the answer is 12 540 bytes instead of
   236 921 (codex-cli 0.172.0). The dead `effort` on `thread/start` (ignored by

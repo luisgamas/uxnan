@@ -7,6 +7,17 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- **Keep awake while agents work, on the PC's details.** The same switch
+  Uxnan Desktop shows — one setting the PC's bridge owns, on by default — so
+  the PC doesn't go to sleep on its own while an agent works on it, whether
+  the turn came from the phone, the desktop or a terminal. Shown while the PC
+  is connected, and only by a bridge that has it.
+- **New shared links last 30 days unless you pick otherwise.** The PC's
+  *Shared links* section gains **New links work for** (1, 7 or 30 days, or
+  until revoked) — the default every client, the bridge's command line and
+  agents start from — and the Share sheet starts from it. Picking "Always"
+  for one link now asks the bridge for exactly that.
+
 - **Connection details: why the phone can't reach a PC.** A new screen,
   opened from the PC's *Not connected* banner (*Connection details*) and from
   the PC's details, names the most likely cause — different networks with

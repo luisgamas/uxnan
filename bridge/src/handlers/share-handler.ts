@@ -17,7 +17,9 @@ export function registerShareHandlers(router: HandlerRouter): void {
   router.register('share/create', (p, ctx: BridgeContext) => {
     const params = asObject(p);
     const title = optionalString(p, 'title');
-    const expiresInMs = optionalNumber(p, 'expiresInMs');
+    // `null` keeps the link until revoked; absent takes the shared default
+    // lifetime (`BridgeSettings.shareLifetimeDays`).
+    const expiresInMs = params['expiresInMs'] === null ? null : optionalNumber(p, 'expiresInMs');
     return ctx.shares.create(
       {
         source: parseShareSource(params['source']),

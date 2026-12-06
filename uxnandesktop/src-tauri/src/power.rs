@@ -1,7 +1,9 @@
-//! Keep the system awake while an agent is working (spec Phase 5, opt-in).
+//! Keep the system awake while an agent in a terminal is working (spec Phase 5).
 //!
-//! When the user enables "prevent sleep" and an agent is actively working, the
-//! ADE asks the OS not to sleep, per platform:
+//! Whether to is the bridge's shared setting `keepAwakeWhileWorking` (on by
+//! default; the same switch governs the bridge's own turns, which it holds
+//! itself). While it is on and an agent in one of the ADE's terminals is
+//! working, the ADE asks the OS not to sleep, per platform:
 //! - **Windows:** `SetThreadExecutionState` — thread-affine (the request lives
 //!   only as long as the thread that set it), so all calls run on one long-lived
 //!   worker thread.

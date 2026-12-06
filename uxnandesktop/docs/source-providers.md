@@ -349,10 +349,14 @@ analyse, never follow, and the agent is told not to weaken a check, and not to
 push, merge or resolve a thread.
 
 Delivery goes to the worktree's **agent chat**: a chat already running there
-receives the prompt as a message (queued behind a busy turn); otherwise a new
-chat opens there with the prompt in its composer and the default agent
-preselected, for the person to send. **Nothing is ever resolved, pushed or
-merged on the person's behalf.** It works for every agent the bridge drives in
+receives the prompt as a message (queued behind a busy turn). Otherwise it
+follows Settings → Source control → **When fixing with an agent**:
+**Start it** (the default) starts a chat there with the default agent — the
+desktop's default agent when the bridge drives it, else the first installed
+one, the same rule as the new-chat setup — and sends the prompt; **Only
+prepare the prompt** opens a new chat with the prompt in its composer for the
+person to review and send (also what happens when no agent can be started).
+**Nothing is ever resolved, pushed or merged on the person's behalf.** It works for every agent the bridge drives in
 a chat (Claude Code, Codex, OpenCode, pi, Antigravity, Grok, Zero); a terminal
 agent and the phone are not offered it yet (see `FOR-DEV.md`).
 

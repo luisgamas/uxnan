@@ -80,6 +80,16 @@
 > `Turn.seq`; el emparejamiento de un telefono se hace desde Ajustes con el QR
 > del propio bridge en ejecucion; y la deteccion de agentes usa la tabla
 > compartida con el bridge (`shared/agent-locations.json`).
+>
+> **Ajustes compartidos sin bridge (2026-12).** Mantener el equipo despierto
+> mientras trabajan los agentes es un ajuste del bridge
+> (`BridgeSettings.keepAwakeWhileWorking`, `02a` §5.8.17): el desktop ya no
+> guarda uno propio, muestra el del bridge en Ajustes → Agentes y lo aplica a
+> los agentes de sus terminales (`power.rs`). Sin bridge (modo `off` o
+> desconectado) el interruptor aparece deshabilitado con el motivo, como el
+> acceso remoto, y las terminales siguen el ultimo valor recibido en la sesion
+> o el valor por defecto del ajuste (encendido). La duracion por defecto de un
+> enlace compartido (`shareLifetimeDays`) sigue la misma regla.
 
 > **Resumen ejecutivo (1.1.0):** el desktop ya es **cliente** del bridge sin
 > empaquetarlo (§3.5): se conecta a un bridge instalado por el usuario por

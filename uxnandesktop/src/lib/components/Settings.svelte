@@ -40,6 +40,8 @@
   import { diagnostics } from "$lib/state/diagnostics.svelte";
   import { usage } from "$lib/state/usage.svelte";
   import { chat } from "$lib/bridge/chat.svelte";
+  import { bridge, bridgeErrorText } from "$lib/bridge/client.svelte";
+  import { toast } from "$lib/toast";
   import type { UsageProvider } from "$lib/types";
   import * as Tabs from "$lib/components/ui/tabs";
   import ProviderUsageEditor from "./ProviderUsageEditor.svelte";
@@ -140,6 +142,20 @@
       void app.persistSettings();
     }, 400);
   }
+  // Keep-awake is the bridge's: a change goes to it, and comes back as the
+  // setting every client shows.
+  let keepAwakeSaving = $state(false);
+  async function setKeepAwake(on: boolean): Promise<void> {
+    keepAwakeSaving = true;
+    try {
+      await chat.setKeepAwake(on);
+    } catch (err) {
+      toast.error(bridgeErrorText(err));
+    } finally {
+      keepAwakeSaving = false;
+    }
+  }
+
   function persistNow() {
     clearTimeout(saveTimer);
     persistPending = false;
@@ -1068,11 +1084,23 @@
                   {/snippet}
                 </SettingsRow>
 
-                <SettingsRow label={i18n.t("settings.preventSleep")} description={i18n.t("settings.preventSleepDesc")}>
+                <!-- The bridge's shared setting (architecture/02a §5.8.17): the same
+                     switch the phone shows, governing the bridge's turns and this
+                     window's terminals. Without a bridge it cannot change, and
+                     says why — like Remote access. -->
+                <SettingsRow
+                  label={i18n.t("settings.keepAwake")}
+                  description={bridge.connected
+                    ? i18n.t("settings.keepAwakeDesc")
+                    : `${i18n.t("settings.keepAwakeDesc")} ${i18n.t("settings.keepAwakeNoBridge")}`}
+                  for="settings-keep-awake"
+                >
                   {#snippet control()}
                     <Switch
-                      checked={app.settings.preventSleep === true}
-                      onCheckedChange={(c) => { app.settings.preventSleep = c; persistNow(); }}
+                      id="settings-keep-awake"
+                      checked={chat.keepAwakeWhileWorking}
+                      disabled={!bridge.connected || keepAwakeSaving}
+                      onCheckedChange={(c) => void setKeepAwake(c)}
                     />
                   {/snippet}
                 </SettingsRow>

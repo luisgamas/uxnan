@@ -5594,8 +5594,10 @@ pub async fn agent_states(
 }
 
 /// Request (or release) keeping the system awake. The frontend calls this with
-/// `active = settings.preventSleep && (an agent is working)`; the backend
-/// auto-releases after 2 h regardless (see `power.rs`).
+/// `active = keepAwakeWhileWorking && (an agent in a terminal is working)`,
+/// where `keepAwakeWhileWorking` is the bridge's shared setting (on when no
+/// bridge is known); the backend auto-releases after 2 h regardless (see
+/// `power.rs`).
 #[tauri::command]
 pub async fn set_prevent_sleep(
     state: State<'_, AppState>,

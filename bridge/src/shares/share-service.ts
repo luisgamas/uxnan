@@ -26,6 +26,7 @@ import {
   isShareExpiry,
   isShareId,
   sealSharePayload,
+  shareLifetimeMs,
   shareLink,
   type RelayStatus,
   type ShareAvailability,
@@ -172,7 +173,11 @@ export class ShareService {
           `This PC already keeps ${SHARE_MAX_RECORDS} shared links. Revoke some first.`,
         );
       }
-      const expiresInMs = optionalExpiry(params.expiresInMs);
+      const expiresInMs = optionalExpiry(
+        params.expiresInMs === undefined
+          ? shareLifetimeMs(this.#o.settings.get().shareLifetimeDays)
+          : params.expiresInMs,
+      );
       const origin = this.#origin();
       const content = await readShareContent(params.source, this.#o.views, this.#o.bootstrap);
       const title = cleanTitle(params.title) ?? cleanTitle(content.defaultTitle) ?? 'Shared page';
@@ -458,8 +463,9 @@ function cleanTitle(value: string | undefined): string | undefined {
   return title ? Array.from(title).slice(0, SHARE_MAX_TITLE_LENGTH).join('') : undefined;
 }
 
-function optionalExpiry(value: number | undefined): number | undefined {
-  if (value === undefined) return undefined;
+/** A publish's expiry checked: `null` (or absent) keeps the link until revoked. */
+function optionalExpiry(value: number | null | undefined): number | undefined {
+  if (value === undefined || value === null) return undefined;
   if (!isShareExpiry(value)) {
     throw RpcError.invalidParams('expiresInMs must be whole milliseconds, from 1 s to 365 days');
   }

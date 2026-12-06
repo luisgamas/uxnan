@@ -10,6 +10,7 @@ import 'package:uxnan/domain/enums/client_kind.dart';
 import 'package:uxnan/domain/enums/connection_phase.dart';
 import 'package:uxnan/domain/value_objects/agent_session.dart';
 import 'package:uxnan/domain/value_objects/bridge_update.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/domain/value_objects/pending_action.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
 import 'package:uxnan/infrastructure/repositories/drift_bridge_replica_repository.dart';
@@ -101,7 +102,14 @@ void main() {
             'name': 'new',
             'cwd': params?['cwd'],
           },
-        'settings/set' => {'home': params?['home']},
+        'settings/set' => {
+            'home': params?['home'] ?? '/Users/me',
+            'keepAwakeWhileWorking': params?['keepAwakeWhileWorking'] ?? true,
+            'shareLifetimeDays':
+                params?.containsKey('shareLifetimeDays') ?? false
+                    ? params!['shareLifetimeDays']
+                    : 30,
+          },
         'bridge/update' => {
             'version': '0.0.28',
             'latestVersion': '0.0.29',
@@ -417,6 +425,67 @@ void main() {
     expect(calls.single.$1, 'settings/set');
     expect(calls.single.$2, {'home': '/work'});
     expect(await replica.homeStream.first, '/work');
+  });
+
+  group("the PC's keep-awake and default link lifetime", () {
+    test('a sync carries them; an older bridge without them offers neither',
+        () async {
+      answers.add({
+        ..._changes(),
+        'settings': {
+          'home': '/Users/me',
+          'keepAwakeWhileWorking': false,
+          'shareLifetimeDays': 7,
+        },
+      });
+      await replica.sync();
+      expect(
+        await replica.preferencesStream.first,
+        const PcPreferences(keepAwakeWhileWorking: false, shareLifetimeDays: 7),
+      );
+      answers.add(_changes(rev: 11));
+      await replica.sync();
+      expect(await replica.preferencesStream.first, isNull);
+    });
+
+    test('a settings update moves them', () async {
+      await replica.sync();
+      events.add(
+        const SettingsUpdatedEvent(
+          home: '/Users/me',
+          rev: 11,
+          preferences: PcPreferences(
+            keepAwakeWhileWorking: true,
+            shareLifetimeDays: null,
+          ),
+        ),
+      );
+      await _settle();
+      expect(
+        (await replica.preferencesStream.first)?.shareLifetimeDays,
+        isNull,
+      );
+      expect(
+        (await replica.preferencesStream.first)?.keepAwakeWhileWorking,
+        isTrue,
+      );
+    });
+
+    test('changing them asks the PC and shows its answer', () async {
+      await replica.setKeepAwake(enabled: false);
+      expect(calls.last.$1, 'settings/set');
+      expect(calls.last.$2, {'keepAwakeWhileWorking': false});
+      expect(
+        (await replica.preferencesStream.first)?.keepAwakeWhileWorking,
+        isFalse,
+      );
+      await replica.setShareLifetime(null);
+      expect(calls.last.$2, {'shareLifetimeDays': null});
+      expect(
+        (await replica.preferencesStream.first)?.shareLifetimeDays,
+        isNull,
+      );
+    });
   });
 
   test('forgetting a PC drops what was kept for it', () async {

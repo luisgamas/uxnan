@@ -1,6 +1,7 @@
 import 'package:uxnan/application/processors/domain_event.dart';
 import 'package:uxnan/domain/enums/git_action_phase_status.dart';
 import 'package:uxnan/domain/value_objects/message_content.dart';
+import 'package:uxnan/domain/value_objects/pc_preferences.dart';
 import 'package:uxnan/domain/value_objects/relay_endpoint.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
 import 'package:uxnan/domain/value_objects/thread_queue_state.dart';
@@ -232,6 +233,7 @@ class IncomingMessageProcessor {
       carriesRelay: carriesRelay,
       relay: relay,
       hosts: hostsOfSettings(settings),
+      preferences: PcPreferences.fromSettings(settings),
     );
   }
 
