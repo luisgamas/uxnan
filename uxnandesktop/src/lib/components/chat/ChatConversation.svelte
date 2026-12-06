@@ -67,6 +67,8 @@
   import { chat as chatTokens, icon, pane, text } from "$lib/design";
   import { railAnchors } from "$lib/bridge/railAnchors";
   import ChatScrollRail from "./ChatScrollRail.svelte";
+  import FindBar, { type FindCount, type FindOption } from "$lib/components/FindBar.svelte";
+  import { MAX_CHAT_MATCHES, clearMatches, findInElement, findPattern, firstBelow, markMatches } from "./chatFind";
   import { chatErrorText } from "./chatError";
   import { provideViewComposer } from "./viewComposer.svelte";
   import {
@@ -102,16 +104,32 @@
   // when it unmounts (a closed tab).
   const shownThread = untrack(() => threadId);
   const conversation = chat.open(shownThread);
-  onDestroy(() => chat.release(shownThread));
+  // This view, as the conversation counts who sees it: on screen until its
+  // pane's size says otherwise (a hidden tab has no height), so streamed text
+  // waits while it is behind another tab (see `Conversation.setOnScreen`).
+  const view = {};
+  conversation.setOnScreen(view, true);
+  onDestroy(() => {
+    conversation.forgetView(view);
+    chat.release(shownThread);
+  });
 
   // --- the composer's text ---------------------------------------------------
   // Kept as the tab's draft (persisted with the layout), a beat after typing
   // stops, so it survives switching tabs and closing the app.
   let draft = $state(untrack(() => tab.draft ?? ""));
-  provideViewComposer((text) => {
+  /** Add text to the draft, after what is there: a view's answer, a quoted
+   *  terminal selection. */
+  function quote(text: string) {
     const words = stripAttachmentMarkers(text);
     draft = draft ? `${draft}\n\n${words}` : words;
-  });
+  }
+  provideViewComposer(quote);
+  // How the rest of the app reaches this chat: the find shortcut and a
+  // terminal sending its selection here.
+  const handles = { find: () => void openFind(), quote };
+  terminals.registerChatController(untrack(() => tab.id), handles);
+  onDestroy(() => terminals.unregisterChatController(tab.id, handles));
   $effect(() => {
     const text = draft;
     const timer = setTimeout(() => (tab.draft = text || undefined), 300);
@@ -400,6 +418,118 @@
     return () => clearTimeout(timer);
   });
 
+  // --- find in the chat (see chatFind) ----------------------------------------
+  let findOpen = $state(false);
+  let findQuery = $state("");
+  let findOptions = $state<FindOption[]>([]);
+  let findRanges: Range[] = [];
+  let findActive = $state(-1);
+  let findTotal = $state(0);
+  let findBar = $state<ReturnType<typeof FindBar> | null>(null);
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
+  const findCount = $derived<FindCount | null>(
+    findQuery
+      ? { current: findActive + 1, total: findTotal, capped: findTotal >= MAX_CHAT_MATCHES }
+      : null,
+  );
+
+  async function openFind() {
+    // Every loaded turn is rendered while the bar is open, so it finds in all
+    // of them; the newest-turns window comes back once the tab is hidden.
+    windowStart = EVERYTHING;
+    findOpen = true;
+    await tick();
+    findBar?.focus();
+    refind(false);
+  }
+
+  function closeFind() {
+    clearTimeout(findTimer);
+    findOpen = false;
+    findRanges = [];
+    findActive = -1;
+    findTotal = 0;
+    clearMatches(view);
+    composer?.focus();
+  }
+
+  /** Search again (the query, the options or the timeline changed). The
+   *  current match stays the current one when it still exists. */
+  function refind(reveal: boolean) {
+    clearTimeout(findTimer);
+    const content = scroller?.firstElementChild;
+    const pattern = findPattern(findQuery, {
+      caseSensitive: findOptions.includes("case"),
+      wholeWord: findOptions.includes("word"),
+      regexp: findOptions.includes("regexp"),
+    });
+    const before = findRanges[findActive];
+    findRanges = content && pattern ? findInElement(content, pattern) : [];
+    findTotal = findRanges.length;
+    let kept = -1;
+    if (before) {
+      try {
+        kept = findRanges.findIndex((r) => r.compareBoundaryPoints(Range.START_TO_START, before) >= 0);
+      } catch {
+        // The old match's text is gone: start again from what is on screen.
+      }
+    }
+    findActive =
+      findRanges.length === 0
+        ? -1
+        : kept >= 0
+          ? kept
+          : firstBelow(findRanges, scroller?.getBoundingClientRect().top ?? 0);
+    showMatch(reveal);
+  }
+
+  function showMatch(reveal: boolean) {
+    markMatches(view, findRanges, findActive);
+    const range = findRanges[findActive];
+    if (!reveal || !range) return;
+    following = false;
+    const target = range.startContainer.parentElement;
+    target?.scrollIntoView({ block: "center" });
+  }
+
+  function stepFind(by: 1 | -1) {
+    if (findRanges.length === 0) return;
+    findActive = (findActive + by + findRanges.length) % findRanges.length;
+    showMatch(true);
+  }
+
+  function setFindQuery(query: string) {
+    findQuery = query;
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => {
+      findActive = -1;
+      refind(true);
+    }, 90);
+  }
+
+  function setFindOptions(options: FindOption[]) {
+    findOptions = options;
+    findActive = -1;
+    refind(true);
+  }
+
+  // While the bar is open the matches follow the timeline: a reply streaming
+  // in, older turns loaded, a work group opened.
+  $effect(() => {
+    const content = scroller?.firstElementChild;
+    if (!findOpen || !content) return;
+    const observer = new MutationObserver(() => {
+      clearTimeout(findTimer);
+      findTimer = setTimeout(() => refind(false), 200);
+    });
+    observer.observe(content, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  });
+  onDestroy(() => {
+    clearTimeout(findTimer);
+    clearMatches(view);
+  });
+
   /** Put the timeline where it belongs for its current size (see chatScroll). */
   function settle() {
     if (!scroller) return;
@@ -415,11 +545,15 @@
 
   // Settle whenever the pane or its content changes size: being shown after
   // loading hidden, the turns arriving, a reply streaming in, an image loading.
+  // The same size says whether this view is on screen at all.
   $effect(() => {
     const el = scroller;
     const content = el?.firstElementChild;
     if (!el || !content) return;
-    const ro = new ResizeObserver(settle);
+    const ro = new ResizeObserver(() => {
+      conversation.setOnScreen(view, el.clientHeight > 0);
+      settle();
+    });
     ro.observe(el);
     ro.observe(content);
     return () => ro.disconnect();
@@ -599,6 +733,24 @@
 
     <!-- Timeline -->
     <div class="relative min-h-0 flex-1">
+      {#if findOpen}
+        <div
+          class="absolute right-3 top-2 z-20 w-[min(30rem,calc(100%-1.5rem))] rounded-lg border border-border/60 bg-popover/95 p-1 shadow-md supports-backdrop-filter:backdrop-blur-xs"
+        >
+          <FindBar
+            bind:this={findBar}
+            query={findQuery}
+            options={findOptions}
+            count={findCount}
+            placeholder={i18n.t("chat.findPlaceholder")}
+            onquery={setFindQuery}
+            onoptions={setFindOptions}
+            onnext={() => stepFind(1)}
+            onprevious={() => stepFind(-1)}
+            onclose={closeFind}
+          />
+        </div>
+      {/if}
       <div bind:this={scroller} onscroll={onScroll} class="uxnan-scroll h-full overflow-y-auto">
         <div class={cn(chatTokens.column, "flex flex-col gap-5 py-5")}>
           {#if conversation.loadingOlder}
@@ -632,7 +784,7 @@
           {/if}
 
           {#each rendered as turn (turn.id)}
-            <div data-turn-id={turn.id}>
+            <div data-turn-id={turn.id} class={cn(turn.id !== conversation.activeTurnId && "chat-turn-settled")}>
               <ChatTurnView {turn} {threadId} {cwd} {conversation} joinedRun={joined.has(turn.id)} />
             </div>
           {/each}

@@ -483,6 +483,54 @@ export class Conversation {
   #buffered: { kind: 'text' | 'thinking'; turnId: string; messageId: string; delta: string }[] = [];
   #flushTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // --- where it is seen ------------------------------------------------------
+  // A chat tab stays mounted while another tab or workspace is in front
+  // (`display: none`). Streamed text applied there re-parses Markdown and
+  // rewrites DOM nobody can see, a few times a second for as long as the agent
+  // writes. So each view says whether it is on screen, and while none is the
+  // streamed text waits here, whole, with no timer — it lands in one go the
+  // moment a view shows again. Every other event (a block, a turn ending, the
+  // queue, an approval) still lands at once, the buffer first, so state and
+  // order stay exactly as if it had been shown all along.
+
+  /** Each mounted view of this conversation, and whether it is on screen. */
+  readonly #views = new Map<object, boolean>();
+
+  /** Views are mounted and none of them is on screen. A conversation nobody
+   *  has said anything about (no view yet) counts as seen. */
+  get hidden(): boolean {
+    if (this.#views.size === 0) return false;
+    for (const onScreen of this.#views.values()) if (onScreen) return false;
+    return true;
+  }
+
+  /** A view of this conversation is — or stopped being — on screen. Views
+   *  report on every size change; only a change of `hidden` acts. */
+  setOnScreen(view: object, onScreen: boolean): void {
+    const was = this.hidden;
+    this.#views.set(view, onScreen);
+    this.#followVisibility(was);
+  }
+
+  /** A view of this conversation is gone. */
+  forgetView(view: object): void {
+    const was = this.hidden;
+    this.#views.delete(view);
+    this.#followVisibility(was);
+  }
+
+  #followVisibility(wasHidden: boolean): void {
+    const hidden = this.hidden;
+    if (hidden === wasHidden) return;
+    if (!hidden) {
+      // Shown again: everything that waited lands in one go.
+      this.flush();
+    } else if (this.#flushTimer !== null) {
+      clearTimeout(this.#flushTimer);
+      this.#flushTimer = null;
+    }
+  }
+
   #buffer(kind: 'text' | 'thinking', params: MessageDeltaParams | ThinkingDeltaParams): void {
     const last = this.#buffered[this.#buffered.length - 1];
     if (last && last.kind === kind && last.turnId === params.turnId && last.messageId === params.messageId) {
@@ -490,7 +538,7 @@ export class Conversation {
     } else {
       this.#buffered.push({ kind, turnId: params.turnId, messageId: params.messageId, delta: params.delta });
     }
-    if (this.#flushTimer !== null) return;
+    if (this.#flushTimer !== null || this.hidden) return;
     const live = this.#find(params.turnId);
     const shown = live ? assistantOf(live)?.content : undefined;
     const length = typeof shown === 'string' ? shown.length : 0;

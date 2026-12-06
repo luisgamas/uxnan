@@ -23,6 +23,7 @@ import { isLocalTarget, LOCAL_TARGET, sshHostId, type TargetId } from '$lib/targ
 import { registerExternalChangeNotifier } from '$lib/state/externalChangeRegistry';
 import { registerFlush } from '$lib/state/flushRegistry';
 import { disposeInstance, serializeInstance, setParkedExitHandler } from '$lib/terminal/instances';
+import { quoteTerminalSelection } from '$lib/terminal/selectionQuote';
 import { repairedSession, resumeCommand, type CapturedAgentSession } from '$lib/agentResume';
 import { renewPendingSession } from '$lib/agentSessionId';
 import { conversationTitles } from '$lib/state/conversationTitles.svelte';
@@ -662,6 +663,18 @@ export interface TermController {
   /** Respawn this pane's shell in place, keeping the xterm and its scrollback.
    *  `resume` re-arms the one-shot launch (an agent's resume command). */
   restart: (resume?: { command: string; execute?: boolean }) => Promise<void>;
+  /** Open (or focus) the terminal's find bar. */
+  find: () => void;
+  /** The text selected in the terminal (`""` when nothing is). */
+  selection: () => string;
+}
+
+/** A mounted chat tab's handles: its find bar (a conversation has one; a chat
+ *  still choosing its agent has nothing to search) and its composer. */
+export interface ChatController {
+  find?: () => void;
+  /** Add text to the composer's draft, after what is already there. */
+  quote: (text: string) => void;
 }
 
 class TerminalStore {
@@ -679,6 +692,7 @@ class TerminalStore {
   /** See [`mountedWorkspaceKeys`]. Seeded by `restore`, grown by `setWorkspace`. */
   private mountedKeys = $state<string[]>([GLOBAL_WORKSPACE]);
   private controllers = new Map<string, TermController>();
+  private chatControllers = new Map<string, ChatController>();
   /** Per-tab live state for `file` tabs, keyed by tab id (kept out of the
    *  serialized tree so typing never churns the persisted layout). */
   private fileStates = new Map<string, FileEditorState>();
@@ -2261,6 +2275,59 @@ class TerminalStore {
   }
   controller(ptyId: string): TermController | undefined {
     return this.controllers.get(ptyId);
+  }
+  registerChatController(tabId: string, controller: ChatController): void {
+    this.chatControllers.set(tabId, controller);
+  }
+  unregisterChatController(tabId: string, controller: ChatController): void {
+    // A remount may register its replacement before the old one goes.
+    if (this.chatControllers.get(tabId) === controller) this.chatControllers.delete(tabId);
+  }
+  chatController(tabId: string): ChatController | undefined {
+    return this.chatControllers.get(tabId);
+  }
+
+  /**
+   * Quote a terminal's selection into a chat of the same workspace: the one
+   * used most recently there, or a new chat in the terminal's folder when the
+   * workspace has none. The chat is brought forward with the quote at the end
+   * of its draft. `false` when the terminal has nothing selected.
+   */
+  sendSelectionToChat(ptyId: string): boolean {
+    const quote = quoteTerminalSelection(this.controller(ptyId)?.selection() ?? '');
+    if (!quote) return false;
+    const workspace = this.workspaceOfTab(ptyId) ?? this.activeWorkspace;
+    const tree = this.workspaces[workspace];
+    const source = tree ? [...allTabs(tree)].find((t) => t.id === ptyId) : undefined;
+    const chats = tree ? [...allTabs(tree)].filter((t): t is ChatTab => t.kind === 'chat') : [];
+    const rank = (t: ChatTab) => {
+      const i = this.mru.indexOf(t.id);
+      return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    let chat: ChatTab | undefined = chats.sort((a, b) => rank(a) - rank(b))[0];
+    if (!chat) {
+      const where = parseWorkspaceKey(workspace);
+      const cwd = source?.kind === 'terminal' && source.cwd ? source.cwd : where.path;
+      const id = this.openChat({
+        cwd,
+        ...(isLocalTarget(where.target) ? {} : { target: where.target }),
+        workspace,
+      });
+      chat = [...allTabs(this.workspaces[workspace]!)].find((t): t is ChatTab => t.id === id && t.kind === 'chat');
+      if (!chat) return false;
+    }
+    this.revealTab(workspace, chat.id);
+    const controller = this.chatController(chat.id);
+    if (controller) controller.quote(quote);
+    else chat.draft = chat.draft ? `${chat.draft}\n\n${quote}` : quote;
+    return true;
+  }
+
+  /** The id of the tab the active region shows, whatever its kind. */
+  activeTabId(): string | null {
+    if (!this.root) return null;
+    const group = findGroup(this.root, this.activeGroupId) ?? firstGroup(this.root);
+    return group?.activeTabId ?? null;
   }
 }
 

@@ -143,12 +143,20 @@
 {#snippet timeline(list: TimelineItem[], live: boolean)}
   {#each list as item, i (i)}
     {#if item.kind === "text"}
+      {@const chunks = splitStreamingMarkdown(item.text)}
       <!-- One MarkdownView per settled chunk: a chunk that did not change keeps
            its parsed document and DOM, so a streamed update re-renders only the
-           chunk still being written (`streamingMarkdown.ts`). -->
-      <div class={cn(text.body, chat.prose, live && "chat-streaming")}>
-        {#each splitStreamingMarkdown(item.text) as chunk, ci (ci)}
-          <MarkdownView source={chunk} baseDir={cwd} inline onopenfile={openFile} />
+           chunk still being written (`streamingMarkdown.ts`) — and that one,
+           the reply's growing tail, is parsed and highlighted as live. -->
+      <div class={cn(text.body, chat.prose, live && "chat-streaming")} data-chat-find="">
+        {#each chunks as chunk, ci (ci)}
+          <MarkdownView
+            source={chunk}
+            baseDir={cwd}
+            inline
+            live={live && i === list.length - 1 && ci === chunks.length - 1}
+            onopenfile={openFile}
+          />
         {/each}
       </div>
     {:else if item.kind === "work"}

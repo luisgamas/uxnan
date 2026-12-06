@@ -362,3 +362,21 @@ describe("GFM bare autolinks", () => {
     }
   });
 });
+
+describe("renderMarkdown's cache", () => {
+  it("parses a settled document once and hands the same tree back", () => {
+    const source = "# Cached\n\nA paragraph with `code`.\n";
+    const first = renderMarkdown(source);
+    expect(renderMarkdown(source)).toBe(first);
+  });
+
+  it("never keeps a transient source, a reply still being written", () => {
+    const source = "Still streaming, a little more each time";
+    const first = renderMarkdown(source, { transient: true });
+    const again = renderMarkdown(source, { transient: true });
+    expect(again).not.toBe(first);
+    expect(again).toEqual(first);
+    // Not left behind for a later settled read either.
+    expect(renderMarkdown(source)).not.toBe(again);
+  });
+});

@@ -69,3 +69,64 @@ describe('chat tabs', () => {
     expect(tabDisplayTitle(tab)).toBe('Renamed on the phone');
   });
 });
+
+describe('a terminal selection sent to chat', () => {
+  function terminalWith(selection: string): string {
+    const id = terminals.create({ cwd: '/repo' });
+    terminals.registerController(id, {
+      copy: () => {},
+      paste: async () => {},
+      hasSelection: () => selection.length > 0,
+      focus: () => {},
+      clear: () => {},
+      restart: async () => {},
+      find: () => {},
+      selection: () => selection,
+    });
+    return id;
+  }
+
+  it('quotes it into the chat used most recently, through its composer', () => {
+    const older = terminals.openChat({ cwd: '/repo', threadId: 'th-a' });
+    const newer = terminals.openChat({ cwd: '/repo', threadId: 'th-b' });
+    const quoted: string[] = [];
+    terminals.registerChatController(newer, { quote: (text) => quoted.push(text) });
+    const term = terminalWith('$ npm test\nok  ');
+    expect(terminals.sendSelectionToChat(term)).toBe(true);
+    expect(quoted).toEqual(['```text\n$ npm test\nok\n```']);
+    expect(terminals.activeTabId()).toBe(newer);
+    expect(chatTabs().find((t) => t.id === older)?.draft).toBeUndefined();
+  });
+
+  it('opens a chat in the terminal folder when the workspace has none, with the quote as its draft', () => {
+    const term = terminalWith('error: boom');
+    expect(terminals.sendSelectionToChat(term)).toBe(true);
+    const [tab] = chatTabs();
+    expect(tab).toMatchObject({ cwd: '/repo', draft: '```text\nerror: boom\n```' });
+    expect(terminals.activeTabId()).toBe(tab!.id);
+  });
+
+  it('does nothing without a selection', () => {
+    const term = terminalWith('');
+    expect(terminals.sendSelectionToChat(term)).toBe(false);
+    expect(chatTabs()).toHaveLength(0);
+  });
+});
+
+describe('the find shortcut', () => {
+  it('opens the find bar of the chat the active region shows', async () => {
+    const { runAppAction } = await import('$lib/keyboard/run');
+    const id = terminals.openChat({ cwd: '/repo', threadId: 'th-find' });
+    let opened = 0;
+    terminals.registerChatController(id, { find: () => (opened += 1), quote: () => {} });
+    expect(runAppAction('findInPane')).toBe(true);
+    expect(opened).toBe(1);
+  });
+
+  it('lets the key go on where there is nothing to search', async () => {
+    const { runAppAction } = await import('$lib/keyboard/run');
+    const id = terminals.openChat({ cwd: '/repo' });
+    terminals.registerChatController(id, { quote: () => {} });
+    expect(runAppAction('findInPane')).toBe(false);
+  });
+});

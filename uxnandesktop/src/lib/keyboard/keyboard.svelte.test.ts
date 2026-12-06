@@ -4,6 +4,7 @@ import { app } from "$lib/state/app.svelte";
 import {
   actionForChord,
   handleWindowKey,
+  isDefaultBinding,
   nativeCommands,
   resolveBinding,
   resolveTerminalPolicy,
@@ -39,6 +40,20 @@ describe("the person's bindings", () => {
     app.settings.keybindings = { toggleRightSidebar: "Shift+Ctrl+j" };
     expect(resolveBinding("toggleRightSidebar")).toBe("Mod+Shift+J");
     expect(actionForChord("Mod+Shift+J")).toBe("toggleRightSidebar");
+  });
+
+  it("knows when an action is as shipped, including a per-platform default", () => {
+    // focusSplitNext's default is `{ mac, other }`: comparing the raw default
+    // against the resolved chord used to keep its Reset enabled forever.
+    expect(isDefaultBinding("focusSplitNext")).toBe(true);
+    expect(isDefaultBinding("toggleRightSidebar")).toBe(true);
+    expect(isDefaultBinding("sleepWorkspace")).toBe(true);
+    app.settings.keybindings = { focusSplitNext: "Alt+ArrowRight", toggleRightSidebar: "Mod+Shift+J" };
+    expect(isDefaultBinding("focusSplitNext")).toBe(true); // the default, written out
+    expect(isDefaultBinding("toggleRightSidebar")).toBe(false);
+    app.settings.keybindings = {};
+    app.settings.terminalKeyPolicy = { focusSplitNext: "terminal" };
+    expect(isDefaultBinding("focusSplitNext")).toBe(false); // Reset clears the policy too
   });
 
   it("yields the shell's chords in a terminal unless the person chose", () => {

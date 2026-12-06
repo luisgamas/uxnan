@@ -289,6 +289,30 @@ export const KEY_ACTIONS: KeyAction[] = [
     terminal: "terminal",
   },
   {
+    // Find in the focused terminal or chat. The editor's own keymap answers
+    // Mod+F first while it has focus. Off macOS Ctrl+F is the shell's
+    // forward-char, so there the key stays the shell's unless the person
+    // chooses otherwise.
+    id: "findInPane",
+    labelKey: "shortcuts.findInPane",
+    descKey: "shortcuts.findInPaneDesc",
+    category: "general",
+    default: "Mod+F",
+    scope: "focused",
+    terminal: "terminal",
+  },
+  {
+    // Quote a terminal's selection into its workspace's chat. Acts only when
+    // the focused terminal has a selection; otherwise the key goes on.
+    id: "sendSelectionToChat",
+    labelKey: "shortcuts.sendSelectionToChat",
+    descKey: "shortcuts.sendSelectionToChatDesc",
+    category: "terminal",
+    default: "Mod+Shift+L",
+    scope: "focused",
+    terminal: "app",
+  },
+  {
     id: "saveFile",
     labelKey: "shortcuts.saveFile",
     descKey: "shortcuts.saveFileDesc",

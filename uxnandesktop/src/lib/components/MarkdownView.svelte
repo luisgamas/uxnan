@@ -13,7 +13,7 @@
     type MdHtmlNode,
     type MdInline,
   } from "$lib/markdown";
-  import { highlightMarkdownCode } from "$lib/markdownHighlight";
+  import { highlightLiveCode, highlightMarkdownCode } from "$lib/markdownHighlight";
   import { resolvePreviewAssetPath } from "$lib/filePreview";
   import { imageFetchDataUrl, openExternal } from "$lib/api";
   import { readDataUrlOn } from "$lib/fsRouter";
@@ -37,6 +37,7 @@
     target = LOCAL_TARGET,
     inline = false,
     quiet = false,
+    live = false,
     onopenfile,
   }: {
     source: string;
@@ -49,10 +50,15 @@
     /** With `inline`: secondary text inside a log (an agent's thought among its
      *  steps) — the log rows' size and muted foreground, not body prose. */
     quiet?: boolean;
+    /** The source is the tail of a reply still streaming: it grows at its end
+     *  on every update, so it is parsed without caching each state and its
+     *  open code block is highlighted incrementally (`highlightLiveCode`). */
+    live?: boolean;
     onopenfile?: (path: string) => void;
   } = $props();
 
-  const blocks = $derived(renderMarkdown(source));
+  const blocks = $derived(renderMarkdown(source, { transient: live }));
+  const highlight = $derived(live ? highlightLiveCode : highlightMarkdownCode);
   let scrollHost = $state<HTMLElement | null>(null);
 
   // --- image resolution ------------------------------------------------------
@@ -191,6 +197,8 @@
         onclick={(e) => onLinkClick(e, n.href)}>{@render inlineRun(n.children)}</a
       >{:else if n.type === "image"}<img
         class="md-img"
+        loading="lazy"
+        decoding="async"
         src={imgSrc(n.src)}
         alt={n.alt}
         title={n.title ?? undefined}
@@ -211,6 +219,8 @@
       {#if src}
         <img
           class="md-html-img"
+          loading="lazy"
+          decoding="async"
           {src}
           alt={n.attrs.alt ?? ""}
           title={n.attrs.title ?? undefined}
@@ -290,7 +300,7 @@
         </ul>
       {/if}
     {:else if b.type === "codeBlock"}
-      <pre class="md-pre uxnan-scroll"><code>{#each highlightMarkdownCode(b.value, b.lang) as run}<span class={run.classes || undefined}>{run.text}</span>{/each}</code></pre>
+      <pre class="md-pre uxnan-scroll"><code>{#each highlight(b.value, b.lang) as run}<span class={run.classes || undefined}>{run.text}</span>{/each}</code></pre>
     {:else if b.type === "table"}
       <div class="md-table-wrap uxnan-scroll">
         <table class="md-table">

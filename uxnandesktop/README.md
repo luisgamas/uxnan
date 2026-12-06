@@ -128,7 +128,9 @@ available today are:
   ability to move tabs across panes, `Ctrl+Tab` MRU cycling, hardware-accelerated
   WebGL rendering with DOM fallback, and configurable scrollback (Settings →
   Terminal) that survives recreating a pane — built on `portable-pty` and
-  xterm.js.
+  xterm.js. Find in a terminal (`⌘F`, with case, whole-word and regex), a
+  button back to the bottom when you scrolled up, and *Send selection to chat*
+  to quote a terminal's output into the workspace's chat.
 - **Chats with the bridge's agents, next to your terminals.** The installer
   carries the bridge — Node included — and sets it up as your service on the
   first launch, or uses one you already installed
@@ -137,7 +139,8 @@ available today are:
   the same conversation Uxnan Mobile shows, live in both. The **Bridge** window,
   one click from the sidebar, shows the bridge's state, updates it and draws the
   pairing QR; Settings → Bridge & mobile also sets it up or removes it and lists every paired
-  phone to rename or unpair. Agent views render inline in a lazy sandboxed frame
+  phone to rename or unpair. Find in a chat (`⌘F`) marks every match in the
+  loaded conversation. Agent views render inline in a lazy sandboxed frame
   with annotations and draft insertion ([chat tabs & the bridge](./docs/chat.md),
   [agent views](./docs/agent-views.md)).
 - **From a terminal to a chat, and back.** A terminal running an agent holds its

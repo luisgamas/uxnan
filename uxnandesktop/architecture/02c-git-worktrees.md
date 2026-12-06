@@ -469,6 +469,20 @@ Todas las operaciones git pasan por un **módulo centralizado en el backend Rust
 
 - **Async con Tokio**: Todas las operaciones git se ejecutan en un runtime async para no bloquear ni el backend ni el frontend. Las operaciones pesadas (fetch, clone) corren en threads dedicados del pool de Tokio.
 
+- **Entorno de todo git que corre la app**: un solo constructor (`git_command`
+  en `workspace-engine/src/git.rs`, usado tambien por las automatizaciones)
+  pone `GIT_OPTIONAL_LOCKS=0` — el `git status` de fondo no reescribe el index
+  ni toma `index.lock` mientras un agente hace commit en el mismo worktree; lo
+  que debe bloquear (stage, commit) sigue bloqueando — y `GIT_TERMINAL_PROMPT=0`
+  — nada de esto tiene una terminal donde contestar usuario/contraseña, asi que
+  git falla en el acto en vez de esperar para siempre (los *credential helpers*
+  siguen respondiendo). En WSL viajan con `env`, porque una variable de Windows
+  no cruza a la distro.
+- **Limite de tiempo en operaciones de red**: `fetch`, `pull` y el borrado de una
+  rama remota se matan a los 120 s, `push` a los 600 s (`git_network`), con un
+  error que lo dice; antes, un remoto que no contestaba dejaba la llamada — y el
+  boton — colgados.
+
 - **Reintentos con backoff exponencial**: Para operaciones de red (fetch, push), reintentos con espera exponencial ante errores transitorios (502, 503, timeout).
 
 - **Protección de idempotencia**: Las operaciones mutativas (POST, PUT, DELETE en APIs remotas) NO se reintentan para evitar duplicados.
@@ -949,7 +963,7 @@ en lugar de abrir un diff aparte, y el diff se lee de git **una sola vez**. Vist
 | Comando | Descripción |
 |---|---|
 | `fs_list_dir(path)` | Lista un nivel de directorio (carpetas primero, luego archivos; `.git` oculto). |
-| `fs_read_file(path)` | Lee un archivo de texto para el editor (flags `binary` / `tooLarge`). |
+| `fs_read_file(path)` | Lee un archivo de texto para el editor (flags `binary` / `tooLarge`). Como `fs_read_data_url` y la lectura de adjuntos, rechaza lo que no es un archivo regular (una FIFO, un socket o un dispositivo bloquearian un worker para siempre). |
 | `fs_read_data_url(path)` | Reads a local image or PDF into a preview `data:<mime>;base64,…` URL (extension + signature sniffing, 25 MiB cap, all other formats rejected). |
 | `fs_write_file(path, content)` | Sobrescribe un archivo (atómico: temp + rename). |
 | `ssh_fs_list` / `ssh_fs_read` / `ssh_fs_read_data_url` / `ssh_fs_write` | Los mismos cuatro sobre un host, por SFTP (`02g` §5.10). `ssh_fs_read_data_url` pregunta el tamaño antes de traer los bytes; `ssh_fs_write` escribe en el sitio y lleva `TargetExpectation`. |

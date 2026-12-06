@@ -23,6 +23,17 @@ export function resolveBinding(id: string): string {
   return action ? normalizeChord(defaultChordOf(action, isMac)) : "";
 }
 
+/** Whether an action is as shipped: its chord is this platform's default and
+ *  no terminal-focus policy was chosen for it — what "Reset" would restore.
+ *  Compares the *resolved* chord, so a `{ mac, other }` default counts too. */
+export function isDefaultBinding(id: string): boolean {
+  const action = actionById(id);
+  if (!action) return true;
+  const policy = app.settings.terminalKeyPolicy?.[id];
+  if (policy === "app" || policy === "terminal") return false;
+  return resolveBinding(id) === normalizeChord(defaultChordOf(action, isMac));
+}
+
 /** The action bound to a chord, or null. */
 export function actionForChord(chord: string | null): string | null {
   if (!chord) return null;

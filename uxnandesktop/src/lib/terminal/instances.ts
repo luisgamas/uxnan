@@ -30,6 +30,7 @@ import { listen } from '@tauri-apps/api/event';
 import { Terminal, type ITerminalOptions } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SerializeAddon } from '@xterm/addon-serialize';
+import { SearchAddon } from '@xterm/addon-search';
 import { LigaturesAddon } from '@xterm/addon-ligatures';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import type { WebglAddon } from '@xterm/addon-webgl';
@@ -115,6 +116,9 @@ export interface TerminalInstance {
    *  sound by construction: it emits cell contents and attributes, never a
    *  mid-escape stream and never device queries. */
   readonly serializer: SerializeAddon;
+  /** Find in the buffer (the pane's find bar). On the instance, like every
+   *  addon, so a moved pane keeps its matches and the bar's place. */
+  readonly search: SearchAddon;
   /** Kitty/CSI-u keyboard protocol state — negotiated by apps in the PTY, so it
    *  must survive remounts with the instance. */
   readonly kbd: KeyboardProtocol;
@@ -157,6 +161,9 @@ export interface TerminalInstance {
 }
 
 const registry = new Map<string, TerminalInstance>();
+
+/** How many matches the find bar marks; past it the count reads "1000+". */
+export const FIND_HIGHLIGHT_LIMIT = 1000;
 
 /** Told when a PTY ends while its pane is parked (its workspace unmounted).
  *
@@ -618,11 +625,16 @@ async function createInstance(
     // value is user-configurable (Settings → Terminal, passed in via
     // `opts.options.scrollback`); the fallback covers callers that don't set it.
     scrollback: opts.options.scrollback ?? DEFAULT_TERMINAL_SCROLLBACK,
+    // The find bar marks every match through xterm's decoration API, which
+    // xterm still files under its proposed API.
+    allowProposedApi: true,
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
   const serializer = new SerializeAddon();
   term.loadAddon(serializer);
+  const search = new SearchAddon({ highlightLimit: FIND_HIGHLIGHT_LIMIT });
+  term.loadAddon(search);
   term.open(wrapper);
 
   // Ligatures are loaded BEFORE the WebGL renderer, on purpose. xterm bakes its
@@ -662,6 +674,7 @@ async function createInstance(
     term,
     fit,
     serializer,
+    search,
     kbd: new KeyboardProtocol(),
     wrapper,
     spec: opts.spec,

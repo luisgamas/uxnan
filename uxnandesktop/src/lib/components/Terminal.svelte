@@ -38,8 +38,14 @@
   import { terminalKeyboard } from "$lib/state/terminalKeyboard.svelte";
   import { agentStatus } from "$lib/state/agentStatus.svelte";
   import { resourceMode } from "$lib/state/resourceMode.svelte";
-  import { control, focus } from "$lib/design";
+  import { control, focus, icon } from "$lib/design";
   import { cn } from "$lib/utils";
+  import { Button } from "$lib/components/ui/button";
+  import { Icon } from "$lib/components/ui/icon";
+  import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+  import FindBar, { type FindCount, type FindOption } from "./FindBar.svelte";
+  import { findDecorations } from "$lib/terminal/findDecorations";
+  import type { ISearchOptions } from "@xterm/addon-search";
 
   // This component is the VIEW of a terminal: it adopts the persistent xterm
   // instance for `id` (see `$lib/terminal/instances`), parents its element into
@@ -104,6 +110,8 @@
   // Debounced hand-off of a hidden pane's renderer to the retention budget
   // (`rendererHidden`), so a rapid tab flick doesn't churn it.
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  // This mount's subscriptions on the instance (find results, scrolling).
+  let disposeViewSubs: (() => void) | undefined;
 
   // --- Copy / paste --------------------------------------------------------
   function copySelection() {
@@ -115,6 +123,105 @@
     if (text) term?.paste(text); // fires onData → pty_write
   }
   const hasSelection = () => !!term?.getSelection();
+
+  // --- Find in the buffer ----------------------------------------------------
+  // xterm's search addon (on the instance) does the searching and marks every
+  // match; this is the bar. Typing searches as you go, a beat after the last
+  // key, from where the last match was.
+  let findOpen = $state(false);
+  let findQuery = $state("");
+  let findOptions = $state<FindOption[]>([]);
+  let findCount = $state<FindCount | null>(null);
+  let findBar = $state<ReturnType<typeof FindBar> | null>(null);
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
+  const FIND_DEBOUNCE_MS = 90;
+
+  function searchOptions(incremental: boolean): ISearchOptions {
+    return {
+      caseSensitive: findOptions.includes("case"),
+      wholeWord: findOptions.includes("word"),
+      regex: findOptions.includes("regexp"),
+      incremental,
+      decorations: findDecorations(termOpts.theme),
+    };
+  }
+
+  function runFind(direction: "next" | "previous", incremental = false) {
+    clearTimeout(findTimer);
+    if (!inst) return;
+    if (!findQuery) {
+      inst.search.clearDecorations();
+      findCount = null;
+      return;
+    }
+    try {
+      const found =
+        direction === "next"
+          ? inst.search.findNext(findQuery, searchOptions(incremental))
+          : inst.search.findPrevious(findQuery, searchOptions(false));
+      if (!found) findCount = { current: 0, total: 0 };
+    } catch {
+      // An unfinished regular expression: nothing matches it yet.
+      inst.search.clearDecorations();
+      findCount = { current: 0, total: 0 };
+    }
+  }
+
+  async function openFind() {
+    // A one-line selection is what the person most likely wants to find.
+    const selected = term?.getSelection() ?? "";
+    if (selected && !selected.includes("\n") && selected.length <= 200) findQuery = selected;
+    findOpen = true;
+    await tick();
+    findBar?.focus();
+    if (findQuery) runFind("next", true);
+  }
+
+  function closeFind() {
+    clearTimeout(findTimer);
+    findOpen = false;
+    findCount = null;
+    inst?.search.clearDecorations();
+    term?.focus();
+  }
+
+  function setFindQuery(query: string) {
+    findQuery = query;
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => runFind("next", true), FIND_DEBOUNCE_MS);
+  }
+
+  function setFindOptions(options: FindOption[]) {
+    findOptions = options;
+    runFind("next", true);
+  }
+
+  // --- Jump to the bottom ------------------------------------------------------
+  // Scrolled up into the scrollback, a button brings the view back to the live
+  // end — marked when output arrived below meanwhile. Read on the next frame
+  // after a scroll or a parsed write, and never for a hidden pane.
+  let scrolledUp = $state(false);
+  let outputBelow = $state(false);
+  let scrollRaf: number | null = null;
+
+  function noteScroll(wrote: boolean) {
+    if (wrote && scrolledUp) outputBelow = true;
+    if (scrollRaf !== null || !wasVisible) return;
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = null;
+      if (!term) return;
+      const buffer = term.buffer.active;
+      scrolledUp = buffer.viewportY < buffer.baseY;
+      if (!scrolledUp) outputBelow = false;
+    });
+  }
+
+  function jumpToBottom() {
+    term?.scrollToBottom();
+    scrolledUp = false;
+    outputBelow = false;
+    term?.focus();
+  }
 
   // Minimum measured pane size we'll fit to. Below this (a transient near-zero
   // measurement mid-layout, or a collapsed pane) the fit is skipped so the PTY is
@@ -454,9 +561,24 @@
       // The write callback runs once bytes are parsed into the buffer: if xterm's
       // render service latched this (visible) pane as paused, un-pause it so the
       // output actually paints instead of leaving a blank pane with a cursor.
-      onOutput: () => forceRenderResume(),
+      onOutput: () => {
+        forceRenderResume();
+        noteScroll(true);
+      },
       onExit: () => onexit?.(),
     });
+    // Per mount (the addon lives on the instance and outlives this view).
+    const viewSubs = [
+      inst.search.onDidChangeResults(({ resultIndex, resultCount }) => {
+        if (!findOpen) return;
+        findCount =
+          resultIndex === -1 && resultCount > 0
+            ? { current: 0, total: resultCount, capped: true }
+            : { current: resultIndex + 1, total: resultCount };
+      }),
+      inst.term.onScroll(() => noteScroll(false)),
+    ];
+    disposeViewSubs = () => viewSubs.forEach((sub) => sub.dispose());
     // An adopted instance may carry appearance from before this mount; re-apply
     // the current resolved options so a theme change never waits for the next
     // settings edit. (Fresh instances were just built from the same values.)
@@ -695,6 +817,7 @@
       // Recorded first: `forceRenderResume` (below, and after every output
       // chunk) reads it instead of measuring.
       wasVisible = visible;
+      if (revealed) noteScroll(false);
       if (visible) {
         // Back before the hand-off: the renderer was never offered up.
         if (releaseTimer) {
@@ -742,6 +865,8 @@
       hasSelection,
       focus: () => term?.focus(),
       clear: () => term?.clear(),
+      find: () => void openFind(),
+      selection: () => term?.getSelection() ?? "",
       restart: async (resume) => {
         if (!inst || !term) return;
         term.write(`\r\n\x1b[2m── ${i18n.t("terminal.restarted")} ──\x1b[0m\r\n`);
@@ -810,6 +935,9 @@
   onDestroy(() => {
     destroyed = true;
     resizeObserver?.disconnect();
+    disposeViewSubs?.();
+    clearTimeout(findTimer);
+    if (scrollRaf !== null) cancelAnimationFrame(scrollRaf);
     if (stableFitRaf !== null) cancelAnimationFrame(stableFitRaf);
     if (repaintRaf !== null) cancelAnimationFrame(repaintRaf);
     if (releaseTimer) clearTimeout(releaseTimer);
@@ -851,6 +979,43 @@
     style:height="100%"
     style:background-color={termOpts.theme.background}
   ></div>
+  {#if findOpen}
+    <!-- Floats over the top of the pane, clear of the focus-mode badge. -->
+    <div
+      class={cn(
+        "absolute right-3 z-20 w-[min(30rem,calc(100%-1.5rem))] rounded-lg border border-border/60 bg-popover/95 p-1 shadow-md supports-backdrop-filter:backdrop-blur-xs",
+        terminalKeyboard.passthrough(id) ? "top-8" : "top-2",
+      )}
+    >
+      <FindBar
+        bind:this={findBar}
+        query={findQuery}
+        options={findOptions}
+        count={findCount}
+        placeholder={i18n.t("terminal.findPlaceholder")}
+        onquery={setFindQuery}
+        onoptions={setFindOptions}
+        onnext={() => runFind("next")}
+        onprevious={() => runFind("previous")}
+        onclose={closeFind}
+      />
+    </div>
+  {/if}
+  {#if scrolledUp}
+    <Button
+      variant="secondary"
+      size="icon-sm"
+      class="absolute bottom-3 right-5 z-10 rounded-full shadow-md"
+      aria-label={outputBelow ? i18n.t("terminal.newOutputBelow") : i18n.t("terminal.jumpToBottom")}
+      title={outputBelow ? i18n.t("terminal.newOutputBelow") : i18n.t("terminal.jumpToBottom")}
+      onclick={jumpToBottom}
+    >
+      <Icon icon={ArrowDown01Icon} class={icon.action} />
+      {#if outputBelow}
+        <span class="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+      {/if}
+    </Button>
+  {/if}
   {#if terminalKeyboard.passthrough(id)}
     <!-- Focus mode: every key goes to the TUI/agent. Click to turn it back off. -->
     <button

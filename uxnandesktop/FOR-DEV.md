@@ -35,12 +35,12 @@ runtime copied, verified, to a per-user folder and run as the user's service
 from the first launch, updated with the app, switched atomically with rollback
 (`bridgeclient/runtime.rs`, `docs/bridge-runtime.md`) — and **a welcome tour
 that leaves it ready**: the agents found turned on (one owner with Settings →
-Agents) and a phone paired with the running bridge's QR. 1,161 Rust tests (727 unit in the app crate + 18 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 11 in `uxnan-cli` + 312
+Agents) and a phone paired with the running bridge's QR. 1,163 Rust tests (727 unit in the app crate + 18 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 11 in `uxnan-cli` + 314
 in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (29 against the daemon itself) + 45
 integration), of which 56 are ignored probes that need something real to talk to
 (one copies and runs a built bridge runtime, 48 live SSH probes — 3 of them against a **Linux host in a
 container**, `npm run test:ssh:linux` — and 7 supervised live
-GitHub tests) + 2,164 frontend Vitest tests across two
+GitHub tests) + 2,216 frontend Vitest tests across two
 projects — pure logic and **Svelte
 component tests** — plus a **real E2E suite** (WebdriverIO + tauri-driver: 8
 journeys, 24 tests, green on Windows, plus an opt-in GitHub journey pending its
@@ -63,6 +63,11 @@ setting the composer's text aside as a saved draft when a message comes back;
 keeping an agent's approval or question pinned until a person answers it (no
 clock; settled from the bridge's stored outcome after a reconnect) and saying
 so with a toast or an OS notification when its chat is not on screen;
+finding in a chat (Mod+F over the loaded turns) and quoting a terminal's
+selection into it; a chat that is not on screen applying no streamed text
+until it is shown, settled Markdown and code parsed and highlighted once, the
+block still being written highlighted incrementally, and off-screen turns
+skipped by layout (`docs/chat.md` → *For developers*);
 the desktop's projects and the phone's are **one mirrored registry**; a phone
 is **paired from the Bridge window** (the sidebar's Bridge row, or Settings)
 with the running bridge's own QR, and renamed or unpaired from Settings; and
@@ -90,7 +95,9 @@ Continue as chat / Open in terminal, holds and the sessions list — is built
   nested splits that never remount on split, drag-to-reorder / move tabs across
   regions (each terminal's xterm instance stays alive and is **re-parented** on a
   move — registry in `src/lib/terminal/instances.ts`; nothing is replayed),
-  `Ctrl+Tab` MRU cycling, and the Kitty/CSI-u keyboard protocol. Tabs can be
+  `Ctrl+Tab` MRU cycling, the Kitty/CSI-u keyboard protocol, find in the
+  scrollback (`@xterm/addon-search` on the instance, the shared `FindBar`), a
+  jump-to-bottom button and *Send selection to chat*. Tabs can be
   **renamed** (free-form label for terminals/diffs, persisted; on-disk rename for
   file tabs via `fs_rename`, with an extension-change warning) and **closed all at
   once** per active workspace. Scrollback is **user-configurable** (Settings →
@@ -1117,6 +1124,24 @@ bridge (`../bridge/`) is already implemented and is the contract reference
       a real CLI (Claude Code is the recommended pilot) and
       the phone on the same thread — still needs a supervised run.
 
+### Find, jump to bottom and send-to-chat (terminal + chat, 2026-12)
+- [ ] **Pending the maintainer's visual review** (AGENTS.md → *UI changes*): the
+      terminal find bar, the jump-to-bottom button, *Find…* / *Send selection
+      to chat* in the terminal menu, and the chat find bar were checked in a
+      browser harness at 1280 px and 760–300 px, not on the maintainer's screen.
+- [ ] **Find in a chat covers only the loaded turns.** `chatFind.ts` searches
+      what the timeline holds; history the bridge has not sent yet is not
+      searched (the person loads it with *Load earlier messages*). The real fix
+      is a thread filter on the bridge's `thread/search` that returns the turn
+      ids of older matches, so the bar can page them in
+      (`bridge/src/conversation/thread-search.ts`; FOR-DEV marker in
+      `src/lib/components/chat/chatFind.ts`). Unblocked by: that bridge change
+      (another workstream), then `shared/` + the phone.
+- [ ] **A match inside a folded long message is clipped.** A user bubble past
+      ten lines is folded (`ChatUserText`); a match below the fold is counted
+      and marked but stays under the fade until *Show more*. Unfold the bubble
+      when the current match is inside it.
+
 ### Remote access (the user's own relay)
 - [ ] **Visual approval and a live run of Settings → Bridge & mobile → Remote
       access.** Built: the section (`RelaySettings.svelte`), the setup dialog
@@ -1880,7 +1905,7 @@ when an announced state exceeds the evidence. Announced today: **Windows
   (Vitest) + vite build + cargo fmt/clippy/test. CI covers `{ubuntu, windows,
   macos-15}` (via `verify-desktop.yml`'s `os-list` input; one Apple Silicon leg —
   Intel runners are being retired and the code is arch-identical); the release gate
-  keeps the default `{ubuntu, windows}`. 1,160 Rust + 2,170 Vitest tests (both
+  keeps the default `{ubuntu, windows}`. 1,163 Rust + 2,216 Vitest tests (both
   projects: pure logic and components). E2E has its own **dispatch-only** Windows
   workflow (`e2e-desktop.yml`), outside the required gate — and it does not pass
   on a hosted runner at all: E2E is a local layer, for the measured reason in the

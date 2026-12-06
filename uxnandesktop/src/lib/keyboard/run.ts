@@ -31,6 +31,19 @@ export function runAppAction(id: string, opts: RunActionOpts = {}): boolean {
         return true;
       }
       return false;
+    case "findInPane": {
+      // The terminal that heard the key, else whatever the active region shows.
+      const tabId = opts.terminalId ?? terminals.activeTabId();
+      if (!tabId) return false;
+      const find = (terminals.controller(tabId) ?? terminals.chatController(tabId))?.find;
+      if (!find) return false;
+      find();
+      return true;
+    }
+    case "sendSelectionToChat": {
+      const tabId = opts.terminalId ?? terminals.activePtyId();
+      return tabId ? terminals.sendSelectionToChat(tabId) : false;
+    }
     case "clearTerminal": {
       const controller = opts.terminalId ? terminals.controller(opts.terminalId) : undefined;
       if (!controller) return false;

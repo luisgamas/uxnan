@@ -340,11 +340,47 @@ function decodeHtml(value: string): string {
   });
 }
 
-/** Parse Markdown source into a typed block AST for the Preview renderer. */
-export function renderMarkdown(src: string): MdBlock[] {
+/** The parse cache's bounds: documents, characters of source held, and the
+ *  largest document worth keeping (a big file preview is parsed per open). */
+const CACHE_MAX_ENTRIES = 600;
+const CACHE_MAX_CHARS = 4_000_000;
+const CACHE_MAX_SOURCE = 200_000;
+
+const parsed = new Map<string, MdBlock[]>();
+let parsedChars = 0;
+
+/**
+ * Parse Markdown source into a typed block AST for the Preview renderer.
+ *
+ * Settled documents are cached (an LRU bounded by characters), so a chat turn
+ * scrolled back into view, a tab shown again or a remount costs a lookup, not
+ * a parse. The AST is shared between everyone who asks for the same source and
+ * must be treated as read-only. `transient` is for a source that is about to
+ * change — the tail of a reply still streaming — which is parsed without
+ * filling the cache with states nobody will ask for again.
+ */
+export function renderMarkdown(src: string, options: { transient?: boolean } = {}): MdBlock[] {
+  const cacheable = !options.transient && src.length <= CACHE_MAX_SOURCE;
+  if (cacheable) {
+    const hit = parsed.get(src);
+    if (hit) {
+      parsed.delete(src);
+      parsed.set(src, hit);
+      return hit;
+    }
+  }
   const tree = parser.parse(src);
   const result = blocks(tree.topNode, src);
   assignHeadingIds(result);
+  if (cacheable) {
+    parsed.set(src, result);
+    parsedChars += src.length;
+    for (const oldest of parsed.keys()) {
+      if (parsed.size <= CACHE_MAX_ENTRIES && parsedChars <= CACHE_MAX_CHARS) break;
+      parsed.delete(oldest);
+      parsedChars -= oldest.length;
+    }
+  }
   return result;
 }
 
