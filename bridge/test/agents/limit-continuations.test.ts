@@ -41,6 +41,16 @@ function fakeTime() {
   };
 }
 
+/** Wait (real time, bounded) until [done] holds: firing a continuation reads
+ *  and writes the store, which a loaded machine may take longer than one tick
+ *  to finish. */
+async function eventually(done: () => boolean, timeoutMs = 3000): Promise<void> {
+  const start = Date.now();
+  while (!done() && Date.now() - start < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 async function setup(time = fakeTime(), base = join(tmpdir(), `uxnan-cont-${randomUUID()}`)) {
   const store = new ThreadStore(new DaemonState(base), undefined, undefined, { now: time.now });
   const sent: string[] = [];
@@ -84,6 +94,7 @@ test('a scheduled continuation is sent once the limit resets, then cleared', asy
   await env.time.advance(3_600_000);
   assert.deepEqual(env.sent, []);
   await env.time.advance(CONTINUE_GRACE_MS);
+  await eventually(() => env.sent.length > 0);
   assert.deepEqual(env.sent, [threadId]);
   assert.equal((await env.store.getTurn(turnId)).usageLimit?.continueInMs, undefined);
   await rmrf(env.base);
@@ -135,6 +146,7 @@ test('a continuation survives a bridge restart and fires when due', async () => 
   const second = await setup(time, first.base);
   await second.continuations.init();
   await time.advance(0);
+  await eventually(() => second.sent.length > 0);
   assert.deepEqual(second.sent, [threadId]);
   await rmrf(first.base);
 });
@@ -169,6 +181,7 @@ test('scheduling a second turn of the same conversation replaces the first', asy
   await env.continuations.schedule(a.threadId, b);
   assert.equal((await env.store.getTurn(a.turnId)).usageLimit?.continueInMs, undefined);
   await env.time.advance(CONTINUE_GRACE_MS + 3000);
+  await eventually(() => env.sent.length > 0);
   assert.deepEqual(env.sent, [a.threadId]);
   await rmrf(env.base);
 });
