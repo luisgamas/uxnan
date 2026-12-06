@@ -1,6 +1,6 @@
 {
   "name": "uxnan-relay",
-  "version": "0.0.3-alpha.20261003",
+  "version": "0.0.4-alpha.20261206",
   "private": true,
   "description": "Uxnan Relay — a Cloudflare Worker each user deploys into their own account; pairs a phone with its bridge across networks and forwards opaque E2EE frames. Also builds the push gateway, the one Worker the app's publisher deploys to forward sealed pushes.",
   "license": "MPL-2.0",

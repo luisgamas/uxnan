@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
-
+## [0.0.38-alpha.20261206] - 20261206
 ### Added
 
 - `BridgeSettings.accessMode` / `SettingsSetParams.accessMode`: the one setting
