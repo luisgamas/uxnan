@@ -48,7 +48,7 @@ export const StreamNotification = {
   ModelResolved: 'stream/model/resolved',
   /**
    * A thread was created or its stored metadata changed (title, model, access
-   * mode, archive state) — by any client or by the bridge itself (a generated
+   * mode, whether it is open, closed or archived) — by any client or by the bridge itself (a generated
    * title). Carries the whole {@link Thread}, so it is idempotent.
    */
   ThreadUpdated: 'stream/thread/updated',
@@ -272,8 +272,9 @@ export interface ModelResolvedParams {
 /**
  * A thread was created or its stored metadata changed, on the bridge. Emitted
  * by `thread/start`, `thread/fork`, `thread/rename`, `thread/setModel`,
- * `thread/setAccessMode`, `thread/archive`, `thread/unarchive`, and when a
- * generated title replaces the provisional one. The whole thread travels, so a
+ * `thread/setAccessMode`, `thread/archive`, `thread/unarchive`,
+ * `thread/close`, `thread/reopen`, when a person's message reopens a closed
+ * conversation, and when a generated title replaces the provisional one. The whole thread travels, so a
  * client upserts it and converges without refetching the list — including on
  * a thread another client just started.
  *

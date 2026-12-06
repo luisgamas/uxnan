@@ -175,6 +175,26 @@ test('opening a conversation changes nothing about it — not even an archived o
   });
 });
 
+test('closing or reopening is announced once, with its revision, and a repeat says nothing', async () => {
+  await withState(async (state) => {
+    const store = new ThreadStore(state);
+    const changes: ThreadChange[] = [];
+    store.onChange((c) => changes.push(c));
+    const thread = await store.startThread({ projectId: 'p' }, 1);
+    const count = changes.length;
+    await store.closeThread(thread.id, 2);
+    assert.equal(changes.length, count + 1);
+    const closed = await store.getThread(thread.id);
+    assert.equal(closed.status, 'closed');
+    // Already closed: nothing changed, nothing to announce.
+    await store.closeThread(thread.id, 3);
+    assert.equal(changes.length, count + 1);
+    await store.reopenThread(thread.id, 4);
+    assert.equal(changes.length, count + 2);
+    assert.ok(((await store.getThread(thread.id)).rev ?? 0) > (closed.rev ?? 0));
+  });
+});
+
 test('threads are relinked to the project their folder belongs to', async () => {
   await withState(async (state) => {
     const store = new ThreadStore(state);

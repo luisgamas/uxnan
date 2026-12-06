@@ -53,7 +53,13 @@ void main() {
     await keep('b', PendingActionKind.archiveThread);
     await keep('b', PendingActionKind.unarchiveThread);
     await keep('c', PendingActionKind.renameThread, value: 'Gone');
+    await keep('c', PendingActionKind.closeThread);
     await keep('c', PendingActionKind.deleteThread);
+    await keep('d', PendingActionKind.closeThread);
+    await keep('d', PendingActionKind.reopenThread);
+    // Closing is its own decision: it never makes an archive moot.
+    await keep('e', PendingActionKind.archiveThread);
+    await keep('e', PendingActionKind.closeThread);
     await keep('pc-1', PendingActionKind.renamePc, value: 'Desk');
     await keep('pc-1', PendingActionKind.renamePc, value: 'Studio');
     await keep('z', PendingActionKind.archiveThread, deviceId: 'pc-2');
@@ -65,6 +71,9 @@ void main() {
         'a:renameThread=Two',
         'b:unarchiveThread',
         'c:deleteThread',
+        'd:reopenThread',
+        'e:archiveThread',
+        'e:closeThread',
         'pc-1:renamePc=Studio',
       ],
     );

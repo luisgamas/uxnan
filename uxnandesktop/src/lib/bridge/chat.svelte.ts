@@ -65,7 +65,20 @@ import type {
   ThreadDeletedParams,
   ThreadUpdatedParams,
 } from '$shared/jsonrpc/notifications';
-import { bridge, bridges, type BridgeClientStore, type BridgeNotification } from './client.svelte';
+import {
+  bridge,
+  bridges,
+  isBridgeRefusal,
+  type BridgeClientStore,
+  type BridgeNotification,
+} from './client.svelte';
+import {
+  decisionAge,
+  forgetDecision,
+  pendingDecisions,
+  recordDecision,
+  type ChatDecision,
+} from './chatDecisions';
 import { isLocalTarget, type TargetId } from '$lib/target';
 import { Conversation, isTimelineMethod, threadIdOf } from './conversation.svelte';
 import { isUserFacingAgent } from './agents';
@@ -303,6 +316,10 @@ export class ChatStore {
       do {
         this.#syncAgain = false;
         try {
+          // What this window decided while the bridge could not hear it goes
+          // first: a state read before would show it undone. If any of it is
+          // still unsent the bridge is unreachable, and nothing is read.
+          if (pendingDecisions(this.target).length > 0 && !(await this.#flushDecisions())) continue;
           const changes = await this.#client.call<SyncChanges>('sync/changes', {
             ...(this.#rev !== undefined ? { since: this.#rev } : {}),
             ...(this.#storeId !== undefined ? { storeId: this.#storeId } : {}),
@@ -939,6 +956,63 @@ export class ChatStore {
 
   async unarchive(threadId: string): Promise<void> {
     this.#adopt(await this.#client.call<Thread>('thread/unarchive', { threadId }));
+  }
+
+  /**
+   * Close: the person is done with this conversation for now, on every client
+   * (architecture/02a §5.8.16) — nothing is deleted or stopped, and it stays
+   * in the Conversations tab. Shown closed at once; kept durably and sent on
+   * the next sync when the bridge cannot hear it now (`chatDecisions`).
+   */
+  async close(threadId: string): Promise<void> {
+    const decision: ChatDecision = { threadId, kind: 'close', at: Date.now() };
+    recordDecision(this.target, decision);
+    const thread = this.threads.get(threadId);
+    if (thread?.status === 'active') this.threads.set(threadId, { ...thread, status: 'closed' });
+    await this.#sendDecision(decision);
+  }
+
+  /**
+   * Reopen: back in the working set on every client. [decidedAt] (this
+   * machine's clock) dates it — a chat tab reopens what it shows as of when it
+   * was opened, so a close made since on another device wins (and the tab
+   * follows). Absent: decided now. Answers the thread as the bridge left it.
+   */
+  async reopen(threadId: string, decidedAt?: number): Promise<Thread> {
+    const thread = await this.#client.call<Thread>('thread/reopen', {
+      threadId,
+      ...(decidedAt !== undefined ? { ageMs: decisionAge(decidedAt, Date.now()) } : {}),
+    });
+    // A reopen is newer than any close this window still had waiting.
+    forgetDecision(this.target, threadId);
+    this.#adopt(thread);
+    return thread;
+  }
+
+  /** Send one pending decision. Kept when the bridge was not reached; dropped
+   *  once it answers — applied, superseded or refused (its next state says). */
+  async #sendDecision(decision: ChatDecision): Promise<boolean> {
+    try {
+      const thread = await this.#client.call<Thread>(`thread/${decision.kind}`, {
+        threadId: decision.threadId,
+        ageMs: decisionAge(decision.at, Date.now()),
+      });
+      forgetDecision(this.target, decision.threadId);
+      this.#adopt(thread);
+      return true;
+    } catch (err) {
+      if (!isBridgeRefusal(err)) return false;
+      forgetDecision(this.target, decision.threadId);
+      return true;
+    }
+  }
+
+  /** Send every pending decision, oldest first. False while any is unsent. */
+  async #flushDecisions(): Promise<boolean> {
+    for (const decision of pendingDecisions(this.target)) {
+      if (!(await this.#sendDecision(decision))) return false;
+    }
+    return true;
   }
 
   /** Delete the conversation for every device (the bridge's `thread/delete`;

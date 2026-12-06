@@ -20,6 +20,7 @@ import 'package:uxnan/presentation/screens/threads/thread_list_controls.dart';
 import 'package:uxnan/presentation/screens/threads/workspace_browser_sheet.dart';
 import 'package:uxnan/presentation/theme/breakpoints.dart';
 import 'package:uxnan/presentation/theme/colors.dart';
+import 'package:uxnan/presentation/theme/display_features.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/motion.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
@@ -82,12 +83,16 @@ class NewConversationScreen extends ConsumerStatefulWidget {
     if (UxnanBreakpoint.of(context).usesPermanentPane) {
       return showDialog<String>(
         context: context,
+        anchorPoint: context.displayAnchor,
         builder: (_) => Dialog(
           // Clipped, or the scaffold inside paints its background square over
           // the dialog's rounded corners.
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 720),
+            constraints: const BoxConstraints(
+              maxWidth: UxnanSpacing.maxFormWidth,
+              maxHeight: 720,
+            ),
             child: NewConversationScreen(initialCwd: initialCwd),
           ),
         ),
@@ -1571,6 +1576,7 @@ class _ContinueFromSheet extends StatefulWidget {
   }) =>
       showModalBottomSheet<(Thread, TransferStrategy)>(
         context: context,
+        anchorPoint: context.displayAnchor,
         useRootNavigator: true,
         isScrollControlled: true,
         showDragHandle: true,

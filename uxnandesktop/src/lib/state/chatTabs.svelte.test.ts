@@ -70,6 +70,44 @@ describe('chat tabs', () => {
   });
 });
 
+describe('closing a chat tab', () => {
+  it('closes its conversation for every device; a tab with no conversation yet sends nothing', async () => {
+    const backend = installFakeBackend({ bridge_call: () => ({}) });
+    const id = terminals.openChat({ cwd: '/repo', threadId: 'th-close' });
+    const fresh = terminals.openChat({ cwd: '/repo' });
+    const group = terminals.root?.kind === 'group' ? terminals.root.id : '';
+    await terminals.closeTab(group, id);
+    await terminals.closeTab(group, fresh);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const sent = backend.calls
+      .filter((c) => c.command === 'bridge_call')
+      .map((c) => c.args as { method: string; params: { threadId: string } });
+    expect(sent.map((c) => c.method)).toEqual(['thread/close']);
+    expect(sent[0]!.params.threadId).toBe('th-close');
+    expect(chatTabs()).toHaveLength(0);
+  });
+
+  it('dates the tab when it opens, and again when it is opened once more', async () => {
+    const id = terminals.openChat({ cwd: '/repo', threadId: 'th-date' });
+    const first = chatTabs().find((t) => t.id === id)!.openedAt;
+    expect(first).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    terminals.openChat({ cwd: '/repo', threadId: 'th-date' });
+    expect(chatTabs().find((t) => t.id === id)!.openedAt).toBeGreaterThan(first);
+    const saved = terminals.serialize();
+    expect(JSON.stringify(saved)).toContain('"openedAt"');
+  });
+
+  it('removes the tabs of a conversation closed elsewhere without sending anything', () => {
+    const backend = installFakeBackend({ bridge_call: () => ({}) });
+    terminals.openChat({ cwd: '/repo', threadId: 'th-gone' });
+    terminals.openChat({ cwd: '/repo', threadId: 'th-stays' });
+    terminals.closeChatTabsOf('th-gone', undefined);
+    expect(chatTabs().map((t) => t.threadId)).toEqual(['th-stays']);
+    expect(backend.calls.filter((c) => c.command === 'bridge_call')).toHaveLength(0);
+  });
+});
+
 describe('a terminal selection sent to chat', () => {
   function terminalWith(selection: string): string {
     const id = terminals.create({ cwd: '/repo' });

@@ -87,6 +87,11 @@
     "placeholders": { "count": { "type": "int" } }
   },
   "spacesOther": "Otros espacios",
+  "spacesClosedCount": "{count, plural, =1{1 conversación cerrada} other{{count} conversaciones cerradas}}",
+  "@spacesClosedCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "spacesHideClosed": "Ocultar las cerradas",
   "spacesNoFolder": "Sin carpeta",
   "spacesNewConversationHere": "Nueva conversación aquí",
   "spacesFolderTools": "Herramientas de la carpeta",
@@ -317,6 +322,13 @@
   "conversationScrollToBottom": "Ir al final",
   "threadActionArchive": "Archivar",
   "threadActionUnarchive": "Desarchivar",
+  "threadActionClose": "Cerrar",
+  "threadActionCloseHint": "Sale de la lista en todos los dispositivos. No se borra ni se detiene nada.",
+  "threadActionReopen": "Reabrir",
+  "threadActionReopenHint": "Vuelve a la lista en todos los dispositivos.",
+  "threadClosedSnack": "Conversación cerrada",
+  "threadReopenedSnack": "Conversación reabierta",
+  "actionUndo": "Deshacer",
   "threadActionDelete": "Eliminar",
   "archivedTitle": "Archivados",
   "archivedEmpty": "No hay conversaciones archivadas",
@@ -1245,6 +1257,7 @@
   "catalogOriginPhone": "Iniciada en un teléfono",
   "catalogOriginDesktop": "Iniciada en el escritorio",
   "catalogFilterArchived": "Archivadas",
+  "catalogClosed": "Cerrada",
   "catalogGroupToday": "Hoy",
   "catalogGroupWeek": "Esta semana",
   "catalogGroupEarlier": "Antes",

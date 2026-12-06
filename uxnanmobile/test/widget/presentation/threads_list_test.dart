@@ -515,6 +515,82 @@ void main() {
       expect(find.text('1 conversation'), findsOneWidget);
     });
 
+    testWidgets(
+        'closed conversations fold under one row per folder, and unfold on tap',
+        (tester) async {
+      Thread closed(String id, String title) => Thread(
+            id: id,
+            title: title,
+            agentId: 'codex',
+            syncState: ThreadSyncState.synced,
+            status: ThreadStatus.closed,
+            cwd: '/dev/app',
+          );
+      await tester.pumpWidget(
+        _wrap(
+          threads: [
+            inFolder('a', 'Fix login', '/dev/app'),
+            closed('b', 'Old idea'),
+            closed('c', 'Older idea'),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // The working set, then one quiet fold — what the desktop's sidebar
+      // lists, with the rest a tap away.
+      expect(find.text('Fix login'), findsOneWidget);
+      expect(find.text('Old idea'), findsNothing);
+      expect(find.text('2 closed conversations'), findsOneWidget);
+      // The folder still counts everything it holds.
+      expect(find.text('3 conversations'), findsOneWidget);
+
+      await tester.tap(find.text('2 closed conversations'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Old idea'), findsOneWidget);
+      expect(find.text('Older idea'), findsOneWidget);
+      expect(find.text('Hide closed conversations'), findsOneWidget);
+    });
+
+    testWidgets('a closed conversation that is working stays in the list',
+        (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          threads: const [
+            Thread(
+              id: 'w',
+              title: 'Still running',
+              agentId: 'codex',
+              syncState: ThreadSyncState.synced,
+              status: ThreadStatus.closed,
+              cwd: '/dev/app',
+            ),
+          ],
+          activity: const {'w': ThreadActivity.running},
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Still running'), findsOneWidget);
+      expect(find.textContaining('closed conversation'), findsNothing);
+    });
+
+    testWidgets(
+        'the actions sheet offers to close an open '
+        'conversation', (tester) async {
+      await tester.pumpWidget(
+        _wrap(threads: [inFolder('a', 'Fix login', '/dev/app')]),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.longPress(find.text('Fix login'));
+      await tester.pumpAndSettle();
+      expect(find.text('Close'), findsOneWidget);
+      expect(find.text('Reopen'), findsNothing);
+    });
+
     testWidgets('closing a folder hides its rows but not its state',
         (tester) async {
       await tester.pumpWidget(

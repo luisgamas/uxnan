@@ -1749,6 +1749,8 @@ export type SavedTab =
       draft?: string;
       /** Drafts set aside when a message came back to the composer, newest first. */
       rescued?: string[];
+      /** When the tab was opened on its conversation (epoch ms, this clock). */
+      openedAt?: number;
     };
 
 export type SavedTermNode =

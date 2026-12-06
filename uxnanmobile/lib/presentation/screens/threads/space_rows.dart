@@ -545,3 +545,84 @@ class RepoGroupRow extends ConsumerWidget {
     );
   }
 }
+
+/// The fold at the end of a folder's conversations that holds its closed ones
+/// (architecture/02a §5.8.16): "N closed conversations" while folded, "Hide
+/// closed conversations" while open. Folded by default, so a folder shows its
+/// working set — what the desktop's sidebar shows — and nothing is out of
+/// reach. Quieter than a conversation: a label and a chevron, no card.
+class ClosedConversationsRow extends StatelessWidget {
+  /// Creates a [ClosedConversationsRow].
+  const ClosedConversationsRow({
+    required this.count,
+    required this.expanded,
+    required this.onToggle,
+    super.key,
+  });
+
+  /// How many closed conversations the folder holds.
+  final int count;
+
+  /// Whether they are shown under it.
+  final bool expanded;
+
+  /// Folds or unfolds them.
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final label =
+        expanded ? l10n.spacesHideClosed : l10n.spacesClosedCount(count);
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      child: InkWell(
+        onTap: onToggle,
+        borderRadius: const BorderRadius.all(UxnanRadius.lg),
+        child: ConstrainedBox(
+          // A full touch target, though it draws as one quiet line.
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: UxnanSpacing.md),
+            child: Row(
+              children: [
+                AnimatedRotation(
+                  turns: expanded ? 0.25 : 0,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  child: UxIcon(
+                    UxIcons.chevronRight,
+                    size: UxnanSize.iconContentSmall,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: UxnanSpacing.sm),
+                UxIcon(
+                  UxIcons.closeConversation,
+                  size: UxnanSize.iconContentSmall,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: UxnanSpacing.sm),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelLarge?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

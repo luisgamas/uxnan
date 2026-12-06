@@ -30,7 +30,10 @@ named from the session's **terminal transcript** — the only material every age
 has, since only Claude reports a prompt through the hook; a hand-renamed tab
 always wins), **chat tabs that drive the Uxnan bridge's conversations next to
 the terminals, the same ones the phone shows** (`bridgeclient/` + `src/lib/bridge/`,
-`docs/chat.md`; each settled turn shows the files it changed with **Review** and
+`docs/chat.md`; closing a chat tab closes the conversation on every device and a
+tab reopens what it shows as of when it was opened — `chatTabsMirror`,
+`chatDecisions`, architecture/02a §5.8.16 —, so the sidebar and the phone list
+the same open conversations; each settled turn shows the files it changed with **Review** and
 **Undo**, a turn that hit a usage limit offers to continue elsewhere or at the
 reset, and diff lines take **review notes** for the folder's chat agent), **shared links — Share on chat views and on HTML/Markdown file
 tabs, Export as HTML file, and Settings → Shared links with the agent switch,

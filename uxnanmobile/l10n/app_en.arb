@@ -117,6 +117,11 @@
     "placeholders": { "count": { "type": "int" } }
   },
   "spacesOther": "Other spaces",
+  "spacesClosedCount": "{count, plural, =1{1 closed conversation} other{{count} closed conversations}}",
+  "@spacesClosedCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "spacesHideClosed": "Hide closed conversations",
   "spacesNoFolder": "No folder",
   "spacesNewConversationHere": "New conversation here",
   "spacesFolderTools": "Folder tools",
@@ -407,6 +412,13 @@
   "conversationScrollToBottom": "Scroll to latest",
   "threadActionArchive": "Archive",
   "threadActionUnarchive": "Unarchive",
+  "threadActionClose": "Close",
+  "threadActionCloseHint": "Leaves the list on every device. Nothing is deleted or stopped.",
+  "threadActionReopen": "Reopen",
+  "threadActionReopenHint": "Back in the list on every device.",
+  "threadClosedSnack": "Conversation closed",
+  "threadReopenedSnack": "Conversation reopened",
+  "actionUndo": "Undo",
   "threadActionDelete": "Delete",
   "archivedTitle": "Archived",
   "archivedEmpty": "No archived threads",
@@ -2355,6 +2367,7 @@
   "catalogOriginDesktop": "Started on the desktop",
   "@catalogOriginDesktop": {"description": "Origin filter option."},
   "catalogFilterArchived": "Archived",
+  "catalogClosed": "Closed",
   "@catalogFilterArchived": {"description": "Filter chip: include archived conversations."},
   "catalogGroupToday": "Today",
   "@catalogGroupToday": {"description": "Age group heading."},

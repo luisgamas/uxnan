@@ -22,6 +22,17 @@
 > **116 methods**, 28 notifications. The threat model's push rows change:
 > push services see a token and ciphertext only.
 >
+> **Also in 1.11.0:** whether a conversation is **open** is the
+> bridge's, the same on every device (02a §5.8.16). `ThreadStatus` is now
+> `active | closed | archived` (`idle`, never written, is gone). Two methods —
+> **`thread/close`** and **`thread/reopen`** (`ThreadActionParams { threadId,
+> ageMs? }` → `Thread`) — take a conversation out of / back into the working
+> set every client lists, without deleting or stopping anything; each is a
+> dated decision of its own (latest wins, an offline one travels with its age),
+> and neither touches an archived conversation. A person's message to a closed
+> conversation reopens it; `stream/thread/updated` carries every change.
+> **118 methods**, 28 notifications.
+>
 > **Executive summary (1.10.0):** the E2EE handshake's `ready` gains
 > `bridgeInstanceId`, `gap` and `outboundSeq`, and `clientHello.resumeState`
 > gains `bridgeInstanceId` (`parseResumeState` in `shared/`): catch-up is scoped
@@ -350,7 +361,7 @@ Toda la comunicacion entre la app movil y el bridge usa **JSON-RPC 2.0** sobre W
 ### 1.2 Metodos JSON-RPC completos
 
 > **Lista canonica:** la fuente de verdad en TypeScript es
-> `../../shared/src/jsonrpc/method-registry.ts` (`METHOD_NAMES`, 116 entradas).
+> `../../shared/src/jsonrpc/method-registry.ts` (`METHOD_NAMES`, 118 entradas).
 > El telefono mantiene una copia Dart sincronizada a mano
 > (`uxnanmobile/lib/domain/value_objects/...`); el bridge consume el paquete
 > compartido directamente y el relay empaqueta solo su subpath
@@ -358,12 +369,12 @@ Toda la comunicacion entre la app movil y el bridge usa **JSON-RPC 2.0** sobre W
 > `domain/action` (lowercase) en singular para acciones discretas
 > (`git/commit`) y plural para lecturas (`git/branches`).
 >
-> **Total: 112 metodos request/response** + 27 notificaciones de streaming
+> **Total: 118 metodos request/response** + 28 notificaciones de streaming
 > (ver §1.4). El bridge tambien expone el endpoint HTTP local
 > `GET /pair/resolve?code=<code>` para manual-code pairing (ver
 > `02a` §5.5.3) — fuera del canal JSON-RPC, vive en su `http.Server`.
 
-**Threads y turns (29):**
+**Threads y turns (31):**
 ```
 thread/list             -> lista de threads del PC, con filtro opcional. Cada Thread lleva, en vivo y sin persistir, `activeTurnId?` (el turno que corre ahora, igual que `TurnList.activeTurnId`): un cliente recien conectado sabe que conversaciones trabajan sin leer los turnos de cada una
 thread/read             -> datos completos de un thread (con el mismo `activeTurnId?` en vivo)
@@ -378,8 +389,10 @@ thread/rename           -> renombrar thread (devuelve el Thread actualizado; `ti
 thread/setAccessMode    -> persistir el modo de acceso por hilo. Params: { threadId, mode: AccessMode } (requestApproval | approveForMe | fullAccess | plan). Devuelve el Thread actualizado; idempotente. **Rechaza (`-32602`) un modo que el agente del hilo no ofrece** (`AgentCapabilities.accessModes`). El Thread expone `accessMode?` (fuente de verdad) y `agentSessionId?`. `thread/start` guarda el modo por defecto del agente (`defaultAccessMode`): ningun cliente lo escribe. **Enforcement:** en cada `turn/send` el bridge resuelve el modo efectivo (`effectiveAccessMode`: el guardado si el agente lo ofrece, si no su defecto) y solo ese llega al adapter (`SendTurnOptions.accessMode`), que lo mapea a las banderas de su CLI en cada turno. Cada modo significa lo mismo en todos los agentes — requestApproval: toda accion con efecto espera a la persona; approveForMe: trabaja solo dentro del proyecto y lo que sale lo decide el revisor propio del CLI (o pregunta); fullAccess: sin preguntas ni sandbox; plan: lee y planifica, no escribe ni ejecuta. Mapeo verificado por CLI: `bridge/docs/agents.md` → *Access modes*.
 thread/archive          -> archivar thread (status -> archived, reversible). Antes de archivar, el bridge cancela el turno en vuelo, vacia la cola y libera el proceso residente que pi/Antigravity mantienen para el hilo (`AgentManager.closeThreadSession`); el id de sesion nativo se conserva, asi que desarchivar y enviar reanuda la misma sesion en un proceso nuevo
 thread/unarchive        -> restaurar thread archivado (status -> active)
+thread/close            -> cerrar: la persona termino con la conversacion por ahora, en todos los dispositivos (status -> closed). Sale de la lista abierta de todos los clientes (la barra lateral del desktop, la lista del telefono) y queda en el catalogo; no se borra ni se detiene nada (un turno en curso sigue). Devuelve el Thread tal como queda. Nunca toca un archivado (`02a` §5.8.16)
+thread/reopen           -> reabrir una conversacion cerrada (status -> active). Lo hace tambien, sin pedirlo, un mensaje de la persona (`turn/send`) a una conversacion cerrada
 thread/delete           -> eliminar thread y sus turns (misma liberacion previa que `thread/archive`)
-                           Los tres aceptan `ageMs?` (`ThreadActionParams`): archivar/desarchivar se aplica solo si nadie cambio el estado despues; un borrado anterior a la ultima actividad del hilo se descarta (el hilo queda, y su sesion no se libera)
+                           Todos aceptan `ageMs?` (`ThreadActionParams`): archivar/desarchivar se aplica solo si nadie cambio el estado despues; cerrar/reabrir es una decision fechada aparte (la mas reciente gana, y nunca pisa un archivado); un borrado anterior a la ultima actividad del hilo se descarta (el hilo queda, y su sesion no se libera)
 turn/list               -> turnos de un thread, oldest->newest, **tal como una pagina los sirve** (ver *Historial acotado* en §1.5). Params: { threadId, cursor?, limit?, fromEnd? }. Result: { turns, offset, nextCursor?, total?, activeTurnId?, queuedTurnIds?, queuePaused?, queuePausedReason?, queueDeliveringTurnId? }. La ventana pedida es `[cursor, cursor + limit)` (cursor = offset decimal; `limit` por defecto 20), o con `fromEnd:true` los ultimos `limit` turnos. **Presupuesto en bytes:** de esa ventana se sirven los turnos MAS NUEVOS cuyo JSON resumido cabe en `TURN_PAGE_MAX_BYTES` (1 MiB), siempre al menos el mas nuevo; la pagina termina siempre donde termina la ventana y puede empezar despues de donde empezaba. `offset` es la posicion (0-based) del primer turno servido: los anteriores siguen sin leerse, y un cliente que pagina hacia atras pide la ventana que termina en `offset`. `nextCursor` es la posicion justo despues del ultimo turno servido, presente cuando hay turnos despues; el presupuesto nunca la mueve (recorta el inicio de una ventana, nunca su final). `total` cuenta todos los turnos del hilo. Medido sobre una conversacion real de 46 MB (21 turnos, ~9 800 pasos): la pagina mas nueva paso de 46 MB a 1,0 MB (20 turnos; los 21 resumidos suman 1,1 MB). **`activeTurnId?`**: el turno EN VUELO ahora mismo para el thread (estado vivo de `AgentManager.#activeTurnByThread`), presente solo si hay uno. Es la fuente autoritativa de "¿hay turno corriendo AHORA?" — a diferencia del `status:'streaming'` de un turno guardado, queda ausente tras un restart del bridge (el proceso del agente CLI murio). El telefono lo usa al reconectar/resync para **re-attachear** su vista de streaming (indicador "respondiendo…" + boton Stop) a un turno que dejo de rastrear estando en background, en vez de darlo por terminado. **Semantica de recuperacion (2026-07, resumida desde 2026-10):** al re-attachear, el cliente **re-siembra SIEMPRE** su vista en vivo desde el turno en vuelo que este `turn/list` reporta — su prosa entera y sus rachas de pasos resumidas; los pasos de la racha abierta los pide con `turn/steps` si los muestra (el snapshot del bridge es superconjunto de todo lo ya notificado porque el bridge persiste cada delta/bloque ANTES de notificarlo, asi que reemplazar nunca pierde datos). El replay de catch-up del transporte es una ventana acotada en memoria (500 frames / 10 MiB) y NO alcanza para una ausencia larga: la re-siembra via `turn/list` es el unico camino que recupera lo producido con la app cerrada. Al completarse el turno, el cliente ademas **reconcilia** el mensaje contra el registro autoritativo del bridge con un `turn/read` (best-effort). **Native-session convergence:** before paging, the bridge merges durable completed turns written by another client (the agent's own terminal, another app on the same native session) into its stored history. It is skipped while neither the transcript (its file's path, size and modification time) nor the thread changed since the last merge, so an unchanged 40 MB transcript is not read again on every open; a source that is not one file (OpenCode, read through its server) is merged on every idle read. Bridge-owned rows keep their ids and richer metadata; external user/assistant pairs receive deterministic ids and are never inferred from a partial native turn. **The read also watches the thread** for the client that sent it (15 minutes after its last read, while it stays connected): the bridge checks that transcript every 2 s (OpenCode every 10 s) and announces any merge that changes the stored turns — this one included — with `stream/history/changed { threadId, rev }`, so no client polls `turn/list` to see turns written outside Uxnan (02a §5.8.8).
 turn/read               -> un turno, tal como una pagina lo sirve (resumido, mismo shape que en `turn/list`). Params: { turnId }. Result: Turn
 turn/steps              -> los pasos guardados en `from`..`to` (inclusive) de la respuesta de un turno, como `StepPreview` — normalmente el rango de un `WorkRunSegment`. Params: { threadId, turnId, from, to } (enteros >= 0, `to >= from`). Result: StepPage { steps: StepPreview[], next? }: a lo sumo `STEP_PAGE_MAX_BYTES` (256 KiB) de previews, siempre al menos un paso; `next` es el `from` con el que pedir el resto cuando el presupuesto corto la respuesta. Lo que en el rango no es un paso se salta; un `to` mas alla del final lee hasta el final. `from` fuera del mensaje → -32008. Sirve igual para un turno en vuelo
@@ -782,8 +795,9 @@ notificaciones de 2026-09 cierran lo que faltaba para eso:
 
 - `stream/thread/updated` lleva el `Thread` **completo** (upsert idempotente) y
   lo emiten `thread/start`, `thread/fork`, `thread/rename`, `thread/setModel`,
-  `thread/setAccessMode`, `thread/archive`, `thread/unarchive` y el titulo
-  generado. Un hilo que otro cliente acaba de crear aparece en la lista sin
+  `thread/setAccessMode`, `thread/archive`, `thread/unarchive`,
+  `thread/close`, `thread/reopen`, un mensaje que reabre una conversacion
+  cerrada y el titulo generado. Un hilo que otro cliente acaba de crear aparece en la lista sin
   recargar. **Reemplaza a `stream/thread/renamed`**, que solo cubria el titulo.
 - `stream/thread/deleted` retira el hilo en los demas clientes.
 - `stream/turn/created` anuncia un turno de usuario ya guardado (arrancado o

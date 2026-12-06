@@ -9,6 +9,7 @@ import ViewIcon from "@hugeicons/core-free-icons/ViewIcon";
 import WifiConnectedIcon from "@hugeicons/core-free-icons/WifiConnected01Icon";
 import ArrowLeftIcon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
 import ArrowDownIcon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import BubbleChatDoneIcon from "@hugeicons/core-free-icons/BubbleChatDoneIcon";
 import CircleDashedIcon from "@hugeicons/core-free-icons/CircleDashedIcon";
 import ChevronDownIcon from "@hugeicons/core-free-icons/ChevronDownIcon";
 import ChevronRightIcon from "@hugeicons/core-free-icons/ChevronRightIcon";
@@ -339,7 +340,7 @@ export function PhoneConversations() {
 
         <FolderRow
           name="uxnan"
-          count="2 conversations"
+          count="5 conversations"
           open
           indent={12}
           signals={
@@ -390,6 +391,16 @@ export function PhoneConversations() {
               </div>
             </div>
           ))}
+          {/* The folder's closed conversations, folded: the list shows the
+              open ones — the same set the desktop's sidebar shows. */}
+          <div
+            className="flex items-center gap-[5px] px-[8px] py-[3px] text-[7.5px]"
+            style={{ color: M3.onSurfaceVar }}
+          >
+            <HugeiconsIcon icon={ChevronRightIcon} className="size-[7px] shrink-0" />
+            <HugeiconsIcon icon={BubbleChatDoneIcon} className="size-[8px] shrink-0" />
+            <span className="truncate">3 closed conversations</span>
+          </div>
         </div>
 
         {/* Closed: the row still has to report what is inside it, so it adds

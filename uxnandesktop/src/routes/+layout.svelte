@@ -13,6 +13,7 @@
   import { shares } from "$lib/bridge/shares.svelte";
   import { terminalSessions } from "$lib/state/terminalSessions.svelte";
   import { projectMirror } from "$lib/bridge/projectMirror.svelte";
+  import { chatTabsMirror } from "$lib/bridge/chatTabsMirror.svelte";
   import { bridgeInstall } from "$lib/bridge/install.svelte";
   import { app } from "$lib/state/app.svelte";
   import { projects } from "$lib/state/projects.svelte";
@@ -115,6 +116,9 @@
     // hand one over when asked (architecture/02a §5.8.19).
     terminalSessions.start();
     projectMirror.start();
+    // A chat tab keeps its conversation open on every device, and follows a
+    // close made elsewhere (architecture/02a §5.8.16).
+    chatTabsMirror.start();
     void bridgeInstall.start(() => app.settings.bridge?.autoUpdate === true);
     // Answer the control surface's questions about what this window holds
     // (terminal tabs, open files, runs) — for `uxnan-cli` and the agents' tools.

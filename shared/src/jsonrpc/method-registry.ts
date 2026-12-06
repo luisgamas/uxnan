@@ -19,6 +19,8 @@ export const METHOD_NAMES = [
   'thread/setAccessMode',
   'thread/archive',
   'thread/unarchive',
+  'thread/close',
+  'thread/reopen',
   'thread/delete',
   'turn/list',
   'turn/read',

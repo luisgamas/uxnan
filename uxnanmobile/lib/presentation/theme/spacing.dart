@@ -32,6 +32,13 @@ class UxnanSpacing {
   /// before it centers, so wide screens (tablets) don't stretch the layout —
   /// extra horizontal space becomes margins instead of over-wide content.
   static const double maxContentWidth = 760;
+
+  /// Maximum width of a single-column form or step-by-step flow (pairing,
+  /// relay setup, onboarding, a pull request draft). Narrower than
+  /// [maxContentWidth]: fields and buttons stretched to a reading measure read
+  /// as a banner, not a form. A content measure, not a window class — the
+  /// window class still decides the margins around it.
+  static const double maxFormWidth = 560;
 }
 
 /// Shared component dimensions that must remain visually synchronized across

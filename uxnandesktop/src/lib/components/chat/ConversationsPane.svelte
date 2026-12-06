@@ -493,7 +493,13 @@
                     </span>
                   </span>
                   <span class={cn(text.meta, "truncate")}>
-                    {[spaceOf(thread), originOf(thread)].filter(Boolean).join(" · ")}
+                    {[
+                      spaceOf(thread),
+                      originOf(thread),
+                      thread.status === "closed" ? i18n.t("conversations.closed") : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                   {#if entry.hit}{@render snippetText(entry.hit)}{/if}
                 </span>
@@ -543,7 +549,12 @@
               <dd class="min-w-0 truncate">
                 {selected.status === "archived"
                   ? i18n.t("conversations.archived")
-                  : i18n.t(`conversations.activity.${chat.activity.of(selected.id)}`)}
+                  : [
+                      selected.status === "closed" ? i18n.t("conversations.closed") : undefined,
+                      i18n.t(`conversations.activity.${chat.activity.of(selected.id)}`),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
               </dd>
               <dt class={text.meta}>{i18n.t("conversations.startedWhere")}</dt>
               <dd class="min-w-0 truncate">

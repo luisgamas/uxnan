@@ -895,6 +895,80 @@ test('the latest archive or unarchive wins, whichever client sent it last', asyn
   await rmrf(baseDir);
 });
 
+test('closing and reopening a conversation is a dated decision of its own', async () => {
+  const { store, baseDir } = newStore();
+  const thread = await store.startThread({ projectId: 'p' }, 1);
+  const closed = await store.closeThread(thread.id, 40);
+  assert.equal(closed.status, 'closed');
+  // Not activity: the lists keep their order.
+  assert.equal(closed.updatedAt, 1);
+  // Reopened offline at 20, sent later: the close at 40 is newer.
+  assert.equal((await store.reopenThread(thread.id, 20)).status, 'closed');
+  // Reopened at 60 (a desktop tab opened after the close): open again.
+  assert.equal((await store.reopenThread(thread.id, 60)).status, 'active');
+  // Archived outranks closed, both ways, whatever the dates say.
+  await store.archiveThread(thread.id, 70);
+  assert.equal((await store.closeThread(thread.id, 80)).status, 'archived');
+  assert.equal((await store.reopenThread(thread.id, 90)).status, 'archived');
+  // And a close never makes an unarchive lose: restoring brings it back open.
+  assert.equal((await store.unarchiveThread(thread.id, 100)).status, 'active');
+  await assert.rejects(store.closeThread('nope', 1), RpcError);
+  await assert.rejects(store.reopenThread('nope', 1), RpcError);
+  await rmrf(baseDir);
+});
+
+test('a person writing to a closed conversation reopens it', async () => {
+  const { store, baseDir } = newStore();
+  const thread = await store.startThread({ projectId: 'p' }, 1);
+  await store.closeThread(thread.id, 10);
+  const before = await revOf(store, thread.id);
+  await store.startTurn(thread.id, 'one more thing', 20);
+  const after = await store.getThread(thread.id);
+  assert.equal(after.status, 'active');
+  assert.ok((after.rev ?? 0) > (before ?? 0));
+  // That message was a decision at 20: a close decided before it loses.
+  assert.equal((await store.closeThread(thread.id, 15)).status, 'active');
+  // An archived conversation stays archived.
+  await store.archiveThread(thread.id, 30);
+  await store.startTurn(thread.id, 'still archived', 40);
+  assert.equal((await store.getThread(thread.id)).status, 'archived');
+  await rmrf(baseDir);
+});
+
+test('conversations stored before closing existed close once when idle, dated weakest', async () => {
+  const baseDir = join(tmpdir(), `uxnan-ts-${randomUUID()}`);
+  const day = 24 * 60 * 60 * 1000;
+  const now = 10 * day;
+  const seed = new ThreadStore(new DaemonState(baseDir));
+  const idle = await seed.startThread({ projectId: 'p', title: 'Idle' }, 1 * day);
+  const recent = await seed.startThread({ projectId: 'p', title: 'Recent' }, 1 * day);
+  await seed.startTurn(recent.id, 'today', now - 60_000);
+  const archived = await seed.startThread({ projectId: 'p', title: 'Archived' }, 1 * day);
+  await seed.archiveThread(archived.id, 2 * day);
+  const decided = await seed.startThread({ projectId: 'p', title: 'Decided' }, 2 * day);
+  await seed.settled();
+  // As an older bridge stored them: no decision on whether they are open.
+  for (const id of [idle.id, recent.id, archived.id]) {
+    const file = join(baseDir, 'threads', id, 'thread.json');
+    const index = JSON.parse(await readFile(file, 'utf8')) as { decidedAt?: { open?: number } };
+    delete index.decidedAt?.open;
+    await writeFile(file, JSON.stringify(index));
+  }
+  const store = new ThreadStore(new DaemonState(baseDir));
+  assert.equal(await store.closeIdleUndecidedThreads(now, day), 1);
+  assert.equal((await store.getThread(idle.id)).status, 'closed');
+  assert.equal((await store.getThread(recent.id)).status, 'active');
+  assert.equal((await store.getThread(archived.id)).status, 'archived');
+  // Started by this bridge: a person decided it is open, so it is left alone.
+  assert.equal((await store.getThread(decided.id)).status, 'active');
+  // Once: nothing is undecided any more.
+  assert.equal(await store.closeIdleUndecidedThreads(now + 5 * day, day), 0);
+  assert.equal((await store.getThread(recent.id)).status, 'active');
+  // Dated at its creation: a desktop tab opened any time after wins.
+  assert.equal((await store.reopenThread(idle.id, 1 * day + 1)).status, 'active');
+  await rmrf(baseDir);
+});
+
 test('an offline delete never removes work done after it was decided', async () => {
   const { store, baseDir } = newStore();
   const kept = await store.startThread({ projectId: 'p' }, 1);

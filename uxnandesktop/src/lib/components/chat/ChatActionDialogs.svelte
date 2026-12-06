@@ -24,6 +24,7 @@
           cwd: chatActionUi.renaming.cwd ?? "",
           target: chatOfThread(chatActionUi.renaming.id).target,
           threadId: chatActionUi.renaming.id,
+          openedAt: 0,
         }
       : null,
   );

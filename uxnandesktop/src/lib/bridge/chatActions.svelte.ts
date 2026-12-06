@@ -3,10 +3,12 @@
 // the same order, and the dialogs they need (a new name, a confirmed delete)
 // are mounted once (`ChatActionDialogs.svelte`) instead of per menu.
 //
-// The lifecycle, the same on every client because the bridge owns it:
-// closing a chat's tab only closes the view (the conversation goes on, on the
-// bridge and the phone); **archive** takes it out of every list, restorable;
-// **delete** removes it for every device, after a confirmation that says so.
+// The lifecycle, the same on every client because the bridge owns it
+// (architecture/02a §5.8.16): **close** — what closing its tab does too — takes
+// it out of the open conversations on every device (nothing stops, it stays in
+// the Conversations tab), **reopen** brings it back; **archive** takes it out
+// of every list, restorable; **delete** removes it for every device, after a
+// confirmation that says so.
 // **fork** and **continue with another agent** make a NEW conversation that
 // carries this one's context (architecture/02a §5.8.21); this one stays as it
 // is and names its continuation.
@@ -22,6 +24,8 @@ export type ChatActionId =
   | 'fork'
   | 'transfer'
   | 'info'
+  | 'close'
+  | 'reopen'
   | 'archive'
   | 'unarchive'
   | 'delete';
@@ -29,9 +33,9 @@ export type ChatActionId =
 /** The actions a chat offers, in menu order. `fork` and `transfer` continue it
  *  as a new conversation (architecture/02a §5.8.21); `info` shows its session. */
 export function chatActionsFor(thread: Pick<Thread, 'status'>): ChatActionId[] {
-  return thread.status === 'archived'
-    ? ['open', 'info', 'unarchive', 'delete']
-    : ['open', 'rename', 'fork', 'transfer', 'info', 'archive', 'delete'];
+  if (thread.status === 'archived') return ['open', 'info', 'unarchive', 'delete'];
+  const openness: ChatActionId = thread.status === 'closed' ? 'reopen' : 'close';
+  return ['open', 'rename', 'fork', 'transfer', 'info', openness, 'archive', 'delete'];
 }
 
 
@@ -104,6 +108,16 @@ class ChatActionUi {
         return;
       case 'info':
         this.inspecting = thread;
+        return;
+      case 'close': {
+        // Its tabs go with it, here and now; the bridge tells every device.
+        const chat = chatOfThread(thread.id);
+        terminals.closeChatTabsOf(thread.id, chat.target);
+        void chat.close(thread.id).catch(toastError);
+        return;
+      }
+      case 'reopen':
+        void chatOfThread(thread.id).reopen(thread.id).catch(toastError);
         return;
       case 'archive':
         void chatOfThread(thread.id).archive(thread.id).catch(toastError);

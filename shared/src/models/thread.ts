@@ -34,7 +34,24 @@ export type TurnStatus =
   | 'aborted'
   | 'cancelled';
 
-export type ThreadStatus = 'active' | 'idle' | 'archived';
+/**
+ * Where a conversation stands in the person's lists — the same on every client,
+ * because the bridge owns it (architecture/02a §5.8.16):
+ *
+ * - `active` — open: in the working set every client lists (the desktop's
+ *   sidebar, the phone's conversation list).
+ * - `closed` — the person is done with it for now (`thread/close`: closing its
+ *   desktop tab, closing it on the phone or through the control surface).
+ *   Nothing is deleted or stopped — a running turn keeps running — and it
+ *   stays in the catalog and under its project's closed conversations; the
+ *   lists show it again while it needs attention. `thread/reopen` (opening it
+ *   in a desktop tab, reopening it on the phone) or a person's new message
+ *   brings it back.
+ * - `archived` — out of every list on every device (`thread/archive`, which
+ *   stops a running turn first); only `thread/unarchive` restores it. Closing
+ *   or reopening never touches an archived conversation.
+ */
+export type ThreadStatus = 'active' | 'closed' | 'archived';
 
 /**
  * Why a thread's message queue is held instead of draining:

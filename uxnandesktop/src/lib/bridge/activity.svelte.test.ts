@@ -127,7 +127,7 @@ describe("ThreadActivity across restarts", () => {
     await flush();
     expect(lastTurn).toHaveBeenCalledWith("t");
     expect(second.of("t")).toBe("done");
-    expect(sidebarChats([thread("t", 180, { turnCount: 2 })], { open: new Set(), activityOf: (id) => second.of(id) }).map((x) => x.id)).toEqual(["t"]);
+    expect(sidebarChats([thread("t", 180, { turnCount: 2, status: "closed" })], { open: new Set(), activityOf: (id) => second.of(id) }).map((x) => x.id)).toEqual(["t"]);
 
     // Opening it clears it and remembers that, by the bridge's clock.
     second.seen("t", 180);
@@ -207,12 +207,12 @@ describe("ThreadActivity across restarts", () => {
 });
 
 describe("sidebarChats", () => {
-  it("lists what is open in a tab or needs attention, never the idle history", () => {
+  it("lists what is open in a tab or needs attention, never the closed history", () => {
     const threads = [
-      thread("a", 50),
-      thread("b", 40),
-      thread("open", 10),
-      thread("busy", 5),
+      thread("a", 50, { status: "closed" }),
+      thread("b", 40, { status: "closed" }),
+      thread("open", 10, { status: "closed" }),
+      thread("busy", 5, { status: "closed" }),
       thread("gone", 60, { status: "archived" }),
     ];
     const shown = sidebarChats(threads, {

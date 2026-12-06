@@ -596,6 +596,23 @@ test('thread rename/archive/unarchive/delete lifecycle over the router', async (
   assert.ok('result' in unarchiveRes);
   assert.equal((unarchiveRes.result as { status: string }).status, 'active');
 
+  const closeRes = await bridge.router.dispatch(makeRequest('4c', 'thread/close', { threadId }));
+  assert.ok('result' in closeRes);
+  assert.equal((closeRes.result as { status: string }).status, 'closed');
+  // Reopened an hour ago — before the close just made — loses to it.
+  const staleReopen = await bridge.router.dispatch(
+    makeRequest('4d', 'thread/reopen', { threadId, ageMs: 3_600_000 }),
+  );
+  assert.ok('result' in staleReopen);
+  assert.equal((staleReopen.result as { status: string }).status, 'closed');
+  const reopenRes = await bridge.router.dispatch(makeRequest('4e', 'thread/reopen', { threadId }));
+  assert.ok('result' in reopenRes);
+  assert.equal((reopenRes.result as { status: string }).status, 'active');
+  const badClose = await bridge.router.dispatch(
+    makeRequest('4f', 'thread/close', { threadId, ageMs: -1 }),
+  );
+  assert.ok('error' in badClose && badClose.error.code === -32602);
+
   const deleteRes = await bridge.router.dispatch(makeRequest('5', 'thread/delete', { threadId }));
   assert.ok('result' in deleteRes);
   const readRes = await bridge.router.dispatch(makeRequest('6', 'thread/read', { threadId }));

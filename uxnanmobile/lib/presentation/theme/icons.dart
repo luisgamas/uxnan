@@ -151,6 +151,10 @@ class UxIcons {
   /// Replaces `UxIcons.close`.
   static const UxIconData close = HugeIcons.strokeRoundedCancel01;
 
+  /// Closing a conversation: done with it for now, on every device.
+  static const UxIconData closeConversation =
+      HugeIcons.strokeRoundedBubbleChatDone;
+
   /// Replaces `UxIcons.cloud`.
   static const UxIconData cloud = HugeIcons.strokeRoundedCloud;
 
@@ -444,6 +448,10 @@ class UxIcons {
   /// Replaces `UxIcons.radioButtonUnchecked`,
   /// `UxIcons.radioButtonUnchecked`.
   static const UxIconData radioButtonUnchecked = HugeIcons.strokeRoundedCircle;
+
+  /// Reopening a closed conversation: back in the list on every device.
+  static const UxIconData reopenConversation =
+      HugeIcons.strokeRoundedBubbleChatIncome;
 
   /// Replaces `UxIcons.refresh`.
   static const UxIconData refresh = HugeIcons.strokeRoundedRefresh01;

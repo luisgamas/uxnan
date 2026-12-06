@@ -875,7 +875,7 @@ pub fn catalog() -> Vec<Entry> {
             method: "chat/list",
             tool: "chat_list",
             group: Group::Read,
-            summary: "List the chats — conversations the Uxnan bridge drives, shown in chat tabs and on the phone alike — in your scope, newest first: id, title, agent, model, folder and whether a turn is running. `worktree` narrows it to one worktree's folder. Needs Uxnan connected to the bridge (Settings → Bridge & mobile); otherwise *unavailable*.",
+            summary: "List the chats — conversations the Uxnan bridge drives, shown in chat tabs and on the phone alike — in your scope, newest first: id, title, agent, model, folder, whether a turn is running and whether it is closed (out of the open chats every device lists, still here). `worktree` narrows it to one worktree's folder. Needs Uxnan connected to the bridge (Settings → Bridge & mobile); otherwise *unavailable*.",
             params: object(
                 json!({
                     "worktree": worktree_selector(),
@@ -891,6 +891,7 @@ pub fn catalog() -> Vec<Entry> {
                 "model": nullable("string", "The model it uses now, when one was chosen."),
                 "folder": nullable("string", "The folder it runs in."),
                 "state": field("string", "`working` while a turn runs, else `idle`."),
+                "closed": field("boolean", "Whether it is closed: done with for now, out of the open chats the sidebar and the phone list. `chat/open` or a message reopens it."),
                 "archived": field("boolean", "Whether it is archived."),
                 "updatedAt": field("integer", "Epoch milliseconds of its last activity."),
             })), "The chats in your scope.") })),
@@ -1565,6 +1566,22 @@ pub fn catalog() -> Vec<Entry> {
             mutates: true,
             result: result(json!({ "closed": field("string", "The terminal id that was closed.") })),
             example: json!({ "terminal": "id:5f0c…" }),
+        },
+        Entry {
+            method: "chat/close",
+            tool: "chat_close",
+            group: Group::Create,
+            summary: "Close a chat you are done with — the way a coordinator collects the chats it started: it leaves the open chats on every device (the desktop's sidebar and tabs, the phone's list) and stays in the catalog. Nothing is deleted or stopped: a running turn keeps running, and the chat comes back to the lists if it needs the person. `chat/open`, a message or the person reopens it. Needs Uxnan connected to the bridge; otherwise *unavailable*.",
+            params: object(
+                json!({ "chat": { "type": "string", "description": "The chat, as `id:<id>` from `chat/list`." } }),
+                &["chat"],
+            ),
+            mutates: true,
+            result: result(json!({
+                "chat": field("string", "The chat."),
+                "closed": field("boolean", "Whether it is closed now — false when it is archived, which outranks closing."),
+            })),
+            example: json!({ "chat": "id:7be2af67…" }),
         },
         Entry {
             method: "run/start",

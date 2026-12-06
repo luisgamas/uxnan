@@ -468,6 +468,7 @@ fn cli_form(method: &str) -> Option<&'static str> {
         "agent/wait" => "uxnan-cli agent wait --to <terminal> --for idle|waiting|exit [--timeout <seconds>]",
         "chat/list" => "uxnan-cli chat ls [--worktree <worktree>] [--archived]",
         "chat/open" => "uxnan-cli chat open <chat>",
+        "chat/close" => "uxnan-cli chat close <chat>",
         "chat/send" => "uxnan-cli chat send --to <chat> --message-file <file> [--idempotency-key <key>]",
         "chat/start" => "uxnan-cli chat start --agent <agent> [--worktree <worktree>] [--model <model>] [--title <t>] [--message-file <file>] [--no-open] [--continue-from <chat> [--strategy selection|reference|fork]] [--idempotency-key <key>]",
         "chat/fork" => "uxnan-cli chat fork <chat> [--no-open] [--idempotency-key <key>]",
@@ -629,7 +630,7 @@ uxnan-cli agent ls
 uxnan-cli agent send --to <terminal> --message-file <file> [--force] [--idempotency-key <key>]
 uxnan-cli agent wait --to <terminal> --for idle|waiting|exit [--timeout <seconds>]
 uxnan-cli terminal read <terminal> [--lines <n>]
-uxnan-cli chat ls [--worktree <worktree>] [--archived] | open <chat> | search <query> [--worktree <worktree> | --all]
+uxnan-cli chat ls [--worktree <worktree>] [--archived] | open <chat> | close <chat> | search <query> [--worktree <worktree> | --all]
 uxnan-cli chat start --agent <agent> [--worktree <worktree>] [--message-file <file>] [--continue-from <chat>]
 uxnan-cli chat send --to <chat> --message-file <file> | read <chat> | wait <chat> [--for idle|waiting]
 uxnan-cli chat fork <chat> | forward <chat> --agent <agent> [--strategy selection|reference|fork] [--message-file <file>]

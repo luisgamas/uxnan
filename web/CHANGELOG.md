@@ -6,6 +6,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 ### Changed
 
+- **The phone mockup's conversation list folds closed conversations.** Under
+  its open folder, one quiet *3 closed conversations* row, as the app now does:
+  the list shows the open conversations, the same set the desktop's sidebar
+  shows (`src/components/mockups/phone.tsx`).
+
 - **The desktop mockup's left-panel header follows the app's.** *PROJECTS* now
   carries the add-project and panel-options (sliders) buttons instead of the four
   icons it drew before (`src/components/mockups/desktop.tsx`).

@@ -506,6 +506,18 @@ abstract class AppLocalizations {
   /// **'Other spaces'**
   String get spacesOther;
 
+  /// No description provided for @spacesClosedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 closed conversation} other{{count} closed conversations}}'**
+  String spacesClosedCount(int count);
+
+  /// No description provided for @spacesHideClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide closed conversations'**
+  String get spacesHideClosed;
+
   /// No description provided for @spacesNoFolder.
   ///
   /// In en, this message translates to:
@@ -1591,6 +1603,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unarchive'**
   String get threadActionUnarchive;
+
+  /// No description provided for @threadActionClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get threadActionClose;
+
+  /// No description provided for @threadActionCloseHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Leaves the list on every device. Nothing is deleted or stopped.'**
+  String get threadActionCloseHint;
+
+  /// No description provided for @threadActionReopen.
+  ///
+  /// In en, this message translates to:
+  /// **'Reopen'**
+  String get threadActionReopen;
+
+  /// No description provided for @threadActionReopenHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Back in the list on every device.'**
+  String get threadActionReopenHint;
+
+  /// No description provided for @threadClosedSnack.
+  ///
+  /// In en, this message translates to:
+  /// **'Conversation closed'**
+  String get threadClosedSnack;
+
+  /// No description provided for @threadReopenedSnack.
+  ///
+  /// In en, this message translates to:
+  /// **'Conversation reopened'**
+  String get threadReopenedSnack;
+
+  /// No description provided for @actionUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get actionUndo;
 
   /// No description provided for @threadActionDelete.
   ///
@@ -6841,6 +6895,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Archived'**
   String get catalogFilterArchived;
+
+  /// No description provided for @catalogClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get catalogClosed;
 
   /// Age group heading.
   ///
