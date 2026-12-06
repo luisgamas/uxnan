@@ -9,19 +9,21 @@ only this checklist and the inline `FOR-HUMAN:` markers describing what's needed
 
 ## Open items
 
-- [ ] **GitLab sandbox + signed-in `glab` for live validation** (GitLab support).
-      **What:** a GitLab account signed in to `glab` (`glab auth login`) on gitlab.com —
-      and, if self-hosted support is to be claimed as validated, on one self-hosted
-      instance with a separate SSH host — plus a disposable sandbox project in a
-      subgroup with a fork, approvals and a protected branch. **Where:** nothing is
-      stored in the repo; the account lives in `glab`'s own keyring. **Config:** run
-      `node scripts/gitlab/capture-fixtures.mjs` signed in to re-capture the fixtures
-      that are modeled today (notes, discussions, labels, members, job logs, a
-      signed-in `glab auth status`), then exercise the writes once (create, comment,
-      approve, rebase, draft/ready, auto-merge on/off, head-guarded merge, issue
-      create/close/reopen, pipeline retry/cancel) — the code-side suite is the
-      `FOR-DEV.md` item *Live validation against a signed-in account*. Inline marker:
-      `src-tauri/src/source/gitlab/fixture_tests.rs`.
+- [ ] **Self-hosted GitLab, a subgroup, a fork and protected-branch rules for live
+      validation** (GitLab support). gitlab.com is validated live against a private
+      sandbox project (`docs/gitlab-sandbox-runbook.md`); what one gitlab.com
+      account cannot produce is not. **What:** `glab auth login --hostname <host>`
+      for a self-hosted instance — ideally one with a separate SSH host — plus, on
+      any instance, a sandbox project **inside a subgroup**, a **fork** of it by a
+      second account (or a project the first account may fork), a protected
+      `main`, and the approval / pipeline / discussion-resolution rules enabled.
+      **Where:** nothing is stored in the repo; the account lives in `glab`'s own
+      keyring. **Config:** run `node scripts/gitlab/capture-sandbox.mjs` against
+      it (point `SANDBOX` in the script and `SANDBOX` in
+      `src-tauri/tests/gitlab_live.rs` at the new project, both allowlists), then
+      the live suite — the merge policy against real rules, a merge request from
+      a fork, and the SSH-host mapping are the cases still unexercised. Inline
+      marker: `src-tauri/src/source/gitlab/fixture_tests.rs`.
 
 Agent marks are **favicon-first by design**: a catalog entry
 carries a `favicon` domain, the backend fetches it once per app run and inlines

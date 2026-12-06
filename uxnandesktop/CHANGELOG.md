@@ -141,6 +141,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   ahead/behind work as usual.
 - **Settings → Source control** shows one account panel per provider (CLI
   installed, signed in, login, signed-in hosts, and GitHub's API quota).
+- **GitLab fixtures are real captures.** The notes, discussions, approvals,
+  labels, members, job traces, resource events and the signed-in `glab auth
+  status` the contract tests lean on are frozen from the sandbox project by
+  `scripts/gitlab/capture-sandbox.mjs` (read-only, scoped to the sandbox, no
+  token), replacing the hand-written ones; only a self-hosted `glab auth status`
+  is still modeled.
 
 ### Changed
 
@@ -213,6 +219,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ### Fixed
 
+- **GitLab, validated live against gitlab.com** — a supervised suite
+  (`tests/gitlab_live.rs`, `docs/gitlab-sandbox-runbook.md`) drove every read and
+  write the adapter offers against a private sandbox project and found seven
+  places where the adapter and the real GitLab disagreed:
+  - A merge request's and an issue's **timeline now shows closed, reopened,
+    merged and label changes** — GitLab keeps them out of the notes, so none of
+    them ever appeared.
+  - **System notes read as plain text.** GitLab sends some as HTML (a title
+    change) or Markdown (`marked … as **ready**`), which the timeline showed raw;
+    a title change is now a *renamed* event and a draft toggle a *ready for
+    review* / *converted to draft* event, and the timeline no longer prints the
+    word "noted" in front of a provider's own sentence.
+  - **A merge request nobody approved no longer reads as approved.** GitLab
+    reports `approved: true` for a project with no approval rules.
+  - **Pipeline logs are readable.** A real job trace carries the runner's
+    timestamp and stream prefix on every line, colour sequences and the markers
+    that fold sections on the web; they are stripped.
+  - **A refused merge says why.** GitLab answers a bare `405 Method Not
+    Allowed`; the message now names the reason from the request's merge status
+    (still a draft, pipeline not green, unresolved discussions, …).
+  - **A burst of calls no longer fails on the free plan's rate limit.** GitLab
+    answers `HTTP 429 … retry after 2s`; a short wait is now waited out (twice at
+    most) instead of surfacing as an error.
 - **The desktop never misses a notification after reconnecting to a bridge
   that restarted.** When the bridge could not resume from where the desktop
   had read (it restarted, or its window moved on), the desktop's read position

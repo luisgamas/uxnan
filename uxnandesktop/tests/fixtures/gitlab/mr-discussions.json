@@ -1,104 +1,178 @@
 {
-  "$comment": "Hand-written from the GitLab REST API documentation and glab's source, because this endpoint answers only to a signed-in account even on a public project. NOT a capture: re-check it against a real signed-in response (FOR-HUMAN in uxnandesktop/FOR-HUMAN.md).",
-  "modeled": true,
-  "modeledFrom": "GET /projects/:id/merge_requests/:iid/discussions (Discussions API)",
+  "$comment": "Frozen capture of a real GitLab response for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs or capture-sandbox.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/luisgamas%2Fuxnan-gitlab-sandbox/merge_requests/1/discussions?per_page=100",
+  "capturedFrom": "luisgamas/uxnan-gitlab-sandbox",
+  "capturedAt": "2026-12-06",
+  "sanitized": [
+    "avatar URLs dropped (they hash the account's email address)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
   "payload": [
     {
-      "id": "6a9c1750b37d513a43987b574953fceb50b03ce7",
-      "individual_note": false,
+      "id": "e99d2230ae3ed4d1d298180ef9db6b39cef1d62b",
+      "individual_note": true,
+      "resolvable": false,
       "notes": [
         {
-          "id": 4001,
-          "type": "DiffNote",
-          "body": "This swallows the error; return it to the caller instead.",
+          "id": 4409225013,
+          "type": null,
+          "body": "A plain conversation comment on the showcase MR.",
           "author": {
-            "id": 12,
-            "username": "reviewer-a",
-            "name": "Reviewer-A",
+            "id": 12253650,
+            "username": "luisgamas",
+            "public_email": "",
+            "name": "Luis Gamas",
             "state": "active",
             "locked": false,
             "avatar_url": null,
-            "web_url": "https://gitlab.com/reviewer-a"
+            "web_url": "https://gitlab.com/luisgamas"
           },
-          "created_at": "2026-12-03T02:10:00.000Z",
+          "created_at": "2026-12-06T18:01:27.241Z",
+          "updated_at": "2026-12-06T18:01:27.241Z",
           "system": false,
+          "noteable_id": 582579250,
           "noteable_type": "MergeRequest",
-          "position": {
-            "base_sha": "aaa",
-            "start_sha": "aaa",
-            "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
-            "old_path": "packages/core/sandbox/src/node/sandboxed_action_executor.ts",
-            "new_path": "packages/core/sandbox/src/node/sandboxed_action_executor.ts",
-            "position_type": "text",
-            "old_line": null,
-            "new_line": 3,
-            "line_range": null
-          },
-          "resolvable": true,
-          "resolved": false,
-          "resolved_by": null,
-          "noteable_iid": 5042
-        },
-        {
-          "id": 4002,
-          "type": "DiffNote",
-          "body": "Will do.",
-          "author": {
-            "id": 11,
-            "username": "contributor-z",
-            "name": "Renovate-Bot",
-            "state": "active",
-            "locked": false,
-            "avatar_url": null,
-            "web_url": "https://gitlab.com/contributor-z"
-          },
-          "created_at": "2026-12-03T02:20:00.000Z",
-          "system": false,
-          "noteable_type": "MergeRequest",
-          "position": {
-            "base_sha": "aaa",
-            "start_sha": "aaa",
-            "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
-            "old_path": "packages/core/sandbox/src/node/sandboxed_action_executor.ts",
-            "new_path": "packages/core/sandbox/src/node/sandboxed_action_executor.ts",
-            "position_type": "text",
-            "old_line": null,
-            "new_line": 3,
-            "line_range": null
-          },
-          "resolvable": true,
-          "resolved": false,
-          "resolved_by": null,
-          "noteable_iid": 5042
+          "project_id": 89947510,
+          "resolvable": false,
+          "confidential": false,
+          "internal": false,
+          "imported": false,
+          "imported_from": "none",
+          "noteable_iid": 1,
+          "commands_changes": {}
         }
       ]
     },
     {
-      "id": "87805b7c09016a7058e91bdbe7b29d1f284a39e6",
+      "id": "47d69ee4e8a2973f4c0c7f8b42f59b31f6798ae4",
       "individual_note": false,
+      "resolvable": true,
+      "resolved": false,
       "notes": [
         {
-          "id": 4003,
+          "id": 4409225384,
           "type": "DiffNote",
-          "body": "Already fixed.",
+          "body": "Should this line say something more specific?",
           "author": {
-            "id": 13,
-            "username": "reviewer-b",
-            "name": "Reviewer-B",
+            "id": 12253650,
+            "username": "luisgamas",
+            "public_email": "",
+            "name": "Luis Gamas",
             "state": "active",
             "locked": false,
             "avatar_url": null,
-            "web_url": "https://gitlab.com/reviewer-b"
+            "web_url": "https://gitlab.com/luisgamas"
           },
-          "created_at": "2026-12-03T02:30:00.000Z",
+          "created_at": "2026-12-06T18:01:35.513Z",
+          "updated_at": "2026-12-06T18:01:35.513Z",
           "system": false,
+          "noteable_id": 582579250,
           "noteable_type": "MergeRequest",
+          "project_id": 89947510,
+          "commit_id": null,
           "position": {
-            "base_sha": "aaa",
-            "start_sha": "aaa",
-            "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
-            "old_path": "packages/cli/tui/src/messages/tools/truncate.ts",
-            "new_path": "packages/cli/tui/src/messages/tools/truncate.ts",
+            "base_sha": "331d3fa88c2d87cbeb3abd863dc7085829e9e7d9",
+            "start_sha": "331d3fa88c2d87cbeb3abd863dc7085829e9e7d9",
+            "head_sha": "1c554b863f0d858a9f15f18e7ad754e35ae45d92",
+            "old_path": "src/notes.txt",
+            "new_path": "src/notes.txt",
+            "position_type": "text",
+            "old_line": null,
+            "new_line": 2,
+            "line_range": null
+          },
+          "resolvable": true,
+          "resolved": false,
+          "resolved_by": null,
+          "resolved_at": null,
+          "suggestions": [],
+          "confidential": false,
+          "internal": false,
+          "imported": false,
+          "imported_from": "none",
+          "noteable_iid": 1,
+          "commands_changes": {}
+        },
+        {
+          "id": 4409225606,
+          "type": "DiffNote",
+          "body": "Reply: yes, expanded it.",
+          "author": {
+            "id": 12253650,
+            "username": "luisgamas",
+            "public_email": "",
+            "name": "Luis Gamas",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/luisgamas"
+          },
+          "created_at": "2026-12-06T18:01:41.781Z",
+          "updated_at": "2026-12-06T18:01:41.781Z",
+          "system": false,
+          "noteable_id": 582579250,
+          "noteable_type": "MergeRequest",
+          "project_id": 89947510,
+          "commit_id": null,
+          "position": {
+            "base_sha": "331d3fa88c2d87cbeb3abd863dc7085829e9e7d9",
+            "start_sha": "331d3fa88c2d87cbeb3abd863dc7085829e9e7d9",
+            "head_sha": "1c554b863f0d858a9f15f18e7ad754e35ae45d92",
+            "old_path": "src/notes.txt",
+            "new_path": "src/notes.txt",
+            "position_type": "text",
+            "old_line": null,
+            "new_line": 2,
+            "line_range": null
+          },
+          "resolvable": true,
+          "resolved": false,
+          "resolved_by": null,
+          "resolved_at": null,
+          "suggestions": [],
+          "confidential": false,
+          "internal": false,
+          "imported": false,
+          "imported_from": "none",
+          "noteable_iid": 1,
+          "commands_changes": {}
+        }
+      ]
+    },
+    {
+      "id": "42ab7b0f4bf1db7552f5f7b8d4496d41caf7cef1",
+      "individual_note": false,
+      "resolvable": true,
+      "resolved": true,
+      "notes": [
+        {
+          "id": 4409225644,
+          "type": "DiffNote",
+          "body": "Nit: trailing newline.",
+          "author": {
+            "id": 12253650,
+            "username": "luisgamas",
+            "public_email": "",
+            "name": "Luis Gamas",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/luisgamas"
+          },
+          "created_at": "2026-12-06T18:01:42.961Z",
+          "updated_at": "2026-12-06T18:01:44.364Z",
+          "system": false,
+          "noteable_id": 582579250,
+          "noteable_type": "MergeRequest",
+          "project_id": 89947510,
+          "commit_id": null,
+          "position": {
+            "base_sha": "331d3fa88c2d87cbeb3abd863dc7085829e9e7d9",
+            "start_sha": "331d3fa88c2d87cbeb3abd863dc7085829e9e7d9",
+            "head_sha": "1c554b863f0d858a9f15f18e7ad754e35ae45d92",
+            "old_path": "src/notes.txt",
+            "new_path": "src/notes.txt",
             "position_type": "text",
             "old_line": null,
             "new_line": 4,
@@ -107,79 +181,145 @@
           "resolvable": true,
           "resolved": true,
           "resolved_by": {
-            "id": 13,
-            "username": "reviewer-b",
-            "name": "Reviewer-B",
+            "id": 12253650,
+            "username": "luisgamas",
+            "public_email": "",
+            "name": "Luis Gamas",
             "state": "active",
             "locked": false,
             "avatar_url": null,
-            "web_url": "https://gitlab.com/reviewer-b"
+            "web_url": "https://gitlab.com/luisgamas"
           },
-          "noteable_iid": 5042
+          "resolved_at": "2026-12-06T18:01:44.364Z",
+          "suggestions": [],
+          "confidential": false,
+          "internal": false,
+          "imported": false,
+          "imported_from": "none",
+          "noteable_iid": 1,
+          "commands_changes": {}
         }
       ]
     },
     {
-      "id": "3d1b2c0a9e8f7d6c5b4a39281706f5e4d3c2b1a0",
-      "individual_note": true,
-      "notes": [
-        {
-          "id": 4004,
-          "type": null,
-          "body": "General comment, not anchored.",
-          "author": {
-            "id": 13,
-            "username": "reviewer-b",
-            "name": "Reviewer-B",
-            "state": "active",
-            "locked": false,
-            "avatar_url": null,
-            "web_url": "https://gitlab.com/reviewer-b"
-          },
-          "created_at": "2026-12-03T02:40:00.000Z",
-          "system": false,
-          "noteable_type": "MergeRequest",
-          "resolvable": false,
-          "resolved": false,
-          "noteable_iid": 5042
-        }
-      ]
-    },
-    {
-      "id": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+      "id": "5076618c5401d9532e2a3be1d47776b4ab90e14d",
       "individual_note": false,
+      "resolvable": true,
+      "resolved": false,
       "notes": [
         {
-          "id": 4005,
+          "id": 4409226079,
           "type": "DiffNote",
-          "body": "This line was removed — is that intended?",
+          "body": "Why drop the getting-started section?",
           "author": {
-            "id": 12,
-            "username": "reviewer-a",
-            "name": "Reviewer-A",
+            "id": 12253650,
+            "username": "luisgamas",
+            "public_email": "",
+            "name": "Luis Gamas",
             "state": "active",
             "locked": false,
             "avatar_url": null,
-            "web_url": "https://gitlab.com/reviewer-a"
+            "web_url": "https://gitlab.com/luisgamas"
           },
-          "created_at": "2026-12-03T02:50:00.000Z",
+          "created_at": "2026-12-06T18:01:53.031Z",
+          "updated_at": "2026-12-06T18:01:53.031Z",
           "system": false,
+          "noteable_id": 582579250,
           "noteable_type": "MergeRequest",
+          "project_id": 89947510,
+          "commit_id": null,
           "position": {
-            "base_sha": "aaa",
-            "start_sha": "aaa",
-            "head_sha": "3d7b9f2920d16a87bd635ee7ccdee0d9d28e9a38",
-            "old_path": "packages/cli/tui/src/messages/tools/truncate.ts",
-            "new_path": "packages/cli/tui/src/messages/tools/truncate.ts",
+            "base_sha": "331d3fa88c2d87cbeb3abd863dc7085829e9e7d9",
+            "start_sha": "331d3fa88c2d87cbeb3abd863dc7085829e9e7d9",
+            "head_sha": "1c554b863f0d858a9f15f18e7ad754e35ae45d92",
+            "old_path": "README.md",
+            "new_path": "README.md",
             "position_type": "text",
-            "old_line": 2,
+            "old_line": 5,
             "new_line": null,
             "line_range": null
           },
           "resolvable": true,
           "resolved": false,
           "resolved_by": null,
-          "noteable_iid": 5042
+          "resolved_at": null,
+          "suggestions": [],
+          "confidential": false,
+          "internal": false,
+          "imported": false,
+          "imported_from": "none",
+          "noteable_iid": 1,
+          "commands_changes": {}
+        }
+      ]
+    },
+    {
+      "id": "976313b107e33e9f2637bec1f835882ae39ccedc",
+      "individual_note": true,
+      "resolvable": false,
+      "notes": [
+        {
+          "id": 4409226131,
+          "type": null,
+          "body": "marked this merge request as **ready**",
+          "author": {
+            "id": 12253650,
+            "username": "luisgamas",
+            "public_email": "",
+            "name": "Luis Gamas",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/luisgamas"
+          },
+          "created_at": "2026-12-06T18:01:54.319Z",
+          "updated_at": "2026-12-06T18:01:54.321Z",
+          "system": true,
+          "noteable_id": 582579250,
+          "noteable_type": "MergeRequest",
+          "project_id": 89947510,
+          "resolvable": false,
+          "confidential": false,
+          "internal": false,
+          "imported": false,
+          "imported_from": "none",
+          "noteable_iid": 1,
+          "commands_changes": {}
+        }
+      ]
+    },
+    {
+      "id": "43b7ae6801fa9b2a23cc7dd268d759c3d5c66b85",
+      "individual_note": true,
+      "resolvable": false,
+      "notes": [
+        {
+          "id": 4409226252,
+          "type": null,
+          "body": "approved this merge request",
+          "author": {
+            "id": 12253650,
+            "username": "luisgamas",
+            "public_email": "",
+            "name": "Luis Gamas",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "https://gitlab.com/luisgamas"
+          },
+          "created_at": "2026-12-06T18:01:58.357Z",
+          "updated_at": "2026-12-06T18:01:58.365Z",
+          "system": true,
+          "noteable_id": 582579250,
+          "noteable_type": "MergeRequest",
+          "project_id": 89947510,
+          "resolvable": false,
+          "confidential": false,
+          "internal": false,
+          "imported": false,
+          "imported_from": "none",
+          "noteable_iid": 1,
+          "commands_changes": {}
         }
       ]
     }

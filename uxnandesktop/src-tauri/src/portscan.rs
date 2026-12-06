@@ -128,7 +128,7 @@ impl Tail {
 /// Remove CSI (`\e[…`) and OSC (`\e]…`) sequences, leaving the text a person
 /// would see. Everything else is passed through untouched — this is not a
 /// terminal emulator, it only needs the words back.
-fn strip_ansi(text: &str) -> String {
+pub(crate) fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {

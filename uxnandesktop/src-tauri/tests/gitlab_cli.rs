@@ -13,9 +13,6 @@
 //! [`ENV_LOCK`] and restores the originals on drop. On Unix `PATH` is the shim
 //! directory alone, so a real `glab` can never be reached.
 
-// FOR-DEV: an ignored live suite against a signed-in GitLab sandbox (like
-// `github_live.rs`) — `FOR-DEV.md` → GitLab, *Live validation*.
-
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 

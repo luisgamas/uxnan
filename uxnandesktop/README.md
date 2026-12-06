@@ -387,6 +387,7 @@ Detailed docs live in [`docs/`](./docs/):
 [integrated browser](./docs/browser.md) ·
 [keyboard shortcuts](./docs/keyboard.md) ·
 [GitHub and GitLab](./docs/source-providers.md) ·
+[GitLab sandbox runbook](./docs/gitlab-sandbox-runbook.md) ·
 [GitHub validation status](./docs/github-validation.md) ·
 [GitHub sandbox runbook](./docs/github-sandbox-runbook.md) ·
 [pets (animated companions)](./docs/pets.md) ·

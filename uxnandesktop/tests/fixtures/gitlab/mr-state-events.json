@@ -1,0 +1,70 @@
+{
+  "$comment": "Frozen capture of a real GitLab response for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs or capture-sandbox.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/luisgamas%2Fuxnan-gitlab-sandbox/merge_requests/2/resource_state_events?per_page=100",
+  "capturedFrom": "luisgamas/uxnan-gitlab-sandbox",
+  "capturedAt": "2026-12-06",
+  "sanitized": [
+    "avatar URLs dropped (they hash the account's email address)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payload": [
+    {
+      "id": 509452919,
+      "user": {
+        "id": 12253650,
+        "username": "luisgamas",
+        "public_email": "",
+        "name": "Luis Gamas",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/luisgamas"
+      },
+      "created_at": "2026-12-06T18:06:07.566Z",
+      "resource_type": "MergeRequest",
+      "resource_id": 582580249,
+      "source_commit": null,
+      "source_merge_request_id": null,
+      "state": "closed"
+    },
+    {
+      "id": 509452928,
+      "user": {
+        "id": 12253650,
+        "username": "luisgamas",
+        "public_email": "",
+        "name": "Luis Gamas",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/luisgamas"
+      },
+      "created_at": "2026-12-06T18:06:10.054Z",
+      "resource_type": "MergeRequest",
+      "resource_id": 582580249,
+      "source_commit": null,
+      "source_merge_request_id": null,
+      "state": "reopened"
+    },
+    {
+      "id": 509452959,
+      "user": {
+        "id": 12253650,
+        "username": "luisgamas",
+        "public_email": "",
+        "name": "Luis Gamas",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.com/luisgamas"
+      },
+      "created_at": "2026-12-06T18:06:15.889Z",
+      "resource_type": "MergeRequest",
+      "resource_id": 582580249,
+      "source_commit": null,
+      "source_merge_request_id": null,
+      "state": "merged"
+    }
+  ]
+}

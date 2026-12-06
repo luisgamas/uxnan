@@ -78,12 +78,15 @@ non-interactive env all run for real with no network; `gitlab_cli.rs` (6 tests)
 does the same for the **GitLab adapter** with a stand-in `glab` (merge argv and
 environment — TLS verification forced on, host variables removed —, a merge
 refused without its head commit, the CLI's own errors, a signed-out status and a
-missing `glab`); and `github_live.rs`
+missing `glab`); `github_live.rs`
 holds the **supervised live suite** (every test `#[ignore]`, armed only by
 `UXNAN_GH_SANDBOX` naming the allowlisted sandbox — its 3 non-ignored tests
 prove the guard refuses everything else; procedure in
-[`github-sandbox-runbook.md`](github-sandbox-runbook.md)). **1,238 backend tests**
-in total — 775 unit tests in the app crate, 24 in `uxnan-control-protocol`, 4
+[`github-sandbox-runbook.md`](github-sandbox-runbook.md)); and `gitlab_live.rs`
+is its GitLab twin (7 ignored tests against a private sandbox project, armed
+only by `UXNAN_GITLAB_SANDBOX`; its 3 non-ignored tests are the guard;
+procedure and findings in [`gitlab-sandbox-runbook.md`](gitlab-sandbox-runbook.md)). **1,257 backend tests**
+in total — 784 unit tests in the app crate, 24 in `uxnan-control-protocol`, 4
 in `uxnan-control-client`, 19 in `uxnan-cli`, 321 in `uxnan-workspace-engine` (its git — libgit2 answers held to the CLI's —, the folder and git-directory watchers against the real platform watcher, libgit2 fast path, worktree placement and cleanup, and the headless runner and an automation's gate among them), 5 in `uxnan-host-protocol`, 39 in
 `uxnan-host` (29 against the real daemon over its socket — a headless agent run answering from its folder and cancelled by name, and an automation's gate run in its folder, among them — among them the bridge it keeps running and its agents reaching the app's tools but never a hook, started again when it dies and let go when asked, a project's
 files listed, saved and searched on the host, its git read, staged and
@@ -97,8 +100,8 @@ getting the history above the screen while one that kept its own does not,
 an agent closed in a terminal whose shell stays, and a transcript read on the
 host only when it is an agent's own, an MCP call from a terminal answered by the
 app watching it (and failed, not left hanging, when that app goes), a URL a
-terminal opens, and the tools' facts naming the daemon's endpoint), and 45 integration tests in
-`tests/` — 1,081 of which run everywhere; the other 56 are ignored probes that need something real to talk to
+terminal opens, and the tools' facts naming the daemon's endpoint), and 61 integration tests in
+`tests/` — 1,194 of the 1,257 run everywhere; the other 63 are ignored probes that need something real to talk to
 (one copies a built bridge runtime to a scratch folder and runs it — `live_the_built_runtime_installs_verified_and_runs_from_its_copy`; 48 live SSH probes — 45 against a real `sshd` (one of them runs an agent installed on the host, headless, and an automation's gate there: `a_headless_run_and_a_gate_happen_on_the_host`, armed by `UXNAN_SSH_TEST_HEADLESS=<agent>`; two reach it through the system `ssh` instead, sharing one login and not — `the_system_ssh_carries_every_channel_the_app_uses` and `…_without_sharing_a_login`), one of which idles for five
 minutes to prove the keepalive and two of which (`ssh::dial::tests::live`, armed
 by `UXNAN_SSH_TEST_ALIAS`) take the route your own `~/.ssh/config` and agent
@@ -126,7 +129,7 @@ folders for the picker with their repository badges, and clean up a leftover
 worktree folder under its own `~/uxnan/worktrees` —
 plus **3 against a Linux host in a container**;
 see below — one pwsh preflight that runs the generated PowerShell script through
-a real `pwsh`, and the 7 supervised live GitHub tests).
+a real `pwsh`, and the 7 supervised live GitHub tests and the 7 supervised live GitLab tests).
 
 ### An SSH server inside the test process
 
@@ -217,7 +220,7 @@ must err towards testing.
 generated PowerShell is exercised against a local `pwsh`, which is not the same
 thing as an `sshd` launching it).
 
-The 656 unit tests of the app crate (704 with the ignored probes) — plus 18 in
+The 735 unit tests of the app crate (784 with the ignored probes) — plus 18 in
 `uxnan-control-protocol`, 4 in `uxnan-control-client` and 10 in `uxnan-cli`, the
 three workspace crates behind the control surface (`docs/control-api.md` → *Verifying*) — cover the Serde model shape, persistence round-trip / atomicity /
 migration / backups (including a corrupt state file and an obstructed data
@@ -227,8 +230,10 @@ under `tests/fixtures/github/` (`src/source/github/fixture_tests.rs`; capture +
 sanitization tool in `scripts/github/capture-fixtures.mjs`, status in
 [`github-validation.md`](github-validation.md)) — and the GitLab adapter's against
 captured public gitlab.com responses under `tests/fixtures/gitlab/`
-(`src/source/gitlab/fixture_tests.rs`, `scripts/gitlab/capture-fixtures.mjs`;
-the endpoints that need a signed-in account are modeled and marked so), the
+(`src/source/gitlab/fixture_tests.rs`; `scripts/gitlab/capture-fixtures.mjs` for
+the public project and `scripts/gitlab/capture-sandbox.mjs` for the endpoints
+that need a signed-in account — only a self-hosted `glab auth status` is still
+modeled, and marked so), the
 provider-neutral layer (`src/source/`: the remote URL table, provider
 resolution, capabilities), git + worktree ops (including
 creation, opt-in branch

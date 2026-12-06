@@ -1,0 +1,51 @@
+{
+  "$comment": "Frozen capture of a real GitLab response for the adapter's contract tests. Regenerate with scripts/gitlab/capture-fixtures.mjs or capture-sandbox.mjs.",
+  "capturedWith": "glab api --hostname gitlab.com projects/luisgamas%2Fuxnan-gitlab-sandbox/merge_requests/1/approvals",
+  "capturedFrom": "luisgamas/uxnan-gitlab-sandbox",
+  "capturedAt": "2026-12-06",
+  "sanitized": [
+    "avatar URLs dropped (they hash the account's email address)",
+    "email-shaped strings redacted",
+    "token-shaped strings redacted"
+  ],
+  "payload": {
+    "id": 582579250,
+    "iid": 1,
+    "project_id": 89947510,
+    "title": "Showcase merge request",
+    "description": "Seed MR whose payloads are frozen as fixtures.",
+    "state": "opened",
+    "created_at": "2026-12-06T18:01:17.908Z",
+    "updated_at": "2026-12-06T18:13:13.710Z",
+    "merge_status": "can_be_merged",
+    "approved": true,
+    "approvals_required": 0,
+    "approvals_left": 0,
+    "require_password_to_approve": false,
+    "approved_by": [
+      {
+        "user": {
+          "id": 12253650,
+          "username": "luisgamas",
+          "public_email": "",
+          "name": "Luis Gamas",
+          "state": "active",
+          "locked": false,
+          "avatar_url": null,
+          "web_url": "https://gitlab.com/luisgamas"
+        },
+        "approved_at": "2026-12-06T18:01:58.239Z"
+      }
+    ],
+    "suggested_approvers": [],
+    "approvers": [],
+    "approver_groups": [],
+    "user_has_approved": true,
+    "user_can_approve": false,
+    "approval_rules_left": [],
+    "has_approval_rules": false,
+    "merge_request_approvers_available": false,
+    "multiple_approval_rules_available": false,
+    "invalid_approvers_rules": []
+  }
+}

@@ -1,24 +1,29 @@
 //! Contract tests: the GitLab adapter's mappers against fixtures under
 //! `tests/fixtures/gitlab/`.
 //!
-//! Two kinds of fixture, and the tests say which they lean on:
-//! - **Captured** — the real body GitLab returned for the same endpoint the
-//!   adapter calls, from a public project with nested groups on gitlab.com
+//! Three kinds of fixture, and the tests say which they lean on:
+//! - **Public captures** — the real body GitLab returned for the same endpoint
+//!   the adapter calls, from a public project with nested groups on gitlab.com
 //!   (`scripts/gitlab/capture-fixtures.mjs` records each one's endpoint and
 //!   date). They prove field names, nesting and real-world quirks: a merge
 //!   request from a fork, a pipeline whose head lives in the fork's project,
 //!   a deleted file in a diff, a failed job next to one allowed to fail.
-//! - **Modeled** (`"modeled": true`) — endpoints GitLab answers only for a
-//!   signed-in account (notes, discussions, labels, members, job logs, a
-//!   signed-in `glab auth status`), written from the API documentation. They
-//!   pin the mapping; a signed-in capture must still confirm them.
+//! - **Sandbox captures** — endpoints GitLab answers only to a signed-in
+//!   account (notes, discussions, approvals, labels, members, job traces,
+//!   resource events, `glab auth status`), captured from the sandbox project
+//!   by `scripts/gitlab/capture-sandbox.mjs` (`capturedFrom` says which).
+//! - **Modeled** (`"modeled": true`) — only what a single account on
+//!   gitlab.com cannot produce: a `glab auth status` listing a self-hosted
+//!   instance with a separate SSH host and a host that failed to sign in.
+//!   Written from the CLI's documented shape; a self-hosted capture would
+//!   replace it.
 //!
 //! No network, no `glab`: the fixtures are files.
 //!
-//! FOR-HUMAN: a GitLab sandbox and a signed-in `glab` (gitlab.com, ideally also a
-//! self-hosted instance) to re-capture the modeled fixtures and run the writes
-//! live — see `uxnandesktop/FOR-HUMAN.md` → *GitLab sandbox*. Config: none in
-//! the repo (`glab` keeps the sign-in).
+//! FOR-HUMAN: a self-hosted GitLab signed in to `glab` (and a subgroup + fork
+//! on gitlab.com) to capture what one account on gitlab.com cannot — see
+//! `uxnandesktop/FOR-HUMAN.md` → *Self-hosted GitLab*. Config: none in the repo
+//! (`glab` keeps the sign-in).
 
 use super::*;
 
@@ -61,21 +66,12 @@ fn captured_repo() -> RemoteRepository {
 }
 
 #[test]
-fn modeled_fixtures_are_labeled_and_captures_are_not() {
-    for name in [
-        "mr-notes.json",
-        "mr-discussions.json",
-        "labels.json",
-        "members.json",
-        "job-trace.json",
-        "auth-status-signed-in.json",
-    ] {
-        assert_eq!(
-            wrapper(name)["modeled"],
-            true,
-            "{name} must say it is modeled"
-        );
-    }
+fn only_the_multi_host_status_is_modeled_and_every_other_fixture_is_a_capture() {
+    assert_eq!(
+        wrapper("auth-status-multi-host.json")["modeled"],
+        true,
+        "a self-hosted listing cannot be captured with one gitlab.com account"
+    );
     for name in [
         "project.json",
         "mr-list.json",
@@ -89,6 +85,39 @@ fn modeled_fixtures_are_labeled_and_captures_are_not() {
             .unwrap()
             .starts_with("glab api --hostname gitlab.com projects/"));
     }
+    for name in [
+        "mr-notes.json",
+        "mr-discussions.json",
+        "mr-approvals-sandbox.json",
+        "mr-view-sandbox.json",
+        "mr-view-draft.json",
+        "mr-merged-notes.json",
+        "mr-state-events.json",
+        "mr-label-events.json",
+        "labels.json",
+        "members.json",
+        "job-trace.json",
+        "job-trace-passed.json",
+    ] {
+        let w = wrapper(name);
+        assert!(w.get("modeled").is_none(), "{name} is a capture");
+        assert_eq!(
+            w["capturedFrom"], "luisgamas/uxnan-gitlab-sandbox",
+            "{name}"
+        );
+        assert!(
+            w["capturedWith"].as_str().unwrap().starts_with(
+                "glab api --hostname gitlab.com projects/luisgamas%2Fuxnan-gitlab-sandbox"
+            ),
+            "{name}"
+        );
+    }
+    let status = wrapper("auth-status-signed-in.json");
+    assert!(status.get("modeled").is_none());
+    assert_eq!(
+        status["capturedWith"],
+        "glab auth status --all --output json"
+    );
 }
 
 #[test]
@@ -154,7 +183,11 @@ fn merge_request_detail_assembles_from_real_parts() {
         .checks
         .iter()
         .any(|c| c.bucket == "fail" && c.workflow.is_some()));
-    assert_eq!(detail.comments.len(), 1, "system notes are not comments");
+    assert_eq!(
+        detail.comments.len(),
+        5,
+        "inline notes are comments, system notes are not"
+    );
     assert!(detail.merge_state_status.is_some());
 }
 
@@ -246,9 +279,46 @@ fn a_failed_pipelines_log_reads_only_jobs_that_may_not_fail() {
     let checks = checks_from_jobs(&jobs);
     assert_eq!(summarize(&checks).state, "failure");
     assert!(log_jobs(&jobs, false).len() <= 20);
-    let log = assemble_log(&[(failed[0].1.clone(), fixture_text("job-trace.json"))]);
-    assert!(log.contains("earlier lines omitted"));
-    assert!(log.contains("ERROR: Job failed: exit code 1"));
+}
+
+#[test]
+fn a_real_job_trace_reads_as_plain_text() {
+    let raw = fixture_text("job-trace.json");
+    // What GitLab really sends: a timestamp + stream prefix on every line,
+    // colour sequences, and collapsible-section markers.
+    assert!(raw.contains('\u{1b}'), "the capture is raw");
+    assert!(raw.contains("section_start:"));
+    assert!(raw.starts_with("20"), "timestamped: {:?}", &raw[..20]);
+
+    let clean = clean_trace(&raw);
+    assert!(!clean.contains('\u{1b}'), "no escape sequences survive");
+    assert!(!clean.contains("section_start:") && !clean.contains("section_end:"));
+    assert!(
+        !clean.contains("00O"),
+        "no stream prefix survives:\n{clean}"
+    );
+    assert!(
+        !clean
+            .lines()
+            .any(|l| l.starts_with("20") && l.contains("Z ")),
+        "no timestamp survives:\n{clean}"
+    );
+    assert!(
+        clean.contains("$ echo \"this job fails on purpose\""),
+        "{clean}"
+    );
+    assert!(clean.contains("this job fails on purpose"));
+    assert!(clean.contains("ERROR: Job failed: exit code 1"), "{clean}");
+    assert!(clean.contains("Preparing environment"), "{clean}");
+    assert!(!clean.contains("\n\n\n"), "no runs of blank lines");
+
+    let passed = clean_trace(&fixture_text("job-trace-passed.json"));
+    assert!(passed.contains("uxnan sandbox hello"), "{passed}");
+    assert!(passed.contains("Job succeeded"), "{passed}");
+
+    // The whole log: header, then the cleaned job log.
+    let log = assemble_log(&[("== hello (check) — success ==".to_string(), passed)]);
+    assert!(log.starts_with("== hello (check) — success ==\n"));
 }
 
 #[test]
@@ -265,47 +335,193 @@ fn issues_map_from_a_real_tracker() {
     let detail = issue_detail_from_json(&fixture("issue-view.json"), &fixture("mr-notes.json"));
     assert!(detail.number > 0 && !detail.title.is_empty());
     assert_eq!(detail.body, "(redacted)");
-    assert_eq!(detail.comments.len(), 1);
+    assert_eq!(
+        detail.comments.len(),
+        5,
+        "every non-system note is a comment"
+    );
 }
 
 #[test]
-fn modeled_notes_and_discussions_map_to_timeline_and_threads() {
-    let timeline = timeline_from_notes(&fixture("mr-notes.json"));
+fn real_notes_map_to_timeline_and_conversation_comments() {
+    let notes = fixture("mr-notes.json");
+    let timeline = timeline_from_notes(&notes);
     let kinds: Vec<&str> = timeline.iter().map(|e| e.event.as_str()).collect();
-    assert_eq!(kinds, ["noted", "commented", "reviewed", "noted"]);
-    assert_eq!(timeline[0].subject.as_deref(), Some("added 1 commit"));
+    assert_eq!(
+        kinds,
+        [
+            "commented",
+            "commented",
+            "commented",
+            "commented",
+            "commented",
+            "ready_for_review",
+            "reviewed"
+        ]
+    );
+    assert_eq!(
+        timeline[0].body.as_deref(),
+        Some("A plain conversation comment on the showcase MR.")
+    );
+    assert_eq!(timeline[6].state.as_deref(), Some("APPROVED"));
+    // Inline (diff) notes are conversation comments too.
+    assert_eq!(comments_from_notes(&notes).len(), 5);
 
-    let url = "https://gitlab.com/g/app/-/merge_requests/5042";
+    // A merged request's own notes: the title change arrives as HTML.
+    let merged = timeline_from_notes(&fixture("mr-merged-notes.json"));
+    let renamed = merged.iter().find(|e| e.event == "renamed").unwrap();
+    assert!(renamed.subject.as_deref().unwrap().ends_with("(edited)"));
+    assert!(!renamed.subject.as_deref().unwrap().contains('<'));
+    let noted: Vec<&str> = merged
+        .iter()
+        .filter(|e| e.event == "noted")
+        .filter_map(|e| e.subject.as_deref())
+        .collect();
+    assert_eq!(noted.len(), 2);
+    assert_eq!(noted[0], "changed the description");
+    assert!(noted[1].starts_with("mentioned in commit "));
+    assert!(merged.iter().all(|e| e
+        .subject
+        .as_deref()
+        .is_none_or(|s| !s.contains('<') && !s.contains("**"))));
+}
+
+#[test]
+fn real_resource_events_carry_close_reopen_merge_and_label_changes() {
+    // GitLab keeps these out of the notes: the notes fixture of the same
+    // merge request has no `closed` / `reopened` / `merged` note at all.
+    let merged_notes = timeline_from_notes(&fixture("mr-merged-notes.json"));
+    assert!(!merged_notes
+        .iter()
+        .any(|e| matches!(e.event.as_str(), "closed" | "reopened" | "merged")));
+
+    let events = timeline_from_resource_events(
+        &fixture("mr-state-events.json"),
+        &fixture("mr-label-events.json"),
+    );
+    let kinds: Vec<&str> = events.iter().map(|e| e.event.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "closed",
+            "reopened",
+            "merged",
+            "labeled",
+            "labeled",
+            "unlabeled"
+        ]
+    );
+    assert!(events
+        .iter()
+        .all(|e| e.actor.is_some() && e.created_at.is_some()));
+    let labeled = &events[3];
+    assert_eq!(labeled.label.as_deref(), Some("bug"));
+    assert_eq!(labeled.label_color.as_deref(), Some("d9534f"), "no '#'");
+    assert_eq!(events[5].label.as_deref(), Some("bug"));
+}
+
+#[test]
+fn real_discussions_map_to_unresolved_threads() {
+    let url = "https://gitlab.com/g/app/-/merge_requests/1";
     let threads = review_threads_from_discussions(&fixture("mr-discussions.json"), url);
-    // Resolved and unanchored discussions are left out.
-    assert_eq!(threads.len(), 2);
-    assert_eq!(threads[0].line, Some(3));
+    // Four discussions in the capture: a plain comment and the system notes
+    // are not threads, the resolved nit is left out.
+    assert_eq!(threads.len(), 2, "{threads:?}");
+    assert_eq!(threads[0].path.as_deref(), Some("src/notes.txt"));
+    assert_eq!(threads[0].line, Some(2));
     assert_eq!(threads[0].comments.len(), 2);
+    assert_eq!(threads[0].comments[1].body, "Reply: yes, expanded it.");
     assert_eq!(
         threads[0].url.as_deref(),
-        Some(&*format!("{url}#note_4001"))
+        Some(&*format!("{url}#note_4409225384"))
     );
     // A comment on a removed line anchors to the old line.
-    assert_eq!(threads[1].line, Some(2));
+    assert_eq!(threads[1].path.as_deref(), Some("README.md"));
+    assert_eq!(threads[1].line, Some(5));
+    assert!(!threads[1].outdated);
 }
 
 #[test]
-fn modeled_labels_and_members() {
+fn a_merge_request_nobody_approved_is_not_approved_even_when_gitlab_says_so() {
+    // The real response of a project with no approval rules: GitLab says
+    // `approved: true` with `approvals_required: 0`, whoever approved.
+    let approved = fixture("mr-approvals-sandbox.json");
+    assert_eq!(approved["approved"], true);
+    assert_eq!(approved["approvals_required"], 0);
+    assert_eq!(reviews_from_approvals(&approved).len(), 1);
+
+    let mut nobody = approved.clone();
+    nobody["approved_by"] = serde_json::json!([]);
+    let mr = fixture("mr-view-sandbox.json");
+    let detail = |approvals: &Value| {
+        mr_detail_from_parts(MrParts {
+            mr: &mr,
+            diffs: &[],
+            jobs: &Value::Null,
+            approvals,
+            notes: &Value::Null,
+            commits: &Value::Null,
+        })
+    };
+    assert_eq!(
+        detail(&approved).review_decision.as_deref(),
+        Some("APPROVED")
+    );
+    assert_eq!(detail(&nobody).review_decision, None);
+}
+
+#[test]
+fn a_real_draft_is_a_draft_and_blocks_the_merge_with_a_reason() {
+    let mr = fixture("mr-view-draft.json");
+    let summary = mr_summary_from_json(&mr);
+    assert!(summary.is_draft);
+    assert!(
+        summary.title.starts_with("Draft: "),
+        "the title is GitLab's"
+    );
+    let state = merge_state_from(&mr);
+    assert_eq!(state.status, "DRAFT");
+    assert_eq!(
+        merge_block_reason(mr["detailed_merge_status"].as_str().unwrap()),
+        Some("it is still a draft — mark it ready first")
+    );
+
+    let ready = fixture("mr-view-sandbox.json");
+    assert!(!mr_summary_from_json(&ready).is_draft);
+    assert_eq!(merge_block_reason("mergeable"), None);
+}
+
+#[test]
+fn real_labels_and_members() {
     let labels = labels_from_json(&fixture("labels.json"));
-    assert_eq!(labels[0].color, "d9534f");
+    assert_eq!(labels.len(), 2);
+    assert_eq!(labels[0].name, "bug");
+    assert_eq!(labels[0].color, "d9534f", "the '#' is stripped");
     let members = members_from_json(&fixture("members.json"));
-    assert_eq!(members.len(), 2, "blocked members are not assignable");
+    assert_eq!(members.len(), 1, "the owner is the one active member");
+    assert_eq!(members[0].0, "luisgamas");
 }
 
 #[test]
-fn auth_status_real_signed_out_and_modeled_signed_in() {
+fn auth_status_real_signed_out_signed_in_and_modeled_multi_host() {
     let out = parse_auth_status_json(&fixture_text("auth-status-signed-out.json")).unwrap();
     assert!(out.iter().all(|i| !i.signed_in));
     let status = status_from_instances(true, &out);
     assert!(!status.authenticated);
     assert!(inventory_from_instances(&out).is_empty());
 
-    let signed = parse_auth_status_json(&fixture_text("auth-status-signed-in.json")).unwrap();
+    let real = parse_auth_status_json(&fixture_text("auth-status-signed-in.json")).unwrap();
+    assert_eq!(real.len(), 1);
+    let status = status_from_instances(true, &real);
+    assert!(status.authenticated);
+    assert_eq!(status.host.as_deref(), Some("gitlab.com"));
+    assert_eq!(status.login.as_deref(), Some("luisgamas"));
+    assert_eq!(
+        inventory_from_instances(&real),
+        vec![("gitlab.com".to_string(), "gitlab.com".to_string())]
+    );
+
+    let signed = parse_auth_status_json(&fixture_text("auth-status-multi-host.json")).unwrap();
     let status = status_from_instances(true, &signed);
     assert!(status.authenticated);
     assert_eq!(status.host.as_deref(), Some("gitlab.com"));
