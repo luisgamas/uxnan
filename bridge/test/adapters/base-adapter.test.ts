@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AgentCapabilities } from '@uxnan/shared';
+import type { AgentCapabilities, SendTurnOptions } from '@uxnan/shared';
 import { BaseAgentAdapter } from '../../src/adapters/base-adapter.js';
 
 class SessionAdapter extends BaseAgentAdapter {
@@ -25,6 +25,13 @@ class SessionAdapter extends BaseAgentAdapter {
   /** What a CLI announcing its session looks like to the adapter. */
   announce(threadId: string, sessionId: string): void {
     this.setNativeSession(threadId, sessionId);
+  }
+  /** What an adapter does once it starts a replacement session for a refused one. */
+  recover(options: SendTurnOptions): Promise<SendTurnOptions> {
+    return this.withRecoveredHistory(options);
+  }
+  wasRefused(threadId: string): boolean {
+    return this.sessionWasRefused(threadId);
   }
   /** What a CLI failing to resume looks like to the adapter. */
   refuse(threadId: string): void {
@@ -77,4 +84,52 @@ test('a session the CLI announces clears an earlier refusal', () => {
   adapter.refuse('none');
   adapter.adoptNativeSession('none', 's-x');
   assert.equal(adapter.nativeSessionId('none'), 's-x');
+});
+
+test('a refused session is remembered until the replacement is announced', () => {
+  const adapter = new SessionAdapter();
+  adapter.adoptNativeSession('t', 's-gone');
+  assert.equal(adapter.wasRefused('t'), false);
+  adapter.refuse('t');
+  assert.equal(adapter.wasRefused('t'), true);
+  adapter.announce('t', 's-fresh');
+  assert.equal(adapter.wasRefused('t'), false);
+});
+
+test('a replacement session’s turn carries the thread history before the message', async () => {
+  const adapter = new SessionAdapter();
+  const turn: SendTurnOptions = {
+    threadId: 't',
+    turnId: 'u',
+    text: 'and then?',
+    recoverHistory: () => Promise.resolve('[history]'),
+  };
+  assert.equal((await adapter.recover(turn)).text, '[history]\n\nand then?');
+});
+
+test('a replacement session’s turn runs as it is when there is no history, or it cannot be read', async () => {
+  const adapter = new SessionAdapter();
+  const base: SendTurnOptions = { threadId: 't', turnId: 'u', text: 'hi' };
+  assert.equal((await adapter.recover(base)).text, 'hi');
+  assert.equal(
+    (await adapter.recover({ ...base, recoverHistory: () => Promise.resolve(undefined) })).text,
+    'hi',
+  );
+  assert.equal(
+    (await adapter.recover({ ...base, recoverHistory: () => Promise.reject(new Error('disk')) }))
+      .text,
+    'hi',
+  );
+});
+
+test('a command turn is never prefixed: its text is the CLI’s own invocation', async () => {
+  const adapter = new SessionAdapter();
+  const turn: SendTurnOptions = {
+    threadId: 't',
+    turnId: 'u',
+    text: '/compact',
+    command: { name: 'compact' },
+    recoverHistory: () => Promise.resolve('[history]'),
+  };
+  assert.equal((await adapter.recover(turn)).text, '/compact');
 });

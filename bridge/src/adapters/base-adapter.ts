@@ -13,6 +13,7 @@ import type {
   IAgentAdapter,
   SendTurnOptions,
 } from '@uxnan/shared';
+import { withContextBefore } from '../conversation/transfer-context.js';
 
 export abstract class BaseAgentAdapter implements IAgentAdapter {
   abstract readonly agentId: AgentId;
@@ -71,6 +72,28 @@ export abstract class BaseAgentAdapter implements IAgentAdapter {
   ): void {
     this.#sessionByThread.delete(threadId);
     if (sessionId) this.#refusedByThread.set(threadId, sessionId);
+  }
+
+  /** Whether the CLI refused the session stored for [threadId] and the thread
+   *  has not opened a replacement yet. */
+  protected sessionWasRefused(threadId: string): boolean {
+    return this.#refusedByThread.has(threadId);
+  }
+
+  /**
+   * The turn is about to run in a replacement session because the CLI refused
+   * the stored one (after {@link refuseNativeSession}): [options] with the
+   * conversation's own history before the person's message, when the bridge
+   * has any to carry ({@link SendTurnOptions.recoverHistory}). Never throws —
+   * a turn without its history is still better than a failed turn. A command
+   * turn is left as it is: its text is the CLI's own invocation (`/compact`,
+   * `/name args`), which a prefix would break.
+   */
+  protected async withRecoveredHistory(options: SendTurnOptions): Promise<SendTurnOptions> {
+    if (options.command !== undefined) return options;
+    const context = await options.recoverHistory?.().catch(() => undefined);
+    if (context === undefined || context.length === 0) return options;
+    return withContextBefore(context, options);
   }
 
   abstract start(config: AgentConfig): Promise<void>;

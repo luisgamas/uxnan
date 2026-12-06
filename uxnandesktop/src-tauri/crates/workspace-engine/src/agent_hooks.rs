@@ -178,6 +178,10 @@ const CLAUDE_EVENTS: &[(&str, bool)] = &[
     ("PermissionRequest", true),
     ("Notification", false),
     ("Stop", false),
+    // A turn that died on an API/model error never sends `Stop` (verified on
+    // Claude Code 2.1.336: `hook_event_name: "StopFailure"`, `error:
+    // "server_error"`, no `Stop`): the agent is `blocked`, not idle.
+    ("StopFailure", false),
     ("SessionEnd", false),
     // Sub-agent (Task-tool child) lifecycle → the parent's roster (nested rows in
     // the agent view). Lifecycle events, so no all-tools matcher.
@@ -228,9 +232,11 @@ const ANTIGRAVITY_TOOL_EVENTS: &[&str] = &["PostToolUse"];
 /// `matcher`/`hooks` wrapper) — its config format differs per event, verified
 /// against the CLI's own bundled `agy-customizations` guide.
 ///
-/// There is deliberately no `waiting` source here: Antigravity exposes only
-/// execution-loop events — no prompt, permission or notification hook — so it can
-/// report `working` and `done` precisely and can never claim to need the user.
+/// There is deliberately no `waiting` source here: no permission or
+/// notification event exists in `agy` 1.5.25 (its plugin hooks add a portable
+/// `UserPromptSubmit`, whose dispatch from this user file is unmeasured —
+/// FOR-DEV: Antigravity `UserPromptSubmit`, see uxnandesktop/FOR-DEV.md), so it can report `working` and `done` precisely and can never
+/// claim to need the user.
 /// `{}` is a valid answer to all three: the loop events' output fields are
 /// optional, and `Stop` treats anything but `"continue"` as "let the agent stop".
 const ANTIGRAVITY_LOOP_EVENTS: &[&str] = &["PreInvocation", "PostInvocation", "Stop"];
@@ -3473,6 +3479,22 @@ mod tests {
         assert!(install.antigravity_hooks_path.contains("hooks.json"));
         assert!(install.pi_extension_path.contains(PI_EXTENSION_FILENAME));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn claude_reports_a_turn_that_died_on_an_api_error() {
+        // `StopFailure` is what Claude fires instead of `Stop` then: without it
+        // the card keeps spinning. The server maps it to `blocked`.
+        assert!(CLAUDE_EVENTS
+            .iter()
+            .any(|(event, _)| *event == "StopFailure"));
+        let mut doc = read_hooks_doc("{}");
+        let entry = claude_hook_entry("/tmp/uxnan-status-relay.cjs");
+        for (event, has_matcher) in CLAUDE_EVENTS {
+            let m = if *has_matcher { Some("") } else { None };
+            merge_event(&mut doc, event, m, &entry, AgentKind::Claude);
+        }
+        assert_eq!(doc["hooks"]["StopFailure"].as_array().unwrap().len(), 1);
     }
 
     #[test]

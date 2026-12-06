@@ -2,7 +2,8 @@
 // tool for a person's approval — and what does it: a flag on the command line
 // or, for one CLI, a variable in its environment. Verified 2026-09-21 against
 // the installed CLIs' `--help` (Claude Code 2.1, Codex 0.154) and, for the
-// rest, each CLI's own reference documentation.
+// rest, each CLI's own reference documentation; `agy` and `grok` re-read
+// 2026-12-05 (agy 1.5.25, grok 1.0.104).
 //
 // This is what `worker/start` adds by default (and `terminal/create` /
 // `worktree/create` with an agent on `unattended: true`): a worker a
@@ -63,17 +64,21 @@ const UNATTENDED: Record<string, UnattendedMode> = {
   // when clearly safe. Still rolling out — an account without it falls back
   // to prompting, which is a launch that works.
   devin: { level: "reviewed", args: ["--permission-mode", "smart"] },
+  // `--mode auto` is its Agent Mode default: commands run in the terminal
+  // sandbox, and what would leave it is reviewed by a model before it runs;
+  // what the review will not allow still asks. Where the sandbox cannot start
+  // (an unprivileged-namespace restriction) the CLI says why and falls back to
+  // asking, which is a launch that works.
+  agy: { level: "reviewed", args: ["--mode", "auto"] },
+  // `--permission-mode auto` is its Auto-review: a classifier checks each tool
+  // call before it runs, and a call it will not allow surfaces a prompt.
+  grok: { level: "reviewed", args: ["--permission-mode", "auto"] },
   // No launch flag at all: the mode is an environment variable, and the
   // environment wins over its config file. `smart_approve` is its LLM risk
   // classifier; the default, `auto`, is skip-all.
   goose: { level: "reviewed", env: { GOOSE_MODE: "smart_approve" } },
 
   // ── editsOnly ─────────────────────────────────────────────────────────────
-  // File edits auto-approved; shell stays governed by the permission rules.
-  // Its reviewed tier lives only in a settings file (`toolPermission`).
-  agy: { level: "editsOnly", args: ["--mode", "accept-edits"] },
-  // Its classifier `auto` mode is reachable in-session and by config only.
-  grok: { level: "editsOnly", args: ["--permission-mode", "acceptEdits"] },
   // Edits and safe file commands; arbitrary shell and MCP tools still prompt.
   // One package, four bin names.
   "command-code": { level: "editsOnly", args: ["--accept-edits"] },

@@ -20,6 +20,7 @@ import {
 } from '../../src/index.js';
 import type { SpawnExtra } from '../../src/adapters/spawn.js';
 import {
+  isMissingConversation,
   antigravityRunModel,
   chooseAntigravityTitleModel,
   expandAntigravityModels,
@@ -458,9 +459,8 @@ test('AntigravityAdapter resumes the conversation `agy` announced on a later spa
 });
 
 // After a restart (or when a conversation takes over a terminal's) the bridge
-// hands the stored id back: the first spawn resumes it. A conversation `agy`
-// no longer has is answered with a new one on `init`, which then takes over.
-test('AntigravityAdapter resumes an adopted conversation, and takes the one agy answers with', async () => {
+// hands the stored id back: the first spawn resumes it.
+test('AntigravityAdapter resumes an adopted conversation', async () => {
   const { spawnFn, last, spawns } = fakeSpawner();
   const adapter = new AntigravityAdapter({ binaryPath: 'agy', spawnFn });
   adapter.adoptNativeSession('t1', 'c-stored');
@@ -472,13 +472,68 @@ test('AntigravityAdapter resumes an adopted conversation, and takes the one agy 
   last().feedOpen([initEvent('c-stored'), stepUpdate('a'), resultEvent('a')]);
   await first.done;
   assert.equal(adapter.nativeSessionId('t1'), 'c-stored');
+});
 
+/** What `agy` 1.5.25 prints for a `--conversation` id it does not know (verbatim). */
+function missingConversationResult(id: string): string {
+  return JSON.stringify({
+    event: 'result',
+    result: {
+      conversation_id: id,
+      status: 'ERROR',
+      response: '',
+      error: `conversation "${id}" not found`,
+      duration_seconds: 0.000119125,
+      num_turns: 0,
+      usage: {
+        input_tokens: 0,
+        output_tokens: 0,
+        thinking_tokens: 0,
+        cache_read_tokens: 0,
+        total_tokens: 0,
+      },
+      finished_reason: 'error',
+    },
+  });
+}
+
+// `agy` 1.5.20+ exits on a conversation it no longer has instead of starting a
+// new one: the adapter drops the id, starts a fresh conversation and carries
+// the thread's own history into it.
+test('AntigravityAdapter starts a fresh conversation, with the thread history, when its stored one is gone', async () => {
+  const { spawnFn, last, spawns } = fakeSpawner();
+  const adapter = new AntigravityAdapter({ binaryPath: 'agy', spawnFn });
   adapter.adoptNativeSession('t2', 'c-gone');
-  const second = collect(adapter);
-  await adapter.sendTurn({ threadId: 't2', turnId: 'u2', text: 'hello', cwd: '/p' });
+
+  const done = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't2',
+    turnId: 'u2',
+    text: 'and now?',
+    cwd: '/p',
+    recoverHistory: () => Promise.resolve('[history]'),
+  });
+  assert.equal(spawns[0]!.args[spawns[0]!.args.indexOf('--conversation') + 1], 'c-gone');
+  last().feed([missingConversationResult('c-gone')]);
+  // The replacement process starts once the refused one is torn down.
+  while (spawns.length < 2) await new Promise((r) => setImmediate(r));
+  assert.equal(spawns[1]!.args.includes('--conversation'), false);
   last().feedOpen([initEvent('c-fresh'), stepUpdate('b'), resultEvent('b')]);
-  await second.done;
+  const events = await done.done;
+  assert.equal(events.filter((e) => e.type === 'turn_error').length, 0);
+  assert.equal(events.at(-1)?.type, 'turn_completed');
   assert.equal(adapter.nativeSessionId('t2'), 'c-fresh');
+  const sent = JSON.parse(spawns[1]!.stdinData.trim()) as {
+    message: { content: Array<{ text: string }> };
+  };
+  assert.equal(sent.message.content[0]!.text, '[history]\n\nand now?');
+});
+
+test('isMissingConversation matches agy’s refusal of exactly the id it was given', () => {
+  assert.equal(isMissingConversation('conversation "c1" not found', 'c1'), true);
+  assert.equal(isMissingConversation('error: conversation "c1" not found', 'c1'), true);
+  assert.equal(isMissingConversation('conversation "c2" not found', 'c1'), false);
+  assert.equal(isMissingConversation(undefined, 'c1'), false);
 });
 
 test('AntigravityAdapter maintains persistent session across multiple turns without re-spawning', async () => {

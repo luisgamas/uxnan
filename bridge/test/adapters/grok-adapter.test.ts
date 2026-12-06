@@ -4,10 +4,12 @@ import { PassThrough } from 'node:stream';
 import { GrokAdapter, mapGrokModels, type SpawnedAcp } from '../../src/index.js';
 import {
   effortOptionId,
-  grokPermissionNotice,
-  grokPermissionSource,
   grokQuestions,
+  modelContextWindow,
   parseGrokCommands,
+  permissionFor,
+  permissionLoads,
+  permissionMeta,
   promptContextTokens,
 } from '../../src/adapters/grok-adapter.js';
 import type { AgentStreamEvent, QuestionItem } from '@uxnan/shared';
@@ -106,11 +108,29 @@ class FakeAcp {
       } else if (m.method === 'session/set_config_option') this.reply(m.id, { configOptions: [] });
       else if (m.method === 'session/set_model')
         this.reply(m.id, { _meta: { model: { Ok: m.params?.modelId } } });
+      else if (m.method === 'session/set_mode') {
+        // As Grok 1.0.104 answers: it validates the id, then says the mode changed.
+        if (!this.refuseModes && (m.params?.modeId === 'plan' || m.params?.modeId === 'default')) {
+          this.reply(m.id, {});
+          this.update({ sessionUpdate: 'current_mode_update', currentModeId: m.params.modeId });
+        } else
+          this.feed({
+            jsonrpc: '2.0',
+            id: m.id,
+            error: {
+              code: -32602,
+              message: 'Invalid params',
+              data: `unknown mode id: ${m.params?.modeId}`,
+            },
+          });
+      }
     });
   }
 
   /** Answer `session/load` with an error, as for a session the CLI no longer has. */
   loadFails = false;
+  /** Answer `session/set_mode` with an unknown-mode error, as a Grok without plan mode would. */
+  refuseModes = false;
   handle(h: (m: any) => void): void {
     this.handlers.push(h);
   }
@@ -165,7 +185,6 @@ function setup(
       info: { toolName: string; input: Record<string, unknown>; action?: string },
     ) => Promise<'approve' | 'reject' | 'approveSession'>;
     onQuestionRequest?: (threadId: string, questions: QuestionItem[]) => Promise<string[][]>;
-    permissionSource?: (cwd: string) => { mode: string; file: string } | undefined;
   } = {},
 ): { adapter: GrokAdapter; server: FakeAcp } {
   const server = new FakeAcp();
@@ -173,8 +192,6 @@ function setup(
   const adapter = new GrokAdapter({
     binaryPath: 'grok',
     spawnAcp: () => server.spawn(),
-    // Never the user's own settings: a test sees only what it sets.
-    permissionSource: opts.permissionSource ?? (() => undefined),
     ...(opts.onApprovalRequest ? { onApprovalRequest: opts.onApprovalRequest } : {}),
     ...(opts.onQuestionRequest ? { onQuestionRequest: opts.onQuestionRequest } : {}),
   });
@@ -450,7 +467,7 @@ test('GrokAdapter applies the chosen reasoning effort through its thought_level 
         m.params.value === 'low',
     ),
   );
-  // `session/set_mode` accepts anything and changes nothing: never used for effort.
+  // `session/set_mode` is the session's mode (plan / default), never an effort knob.
   assert.equal(
     server.sent.some((m) => m.method === 'session/set_mode'),
     false,
@@ -501,7 +518,31 @@ test('GrokAdapter routes session/request_permission → approval → reply optio
   await done;
 });
 
-test('GrokAdapter auto-approves without the phone under approveForMe', async () => {
+test('GrokAdapter sends what its own reviewer escalates to the phone under approveForMe', async () => {
+  const asked: string[] = [];
+  const { adapter, server } = setup({
+    onApprovalRequest: (_t, info) => {
+      asked.push(info.toolName);
+      return Promise.resolve('reject');
+    },
+  });
+  const done = collect(adapter);
+  server.handle((m) => {
+    if (m.method !== 'session/prompt') return;
+    server.requestPermission(7, { toolCallId: 't', title: 'exec', kind: 'execute' }, [
+      { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+      { optionId: 'deny', name: 'Reject', kind: 'reject_once' },
+    ]);
+    setTimeout(() => server.reply(m.id, { stopReason: 'end_turn' }), 10);
+  });
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'go', accessMode: 'approveForMe' });
+  await done;
+  assert.deepEqual(asked, ['exec']);
+  const reply = server.sent.find((m) => m.id === 7 && m.result?.outcome);
+  assert.deepEqual(reply.result.outcome, { outcome: 'selected', optionId: 'deny' });
+});
+
+test('GrokAdapter auto-approves without the phone under fullAccess', async () => {
   let called = 0;
   const { adapter, server } = setup({
     onApprovalRequest: () => {
@@ -517,7 +558,7 @@ test('GrokAdapter auto-approves without the phone under approveForMe', async () 
     ]);
     setTimeout(() => server.reply(m.id, { stopReason: 'end_turn' }), 10);
   });
-  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'go', accessMode: 'approveForMe' });
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'go', accessMode: 'fullAccess' });
   await done;
   assert.equal(called, 0); // phone never consulted
   const reply = server.sent.find((m) => m.id === 7 && m.result?.outcome);
@@ -606,6 +647,25 @@ test('GrokAdapter opens a fresh session when the adopted one cannot be loaded', 
     false,
   );
   assert.equal(adapter.nativeSessionId('t1'), 'grok_sess_1');
+});
+
+test('GrokAdapter starts the replacement session from what the thread said so far', async () => {
+  const { adapter, server } = setup();
+  server.loadFails = true;
+  server.handle((m) => {
+    if (m.method === 'session/prompt') server.reply(m.id, { stopReason: 'end_turn' });
+  });
+  adapter.adoptNativeSession('t1', 'gone_sess');
+  const events = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u1',
+    text: 'still there?',
+    recoverHistory: () => Promise.resolve('[history]'),
+  });
+  await events;
+  const prompt = server.sent.find((m) => m.method === 'session/prompt');
+  assert.equal(prompt?.params.prompt[0].text, '[history]\n\nstill there?');
 });
 
 test('GrokAdapter cancelTurn sends session/cancel and emits turn_aborted', async () => {
@@ -745,56 +805,168 @@ test('a permission request for no turn of ours is refused, never approved', asyn
   assert.deepEqual(reply.result.outcome, { outcome: 'cancelled' });
 });
 
-test('grokPermissionSource finds the setting that keeps Grok from asking', () => {
-  const files: Record<string, string> = {
-    '/home/u/.claude/settings.json': JSON.stringify({ permissions: { defaultMode: 'auto' } }),
-  };
-  // Keyed by POSIX paths; the lookup is joined with the platform separator.
-  const read = (path: string) => files[path.replaceAll('\\', '/')];
-  assert.deepEqual(grokPermissionSource('/home/u/work/app', '/home/u', read), {
-    mode: 'auto',
-    file: '~/.claude/settings.json',
-  });
-  // A folder's own setting wins over the user's, and one that asks means no notice.
-  files['/home/u/work/app/.claude/settings.local.json'] = JSON.stringify({
-    permissions: { defaultMode: 'default' },
-  });
-  assert.equal(grokPermissionSource('/home/u/work/app', '/home/u', read), undefined);
-  // Grok's own config counts when no Claude setting names a mode.
-  const grokOnly = (path: string) =>
-    path.replaceAll('\\', '/') === '/home/u/.grok/config.toml'
-      ? '[ui]\npermission_mode = "always-approve"\n'
-      : undefined;
-  assert.deepEqual(grokPermissionSource('/home/u/app', '/home/u', grokOnly), {
-    mode: 'always-approve',
-    file: '~/.grok/config.toml',
-  });
-  assert.match(grokPermissionNotice({ mode: 'auto', file: '~/.claude/settings.json' }), /"auto"/);
+test('every access mode maps to the permission state Grok is put in', () => {
+  assert.equal(permissionFor('requestApproval'), 'ask');
+  assert.equal(permissionFor('plan'), 'ask');
+  assert.equal(permissionFor('approveForMe'), 'auto');
+  assert.equal(permissionFor('fullAccess'), 'full');
+  assert.equal(permissionFor(undefined), 'full');
+  // Asking is explicit: left unset, Grok would apply the user's own configuration.
+  assert.deepEqual(permissionMeta('ask'), { autoMode: false, yoloMode: false });
+  assert.deepEqual(permissionMeta('auto'), { autoMode: true });
+  assert.deepEqual(permissionMeta('full'), { yoloMode: true });
 });
 
-test('a thread that asks first is told, once, when the mode of Grok will not ask', async () => {
-  const { adapter, server } = setup({
-    onApprovalRequest: () => Promise.resolve('approve'),
-    permissionSource: () => ({ mode: 'auto', file: '~/.claude/settings.json' }),
-  });
+test('leaving auto goes through always-approve; entering is one load', () => {
+  const reset = [{ yoloMode: true }, { yoloMode: false, autoMode: false }];
+  assert.deepEqual(permissionLoads('ask', 'ask'), []);
+  assert.deepEqual(permissionLoads('auto', 'ask'), reset);
+  assert.deepEqual(permissionLoads('full', 'ask'), reset);
+  // A session this process has not set is never taken to be asking already.
+  assert.deepEqual(permissionLoads(undefined, 'ask'), reset);
+  assert.deepEqual(permissionLoads('ask', 'full'), [{ yoloMode: true }]);
+  assert.deepEqual(permissionLoads('ask', 'auto'), [{ autoMode: true }]);
+  assert.deepEqual(permissionLoads('full', 'auto'), [...reset, { autoMode: true }]);
+  assert.deepEqual(permissionLoads(undefined, 'auto'), [...reset, { autoMode: true }]);
+  assert.deepEqual(permissionLoads('auto', 'auto'), []);
+});
+
+/** The `_meta` of each `session/new` / `session/load` the adapter sent, in order. */
+const sessionMetas = (server: FakeAcp): Array<[string, unknown]> =>
+  server.sent
+    .filter((m) => m.method === 'session/new' || m.method === 'session/load')
+    .map((m) => [m.method, m.params._meta]);
+
+async function runTurn(
+  adapter: GrokAdapter,
+  server: FakeAcp,
+  turnId: string,
+  accessMode: 'requestApproval' | 'approveForMe' | 'fullAccess' | 'plan',
+): Promise<void> {
   server.handle((m) => {
     if (m.method === 'session/prompt') server.reply(m.id, { stopReason: 'end_turn' });
   });
-  const warnings = async (turnId: string) => {
-    const done = collect(adapter);
-    await adapter.sendTurn({ threadId: 't1', turnId, text: 'go', accessMode: 'requestApproval' });
-    return (await done).filter(
-      (e) =>
-        e.type === 'block' && (e.data as { content: { kind?: string } }).content.kind === 'warning',
-    );
-  };
-  const first = await warnings('u1');
-  assert.equal(first.length, 1);
-  assert.match(
-    (first[0]!.data as { content: { text: string } }).content.text,
-    /"auto" \(from ~\/\.claude\/settings\.json\)/,
+  const done = collect(adapter);
+  await adapter.sendTurn({ threadId: 't1', turnId, text: 'go', accessMode });
+  await done;
+}
+
+test('a thread that asks first starts its session asking, whatever Grok is configured to do', async () => {
+  const { adapter, server } = setup();
+  await runTurn(adapter, server, 'u1', 'requestApproval');
+  assert.deepEqual(sessionMetas(server), [['session/new', { autoMode: false, yoloMode: false }]]);
+  await runTurn(adapter, server, 'u2', 'requestApproval');
+  // The same state again: nothing to say to Grok.
+  assert.equal(sessionMetas(server).length, 1);
+});
+
+test('a conversation changing access mode changes its session, in the order Grok needs', async () => {
+  const { adapter, server } = setup();
+  await runTurn(adapter, server, 'u1', 'approveForMe');
+  await runTurn(adapter, server, 'u2', 'requestApproval');
+  await runTurn(adapter, server, 'u3', 'fullAccess');
+  await runTurn(adapter, server, 'u4', 'approveForMe');
+  const metas = sessionMetas(server);
+  assert.deepEqual(metas, [
+    ['session/new', { autoMode: true }],
+    // auto → ask: through always-approve and back
+    ['session/load', { yoloMode: true }],
+    ['session/load', { yoloMode: false, autoMode: false }],
+    // ask → full
+    ['session/load', { yoloMode: true }],
+    // full → auto: back to ask first, then auto
+    ['session/load', { yoloMode: true }],
+    ['session/load', { yoloMode: false, autoMode: false }],
+    ['session/load', { autoMode: true }],
+  ]);
+});
+
+test('a session a new process loads is put in the state asked, not assumed to be in it', async () => {
+  const { adapter, server } = setup();
+  adapter.adoptNativeSession('t1', 'stored_sess');
+  await runTurn(adapter, server, 'u1', 'requestApproval');
+  assert.deepEqual(sessionMetas(server), [
+    ['session/load', { yoloMode: true }],
+    ['session/load', { yoloMode: false, autoMode: false }],
+  ]);
+});
+
+test('plan only puts the session in Grok plan mode, and leaving it takes it out', async () => {
+  const { adapter, server } = setup();
+  const modes = () =>
+    server.sent.filter((m) => m.method === 'session/set_mode').map((m) => m.params.modeId);
+  await runTurn(adapter, server, 'u1', 'plan');
+  assert.deepEqual(modes(), ['plan']);
+  // Plan mode asks like request approval: shell commands still go to the person.
+  assert.deepEqual(sessionMetas(server)[0], ['session/new', { autoMode: false, yoloMode: false }]);
+  await runTurn(adapter, server, 'u2', 'plan');
+  assert.deepEqual(modes(), ['plan']);
+  await runTurn(adapter, server, 'u3', 'requestApproval');
+  assert.deepEqual(modes(), ['plan', 'default']);
+});
+
+test('a session Grok took out of plan mode itself is put back for a plan thread', async () => {
+  const { adapter, server } = setup();
+  await runTurn(adapter, server, 'u1', 'plan');
+  // Grok's own exit_plan_mode, once the person approved it.
+  server.update({ sessionUpdate: 'current_mode_update', currentModeId: 'default' });
+  await tick();
+  await runTurn(adapter, server, 'u2', 'plan');
+  assert.deepEqual(
+    server.sent.filter((m) => m.method === 'session/set_mode').map((m) => m.params.modeId),
+    ['plan', 'plan'],
   );
-  assert.equal((await warnings('u2')).length, 0);
+});
+
+test('a mode Grok refuses fails the turn instead of running outside it', async () => {
+  const { adapter, server } = setup();
+  server.refuseModes = true;
+  const done = collect(adapter);
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'go', accessMode: 'plan' });
+  const events = await done;
+  const error = events.find((e) => e.type === 'turn_error');
+  assert.match((error?.data as { text: string }).text, /could not switch plan mode/);
+  assert.equal(
+    server.sent.some((m) => m.method === 'session/prompt'),
+    false,
+  );
+});
+
+test('Grok takes images inline, each right after its label', async () => {
+  const { adapter, server } = setup();
+  assert.equal(adapter.takesInlineImages(), true);
+  server.handle((m) => {
+    if (m.method === 'session/prompt') server.reply(m.id, { stopReason: 'end_turn' });
+  });
+  const done = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u1',
+    text: 'look [Image 1: a.png] please',
+    input: [
+      { type: 'text', text: 'look [Image 1: a.png]' },
+      { type: 'image', label: 'Image 1', mimeType: 'image/png', base64Data: 'AAAA' },
+      { type: 'text', text: ' please' },
+    ],
+    accessMode: 'fullAccess',
+  });
+  await done;
+  const prompt = server.sent.find((m) => m.method === 'session/prompt');
+  assert.deepEqual(prompt?.params.prompt, [
+    { type: 'text', text: 'look [Image 1: a.png]' },
+    { type: 'image', mimeType: 'image/png', data: 'AAAA' },
+    { type: 'text', text: ' please' },
+  ]);
+});
+
+test('the context window is the size Grok reports in force, the first listed otherwise', () => {
+  assert.equal(
+    modelContextWindow({ totalContextTokens: 256000, contextWindows: [256000, 500000] }),
+    256000,
+  );
+  assert.equal(modelContextWindow({ contextWindows: [256000, 500000] }), 256000);
+  assert.equal(modelContextWindow({}), 0);
+  assert.equal(modelContextWindow(undefined), 0);
 });
 
 const PLAN = {

@@ -431,7 +431,8 @@ export class ZeroAdapter extends BaseAgentAdapter {
     this.#killAcp = undefined;
   }
 
-  async sendTurn(options: SendTurnOptions): Promise<void> {
+  async sendTurn(request: SendTurnOptions): Promise<void> {
+    let options = request;
     const { threadId, turnId } = options;
     const cwd = options.cwd ?? this.#defaultCwd;
     const model = options.service ?? this.#defaultModel;
@@ -447,10 +448,16 @@ export class ZeroAdapter extends BaseAgentAdapter {
 
     // Resolve the ACP session for this thread (new, or load a persisted one).
     let sessionId: string;
+    const resumed = this.nativeSessionId(threadId);
     try {
       sessionId = await this.#ensureSession(rpc, threadId, cwd, []);
     } catch (err) {
       return this.#failTurn(threadId, turnId, `zero session failed: ${errorMessage(err)}`);
+    }
+    // A stored session Zero would not load was replaced: the new one starts
+    // from what the conversation said so far.
+    if (resumed !== undefined && sessionId !== resumed) {
+      options = await this.withRecoveredHistory(options);
     }
 
     const accessMode = options.accessMode ?? 'approveForMe';

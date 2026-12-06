@@ -7,9 +7,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TRANSFER_CONTEXT_MAX_BYTES, TRANSFER_PIECE_MAX_CHARS, utf8Length } from '@uxnan/shared';
 import {
+  RECOVERY_CONTEXT_CLOSE,
+  RECOVERY_CONTEXT_OPEN,
   TRANSFER_CONTEXT_CLOSE,
   TRANSFER_CONTEXT_OPEN,
+  buildRecoveryContext,
   buildTransferContext,
+  withContextBefore,
   withTransferContext,
 } from '../../src/conversation/transfer-context.js';
 import type { TurnDigest } from '../../src/conversation/thread-digest.js';
@@ -101,4 +105,38 @@ test('an empty conversation still says where it came from', () => {
   const { text, summary } = buildTransferContext(source([]), 'selection');
   assert.match(text, /0 turns/);
   assert.equal(summary.turns, 0);
+});
+
+test('a conversation whose agent session is gone gets its own history, framed as itself', () => {
+  const { text, summary } = buildRecoveryContext(source(turns(5, 200)));
+  assert.ok(text.startsWith(RECOVERY_CONTEXT_OPEN));
+  assert.ok(text.endsWith(RECOVERY_CONTEXT_CLOSE));
+  assert.match(text, /This is the Uxnan conversation "Payments retries"/);
+  assert.match(text, /could not be resumed/);
+  // It is not another conversation it continues.
+  assert.doesNotMatch(text, /continues the Uxnan conversation/);
+  for (let n = 1; n <= 5; n++) assert.match(text, new RegExp(`### Turn ${n}\\n`));
+  assert.equal(summary.turns, 5);
+});
+
+test('the recovered history keeps to the same budget as a continuation', () => {
+  const { text, summary } = buildRecoveryContext(source(turns(400, 1_500)));
+  assert.ok(utf8Length(text) <= TRANSFER_CONTEXT_MAX_BYTES, `${utf8Length(text)} bytes`);
+  assert.ok(summary.omittedTurns > 0);
+  assert.match(text, /earlier turns were left out/);
+});
+
+test('a context goes before the message in its text and at the head of its parts', () => {
+  const plain = withContextBefore('[ctx]', { text: 'hello' });
+  assert.deepEqual(plain, { text: '[ctx]\n\nhello' });
+  const parts = withContextBefore('[ctx]', {
+    text: 'see [Image 1]',
+    input: [
+      { type: 'text' as const, text: 'see ' },
+      { type: 'text' as const, text: '[Image 1]' },
+    ],
+  });
+  assert.equal(parts.text, '[ctx]\n\nsee [Image 1]');
+  assert.deepEqual(parts.input?.[0], { type: 'text', text: '[ctx]\n\n' });
+  assert.equal(parts.input?.length, 3);
 });

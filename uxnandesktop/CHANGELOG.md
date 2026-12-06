@@ -14,6 +14,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   point the bridge names in its `hello` (`outboundSeq`, the same rule the phone
   follows), so everything after it is replayed (`cursor_after_hello`).
 
+### Changed
+
+- **A Claude Code turn that dies on an API error shows as blocked, not idle.**
+  Claude fires `StopFailure` instead of `Stop` then (verified on 2.1.336); the
+  hook is now registered, so the agent card says so instead of spinning.
+- **Antigravity and Grok have a reviewed unattended mode.** A worker a
+  coordinator starts runs `agy --mode auto` (its sandbox plus a model review of
+  what would leave it) and `grok --permission-mode auto` (its Auto-review
+  classifier) instead of the edits-only tiers. Stale comments about what
+  Antigravity's hooks can report are corrected.
+
 ## [0.0.88] - 20261109
 ### Fixed
 

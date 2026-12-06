@@ -35,7 +35,7 @@ runtime copied, verified, to a per-user folder and run as the user's service
 from the first launch, updated with the app, switched atomically with rollback
 (`bridgeclient/runtime.rs`, `docs/bridge-runtime.md`) — and **a welcome tour
 that leaves it ready**: the agents found turned on (one owner with Settings →
-Agents) and a phone paired with the running bridge's QR. 1,160 Rust tests (727 unit in the app crate + 18 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 11 in `uxnan-cli` + 311
+Agents) and a phone paired with the running bridge's QR. 1,161 Rust tests (727 unit in the app crate + 18 in `uxnan-control-protocol` + 4 in `uxnan-control-client` + 11 in `uxnan-cli` + 312
 in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (29 against the daemon itself) + 45
 integration), of which 56 are ignored probes that need something real to talk to
 (one copies and runs a built bridge runtime, 48 live SSH probes — 3 of them against a **Linux host in a
@@ -195,8 +195,9 @@ Continue as chat / Open in terminal, holds and the sessions list — is built
   *OpenCode 1 and OpenCode 2*) — Pi an in-process extension. **Grok** owns a file in `~/.grok/hooks/`
   (Claude's event vocabulary, so it reaches every state incl. a real `blocked`
   from `StopFailure`) and **Antigravity** one named entry in
-  `~/.gemini/config/hooks.json` (loop events only — it has no prompt/permission
-  hook, so it never reports `waiting`); both drive `uxnan-event-hook.{sh,cmd}`,
+  `~/.gemini/config/hooks.json` (loop events only — `agy` 1.5.25 has no
+  permission/notification event, so it never reports `waiting`; its plugin hooks'
+  portable `UserPromptSubmit` is unmeasured on that file, see *Agent hooks* below); both drive `uxnan-event-hook.{sh,cmd}`,
   and both CLIs parse a hook command as an unquoted literal path, handled by a
   dot-relative command (Antigravity) and an 8.3 short-path fallback (Grok).
   **Fifteen more agents are wired declaratively** — OpenClaude, Qwen Code,
@@ -416,6 +417,17 @@ Continue as chat / Open in terminal, holds and the sessions list — is built
   See [`docs/resource-benchmarks.md`](docs/resource-benchmarks.md).
   **Caveats: only Windows has been run on real hardware; R07/R08 still need an
   operator; the gate is warn-only.** See "Resource benchmarks — follow-ups".
+
+## Agent hooks — follow-ups ☐
+
+- [ ] **Antigravity `UserPromptSubmit`.** `agy` 1.5.x documents a portable
+      `UserPromptSubmit` for plugin `hooks.json` files (Agent Plugins 1.1.0).
+      Whether the user file Uxnan writes (`~/.gemini/config/hooks.json`) dispatches
+      it, and with what payload, was not measured (it needs a real turn with a
+      hook written to that file — a user-global config, so a deliberate run, not
+      a drive-by probe). If it does, registering it with its name in the command
+      gives the Antigravity card an exact `working` at the prompt instead of the
+      first invocation. `agent_hooks::ANTIGRAVITY_LOOP_EVENTS`, `hooks.rs`.
 
 ## Diagnostics — follow-ups ☐
 

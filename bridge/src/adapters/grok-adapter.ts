@@ -26,7 +26,12 @@
  *  - `session/set_config_option { sessionId, configId, value }` — Grok offers
  *    reasoning effort as a session config option (`reasoning_effort`, category
  *    `thought_level`: `xhigh`/`high`/`medium`/`low`), so the chosen effort goes
- *    there (`session/set_mode` accepts anything and changes nothing).
+ *    there.
+ *  - Permissions are per session and set by the bridge, never left to Grok's
+ *    own configuration: `session/new` / `session/load` take `_meta.yoloMode`
+ *    (always-approve) and `_meta.autoMode` (Grok's own reviewer), and
+ *    `session/set_mode` takes `plan` / `default` (it validates the id and
+ *    answers with a `current_mode_update`). See {@link GrokPermission}.
  *  - `session/prompt { prompt:[{type:'text',text}] }` — a REQUEST that resolves
  *    with `{ stopReason }` when the turn ends (our `turn_completed` signal).
  *  - `session/update` notifications: `agent_message_chunk`→delta,
@@ -45,9 +50,9 @@
  *
  * See bridge/FOR-DEV.md (agent adapters) and bridge/docs/testing.md.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import type {
   AgentCapabilities,
@@ -73,10 +78,10 @@ import { CodexAppServerRpc as NdjsonRpc, RpcError } from './codex-app-server.js'
 import {
   assistantResponseBoundaryBlock,
   planBlock,
-  warningBlock,
   withBlockId,
   type PlanStepBlock,
 } from './content-blocks.js';
+import { acpPrompt } from './turn-input.js';
 import { reasoningOption, reasoningValue } from './run-options.js';
 import {
   acpPlanSteps,
@@ -87,24 +92,21 @@ import {
 } from './acp-tools.js';
 
 const GROK_CAPABILITIES: AgentCapabilities = {
-  // `grok agent stdio` advertises no session modes over ACP and takes no
-  // permission-mode or sandbox flag (grok 1.0.46): the bridge can only answer
-  // the permission requests it sends. That keeps "request approval" (each one
-  // goes to the person — when Grok's own configuration asks at all, see
-  // `grokPermissionSource`) and "full access" (each one is allowed), and leaves
-  // out "approve for me" (no reviewer of its own) and "plan only".
-  accessModes: ['requestApproval', 'fullAccess'],
+  // All four modes, each set on the session itself (see {@link GrokPermission}
+  // and `#applySessionMode`), measured on grok 1.0.104: *request approval* asks
+  // for each gated tool even where the user's own Grok configuration says
+  // `auto`; *approve for me* is Grok's reviewer (what it will not allow goes to
+  // the person); *full access* is always-approve; *plan only* is Grok's plan
+  // mode, which refuses every edit but the plan file.
+  accessModes: ['requestApproval', 'approveForMe', 'fullAccess', 'plan'],
   defaultAccessMode: 'fullAccess',
   streaming: true,
   // ACP `session/request_permission` gives real per-action approvals.
   approvals: true,
   // `agentCapabilities.loadSession` + `session/load` → resume across turns.
   forking: true,
-  // Grok's ACP `promptCapabilities.image` is false, so no *inline* image block
-  // can ride on `session/prompt` — but that is not how the bridge delivers an
-  // attachment: it writes the file into the workspace and references its path,
-  // and Grok opens it with its own file tools. Verified against `grok --print`
-  // with a four-quadrant probe image, which it described correctly.
+  // Delivered inline: Grok's ACP advertises `promptCapabilities.image` (since
+  // 1.0.104) and takes `image` blocks on `session/prompt`. See `takesInlineImages`.
   images: true,
   // `session/prompt` itself returns only `{ stopReason }`, but the stream's
   // `turn_completed` update carries a full `usage` block — captured from a real
@@ -117,6 +119,30 @@ const GROK_CAPABILITIES: AgentCapabilities = {
 
 /** How a run should answer Grok's permission prompts. */
 type PermissionPosture = 'interactive' | 'approveSession';
+
+/**
+ * The permission state a session is put in, per the thread's access mode. Each
+ * is set explicitly on the session — `session/new` takes them as `_meta`, and a
+ * session Grok already holds takes them on `session/load` — because what Grok
+ * would do on its own comes from the user's files (`[ui] permission_mode`, the
+ * `defaultMode` of Claude settings), which are not the conversation's choice.
+ * Measured on 1.0.104, under a process whose own mode was `auto`:
+ *  - `ask`:  `_meta { autoMode: false, yoloMode: false }` on `session/new`
+ *    asked for every shell write (the measured `rm -rf` ran unasked before).
+ *  - `auto`: `_meta { autoMode: true }`; what Grok's reviewer will not allow
+ *    reaches the person as a permission request.
+ *  - `full`: `_meta { yoloMode: true }`, always-approve: no request at all.
+ * Leaving a state is not symmetric: `autoMode: false` does not leave auto, and
+ * neither does `session/set_mode`; toggling always-approve on and then off
+ * does, and lands in ask (see {@link GrokAdapter.#applyPermission}).
+ */
+export type GrokPermission = 'ask' | 'auto' | 'full';
+
+/** The permission fields of `session/new` / `session/load` `_meta`. */
+export interface GrokSessionMeta {
+  yoloMode?: boolean;
+  autoMode?: boolean;
+}
 
 export interface GrokAdapterOptions {
   /** Home directory its session store is listed from (tests); the user's by default. */
@@ -142,8 +168,6 @@ export interface GrokAdapterOptions {
   onQuestionRequest?: QuestionRequester;
   /** Injected `grok agent stdio` spawner (tests). */
   spawnAcp?: () => SpawnedAcp;
-  /** Where Grok's own non-asking permission mode comes from (tests; default reads the user's files). */
-  permissionSource?: (cwd: string) => GrokPermissionSource | undefined;
 }
 
 /** Streams + lifecycle a `spawnAcp` implementation returns. */
@@ -206,6 +230,8 @@ interface GrokAcpModel {
   description?: unknown;
   _meta?: {
     totalContextTokens?: unknown;
+    /** The window sizes the model can run at (`[256000, 500000]`); the first is the one it starts at. */
+    contextWindows?: unknown;
     supportsReasoningEffort?: unknown;
     reasoningEfforts?: unknown;
   };
@@ -227,100 +253,6 @@ function defaultSpawnAcp(binaryPath: string, prependArgs: string[], cwd: string)
       kill: () => child.kill(),
     };
   };
-}
-
-/** Permission modes under which Grok runs tools without asking first. */
-const GROK_NON_ASKING_MODES = new Set([
-  'auto',
-  'acceptEdits',
-  'bypassPermissions',
-  'always-approve',
-  'yolo',
-]);
-
-/** Where Grok's own permission mode comes from, when it is one that does not ask. */
-export interface GrokPermissionSource {
-  mode: string;
-  /** The file that sets it, as the user would find it (`~/.claude/settings.json`). */
-  file: string;
-}
-
-/**
- * The permission mode Grok applies in [cwd] when it would not ask before a
- * tool, and the file that sets it — or `undefined` when it asks.
- *
- * Grok decides by itself whether to ask: its `[ui] permission_mode` in
- * `~/.grok/config.toml`, and the `defaultMode` of the Claude settings it also
- * reads (the folder's `.claude/settings.local.json` and `settings.json` up to
- * the repository root, then the user's). With `auto` there, its classifier
- * ran `rm -rf` while the thread was set to request approval — measured
- * 2026-09-25 — and nothing on ACP turns that off for one session
- * (`_meta.yoloMode` / `autoMode` only turn modes on). So the bridge cannot
- * enforce the thread's choice; it says so instead (see sendTurn).
- */
-export function grokPermissionSource(
-  cwd: string,
-  home: string = homedir(),
-  readFile: (path: string) => string | undefined = readTextFile,
-): GrokPermissionSource | undefined {
-  const claudeFiles: string[] = [];
-  let dir = cwd;
-  for (;;) {
-    claudeFiles.push(
-      join(dir, '.claude', 'settings.local.json'),
-      join(dir, '.claude', 'settings.json'),
-    );
-    if (existsSync(join(dir, '.git')) || dirname(dir) === dir || dir === home) break;
-    dir = dirname(dir);
-  }
-  claudeFiles.push(
-    join(home, '.claude', 'settings.local.json'),
-    join(home, '.claude', 'settings.json'),
-  );
-  for (const file of claudeFiles) {
-    const raw = readFile(file);
-    if (raw === undefined) continue;
-    let mode = '';
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (isRecord(parsed)) {
-        const permissions = isRecord(parsed['permissions']) ? parsed['permissions'] : {};
-        mode = str(permissions['defaultMode']) || str(parsed['defaultMode']);
-      }
-    } catch {
-      continue;
-    }
-    if (!mode) continue;
-    return GROK_NON_ASKING_MODES.has(mode) ? { mode, file: tildePath(file, home) } : undefined;
-  }
-  const config = readFile(join(home, '.grok', 'config.toml'));
-  const mode = config ? /^\s*permission_mode\s*=\s*"([^"]+)"/m.exec(config)?.[1] : undefined;
-  return mode && GROK_NON_ASKING_MODES.has(mode)
-    ? { mode, file: tildePath(join(home, '.grok', 'config.toml'), home) }
-    : undefined;
-}
-
-/** The notice a turn carries when Grok will not ask although the thread should. */
-export function grokPermissionNotice(source: GrokPermissionSource): string {
-  return (
-    `Grok decides by itself when to ask, and its permission mode here is "${source.mode}" ` +
-    `(from ${source.file}), so it may run commands and edit files without asking, even ` +
-    `though this chat is set to ask first. Set that mode to "default" to be asked.`
-  );
-}
-
-/** `path` from the home folder as `~/…`, with `/` on every platform. */
-function tildePath(path: string, home: string): string {
-  const rel = relative(home, path);
-  return rel && !rel.startsWith('..') && !isAbsolute(rel) ? `~/${rel.split(sep).join('/')}` : path;
-}
-
-function readTextFile(path: string): string | undefined {
-  try {
-    return readFileSync(path, 'utf-8');
-  } catch {
-    return undefined;
-  }
 }
 
 /** The id Grok gives its reasoning-effort config option (2026-09). */
@@ -409,9 +341,10 @@ export class GrokAdapter extends BaseAgentAdapter {
   readonly #modelBySession = new Map<string, string>();
   /** sessionId → last reasoning effort we set. */
   readonly #effortBySession = new Map<string, string>();
-  readonly #permissionSource: (cwd: string) => GrokPermissionSource | undefined;
-  /** Sessions already told that Grok's own mode will not ask (see sendTurn). */
-  readonly #warnedSessions = new Set<string>();
+  /** sessionId → the permission state this process put the session in (see {@link GrokPermission}). */
+  readonly #permissionBySession = new Map<string, GrokPermission>();
+  /** sessionId → whether the session is in plan mode, as Grok last said (`current_mode_update`) or we asked. */
+  readonly #planBySession = new Map<string, boolean>();
   /** sessionId → the id of its `thought_level` config option (see #applyEffort). */
   readonly #effortOptionBySession = new Map<string, string>();
   /** Each folder's commands, from its sessions' `available_commands_update` (see listCommands). */
@@ -456,7 +389,6 @@ export class GrokAdapter extends BaseAgentAdapter {
     this.#onQuestionRequest = options.onQuestionRequest;
     this.#spawnAcp =
       options.spawnAcp ?? defaultSpawnAcp(this.#binaryPath, this.#prependArgs, this.#defaultCwd);
-    this.#permissionSource = options.permissionSource ?? ((cwd) => grokPermissionSource(cwd));
   }
 
   /**
@@ -482,6 +414,18 @@ export class GrokAdapter extends BaseAgentAdapter {
     if (models.length > 0) this.#modelsCache = models;
   }
 
+  /**
+   * Grok takes images inline: its ACP advertises `promptCapabilities.image`
+   * (since 1.0.104) and each image rides as an `image` block right after its
+   * label (`acpPrompt`).
+   */
+  takesInlineImages(): boolean {
+    // FOR-DEV: what Grok does with the block is unmeasured — its free allowance
+    // was spent while verifying (an `image` block parses, the model call was
+    // refused); see bridge/FOR-DEV.md → agent CLI drift follow-ups.
+    return true;
+  }
+
   get defaultModel(): string | undefined {
     return this.#defaultModel;
   }
@@ -494,6 +438,7 @@ export class GrokAdapter extends BaseAgentAdapter {
     for (const run of this.#active.values()) run.finished = true;
     this.#active.clear();
     this.#runBySession.clear();
+    this.#forgetProcessState();
     if (this.#rpc) {
       this.#rpc.close();
       this.#rpc = null;
@@ -503,8 +448,9 @@ export class GrokAdapter extends BaseAgentAdapter {
     this.#killAcp = undefined;
   }
 
-  async sendTurn(options: SendTurnOptions): Promise<void> {
-    const { threadId, turnId, text } = options;
+  async sendTurn(request: SendTurnOptions): Promise<void> {
+    let options = request;
+    const { threadId, turnId } = options;
     const cwd = options.cwd ?? this.#defaultCwd;
     const model = options.service ?? this.#defaultModel;
 
@@ -517,15 +463,33 @@ export class GrokAdapter extends BaseAgentAdapter {
 
     // Resolve the ACP session for this thread (new, or load a persisted one).
     let sessionId: string;
+    const resumed = this.nativeSessionId(threadId);
     try {
       sessionId = await this.#ensureSession(
         rpc,
         threadId,
         cwd,
         acpMcpServers(options.mcpServers, cwd, this.#mcpHttp),
+        permissionFor(options.accessMode),
       );
     } catch (err) {
       return this.#failTurn(threadId, turnId, `grok session failed: ${errorMessage(err)}`);
+    }
+
+    // A stored session Grok would not load was replaced: the new one starts
+    // from what the conversation said so far.
+    if (resumed !== undefined && sessionId !== resumed) {
+      options = await this.withRecoveredHistory(options);
+    }
+    try {
+      await this.#applyPlanMode(rpc, sessionId, options.accessMode === 'plan');
+    } catch (err) {
+      // Running outside the mode the thread chose would break its promise.
+      return this.#failTurn(
+        threadId,
+        turnId,
+        `grok could not switch plan mode: ${errorMessage(err)}`,
+      );
     }
 
     if (model) await this.#applyModel(rpc, sessionId, model);
@@ -545,21 +509,6 @@ export class GrokAdapter extends BaseAgentAdapter {
     this.#active.set(turnId, run);
     this.#runBySession.set(sessionId, run);
     this.emit({ type: 'turn_started', threadId, turnId });
-    // The thread asks first, but Grok's own mode will not: say so, once per
-    // session (the bridge cannot turn Grok's mode off, see grokPermissionSource).
-    if (run.posture === 'interactive' && !this.#warnedSessions.has(sessionId)) {
-      const source = this.#permissionSource(cwd);
-      if (source) {
-        this.#warnedSessions.add(sessionId);
-        this.emit({
-          type: 'block',
-          threadId,
-          turnId,
-          data: { content: warningBlock(grokPermissionNotice(source)) },
-        });
-      }
-    }
-
     // `session/prompt` is a REQUEST that only resolves when the whole turn ends,
     // so we DON'T await it here (that would block sendTurn until completion) —
     // we fire it and finalize the turn on its resolution. Updates + permission
@@ -568,7 +517,7 @@ export class GrokAdapter extends BaseAgentAdapter {
       // timeout 0: a turn may run arbitrarily long, so never auto-reject it.
       .request<{ stopReason?: string; _meta?: unknown }>(
         'session/prompt',
-        { sessionId, prompt: [{ type: 'text', text }] },
+        { sessionId, prompt: acpPrompt(options) },
         0,
       )
       .then((result) => this.#completeTurn(run, result?.stopReason ?? 'end_turn', result?._meta))
@@ -648,38 +597,70 @@ export class GrokAdapter extends BaseAgentAdapter {
     return this.#init;
   }
 
-  /** Get (or create/load) the ACP session id for a thread. */
+  /**
+   * Get (or create/load) the ACP session id for a thread, in the permission
+   * state [permission] asks for. A session Grok will not load is replaced by a
+   * new one (the caller carries the conversation's history into it).
+   */
   async #ensureSession(
     rpc: NdjsonRpc,
     threadId: string,
     cwd: string,
     mcpServers: AcpMcpServerHttp[] = [],
+    permission: GrokPermission = 'full',
   ): Promise<string> {
     const known = this.nativeSessionId(threadId);
     if (known) {
       // The same process still holds it (common case); a restarted process needs
       // session/load to re-attach. Try load; fall through to new on failure.
       try {
-        await rpc.request('session/load', { sessionId: known, cwd, mcpServers });
+        const applied = this.#permissionBySession.get(known);
+        // What a process starts a loaded session in is Grok's own configuration,
+        // so a session this process has not set yet is never taken to be in
+        // the state asked for.
+        for (const meta of permissionLoads(applied, permission)) {
+          await rpc.request('session/load', { sessionId: known, cwd, mcpServers, _meta: meta });
+        }
+        this.#permissionBySession.set(known, permission);
         this.#cwdBySession.set(known, cwd);
         return known;
       } catch {
         this.refuseNativeSession(threadId);
         this.#modelBySession.delete(known);
         this.#effortBySession.delete(known);
+        this.#permissionBySession.delete(known);
+        this.#planBySession.delete(known);
       }
     }
     const res = await rpc.request<{
       sessionId: string;
       configOptions?: unknown;
       _meta?: { modelState?: GrokModelState };
-    }>('session/new', { cwd, mcpServers });
+    }>('session/new', { cwd, mcpServers, _meta: permissionMeta(permission) });
     this.#adoptModels(res._meta?.modelState);
     this.setNativeSession(threadId, res.sessionId);
+    this.#permissionBySession.set(res.sessionId, permission);
+    // A new session starts outside plan mode.
+    this.#planBySession.set(res.sessionId, false);
     this.#cwdBySession.set(res.sessionId, cwd);
     const effortOption = effortOptionId(res.configOptions);
     if (effortOption) this.#effortOptionBySession.set(res.sessionId, effortOption);
     return res.sessionId;
+  }
+
+  /**
+   * Put the session in plan mode, or out of it (`session/set_mode` `plan` /
+   * `default`: Grok validates the id and answers with a `current_mode_update`).
+   * Plan mode holds in every permission state: Grok refuses every edit but its
+   * plan file, whatever else is allowed. Asked once per change — and on a
+   * session this process has not heard from, since a restarted process does not
+   * say which mode it loaded. Never touches the permission state (measured:
+   * `default` does not leave auto, and does not enter ask).
+   */
+  async #applyPlanMode(rpc: NdjsonRpc, sessionId: string, plan: boolean): Promise<void> {
+    if (this.#planBySession.get(sessionId) === plan) return;
+    await rpc.request('session/set_mode', { sessionId, modeId: plan ? 'plan' : 'default' });
+    this.#planBySession.set(sessionId, plan);
   }
 
   /** Point the session at a model (best-effort; an unknown model keeps Grok's). */
@@ -699,8 +680,8 @@ export class GrokAdapter extends BaseAgentAdapter {
    * `xhigh`/`high`/`medium`/`low`), set with `session/set_config_option` —
    * verified live: the answer carries the option's new value, a
    * `config_option_update` follows, and an unknown value is refused.
-   * (`session/set_mode` answers `{}` to anything, `bogus` included, and changes
-   * nothing — the adapter used it until 2026-09-25.)
+   * (`session/set_mode` is the session's mode — `plan` / `default` — not an
+   * effort knob.)
    */
   async #applyEffort(rpc: NdjsonRpc, sessionId: string, effort: string): Promise<void> {
     if (this.#effortBySession.get(sessionId) === effort) return;
@@ -713,9 +694,18 @@ export class GrokAdapter extends BaseAgentAdapter {
     }
   }
 
+  /** A new process holds none of what this one was told about its sessions. */
+  #forgetProcessState(): void {
+    this.#modelBySession.clear();
+    this.#effortBySession.clear();
+    this.#permissionBySession.clear();
+    this.#planBySession.clear();
+  }
+
   #handleAcpClose(): void {
     this.#rpc = null;
     this.#init = null;
+    this.#forgetProcessState();
     for (const run of this.#active.values()) {
       if (run.finished) continue;
       run.finished = true;
@@ -760,6 +750,12 @@ export class GrokAdapter extends BaseAgentAdapter {
         str(p['sessionId']),
         update['availableCommands'] ?? update['available_commands'],
       );
+      return;
+    }
+    // The session's mode, from Grok: it enters and leaves plan mode itself too
+    // (its own `enter_plan_mode` / `exit_plan_mode`).
+    if (str(update['sessionUpdate']) === 'current_mode_update') {
+      this.#planBySession.set(str(p['sessionId']), str(update['currentModeId']) === 'plan');
       return;
     }
     const run = this.#runBySession.get(str(p['sessionId']));
@@ -1105,7 +1101,7 @@ export function mapGrokModels(state: GrokModelState | undefined, preferred?: str
     if (!id) continue;
     const displayName = str(raw?.name) || id;
     const description = str(raw?.description);
-    const ctx = num(raw?._meta?.totalContextTokens);
+    const ctx = modelContextWindow(raw?._meta);
     const isDefault = preferred ? id === preferred : id === current;
     const options = raw?._meta?.supportsReasoningEffort
       ? effortOption(raw._meta.reasoningEfforts)
@@ -1120,6 +1116,21 @@ export function mapGrokModels(state: GrokModelState | undefined, preferred?: str
     });
   }
   return out;
+}
+
+/**
+ * The window a model runs at on this surface: `totalContextTokens`, which
+ * Grok reports as the size in force (measured: `256000` next to
+ * `contextWindows: [256000, 500000]`). The larger size is a choice only the
+ * TUI offers (`/context-window`); ACP has no option for it (`session/set_config_option`
+ * refuses it, a prompt starting with `/` is plain text to the model), so
+ * the list is read only for a build that reports no `totalContextTokens`.
+ */
+export function modelContextWindow(meta: GrokAcpModel['_meta']): number {
+  const total = num(meta?.totalContextTokens);
+  if (total > 0) return total;
+  const sizes = Array.isArray(meta?.contextWindows) ? meta.contextWindows : [];
+  return num(sizes[0]);
 }
 
 /**
@@ -1143,9 +1154,46 @@ function effortOption(raw: unknown): ReturnType<typeof reasoningOption> | undefi
   return reasoningOption(values, defaultValue);
 }
 
+/** The permission state a thread's access mode asks of its session. Plan mode asks like request approval. */
+export function permissionFor(accessMode: SendTurnOptions['accessMode']): GrokPermission {
+  if (accessMode === 'requestApproval' || accessMode === 'plan') return 'ask';
+  return accessMode === 'approveForMe' ? 'auto' : 'full';
+}
+
+/** `session/new`'s `_meta` for a session that starts in [permission]. */
+export function permissionMeta(permission: GrokPermission): GrokSessionMeta {
+  if (permission === 'full') return { yoloMode: true };
+  if (permission === 'auto') return { autoMode: true };
+  // Both explicit: unset, Grok falls back to the user's own configuration.
+  return { autoMode: false, yoloMode: false };
+}
+
+/**
+ * The `session/load` `_meta` sequence that takes a session Grok holds from the
+ * state this process last put it in ([applied]; `undefined` when it has not
+ * touched it, so its state is whatever Grok's configuration started it in) to
+ * [permission]. Entering is one load; leaving auto is not (see
+ * {@link GrokPermission}), so ask is always reached through always-approve and
+ * back, and auto through ask. Measured on grok 1.0.104, each hop: ask → auto,
+ * ask → full, and auto, full or an unknown start → ask — under a process whose
+ * own mode was `auto` too.
+ */
+export function permissionLoads(
+  applied: GrokPermission | undefined,
+  permission: GrokPermission,
+): GrokSessionMeta[] {
+  if (applied === permission) return [];
+  const reset: GrokSessionMeta[] = [{ yoloMode: true }, { yoloMode: false, autoMode: false }];
+  if (permission === 'full') return [{ yoloMode: true }];
+  if (permission === 'ask') return reset;
+  return [...(applied === 'ask' ? [] : reset), { autoMode: true }];
+}
+
 /** Map the thread's access mode to how this run answers permission prompts. */
 function postureFor(accessMode: SendTurnOptions['accessMode']): PermissionPosture {
-  return accessMode === 'requestApproval' ? 'interactive' : 'approveSession';
+  // Only full access answers for itself: request approval, approve for me
+  // (what Grok's reviewer will not allow) and plan send each request to the person.
+  return permissionFor(accessMode) === 'full' ? 'approveSession' : 'interactive';
 }
 
 /**

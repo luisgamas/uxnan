@@ -20,6 +20,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   (`clientHello.resumeState.bridgeInstanceId`). Whatever could not be replayed
   is still brought back by the sync every connection already runs.
 
+### Changed
+
+- **Grok offers every access mode.** The picker shows *Approve for me* and
+  *Plan only* for Grok as well (the bridge now sets each on Grok's own session);
+  nothing in the app changed — it draws what the agent says it can keep.
+
 ## [0.0.48-alpha.20261109+20261109] - 20261109
 ### Fixed
 

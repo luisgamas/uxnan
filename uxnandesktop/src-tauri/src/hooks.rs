@@ -115,9 +115,11 @@ pub fn normalize_event(
         // `Stop`. Matching only the PascalCase spelling made every Grok report
         // fall through to `None` and be discarded — which is why its card sat on
         // "working" with nothing left able to move it. Accept both spellings.
-        // Antigravity exposes only its execution loop — there is no prompt,
-        // permission or notification hook — so it reports `working` and `done`
-        // precisely and can never claim to be waiting on the user. The reporter
+        // Antigravity's user `hooks.json` is registered for its execution loop
+        // only (1.5.25 documents a portable `UserPromptSubmit` for plugin hooks,
+        // but no permission or notification event, and dispatch from the user
+        // file is unmeasured), so it reports `working` and `done` precisely and
+        // never claims to be waiting on the user. The reporter
         // registers no `PreToolUse` (it is a permission gate, see
         // `agent_hooks::ANTIGRAVITY_TOOL_EVENTS`); it is still accepted here so a
         // config written by an older release keeps reporting until the next
@@ -1254,6 +1256,11 @@ mod tests {
         assert_eq!(
             normalize_event("claude", "Stop", None),
             Some(AgentStatus::Done)
+        );
+        // A turn that died on an API error ends with `StopFailure`, never `Stop`.
+        assert_eq!(
+            normalize_event("claude", "StopFailure", None),
+            Some(AgentStatus::Blocked)
         );
         // Claude Notification is waiting only for the genuine mid-turn "needs you"
         // types; `idle_prompt` (fires right after Stop) is the finished/resting

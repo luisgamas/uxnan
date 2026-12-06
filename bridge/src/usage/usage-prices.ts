@@ -7,11 +7,11 @@
  * lists Uxnan keeps: a model is never priced by guess, only by its row.
  *
  * Claude's rates are Anthropic's published prices — the model-pricing table read
- * 2026-10-31: US dollars per million tokens, with a prompt-cache read at its own
+ * 2026-12-05: US dollars per million tokens, with a prompt-cache read at its own
  * rate and a write priced by how long the entry lives. The cache read is **not**
  * always a fixed share of the input price, which is why {@link rate} takes the
  * multiplier instead of assuming a tenth: Anthropic charges 0.05x on Opus 5.5
- * and Sonnet 5.5, and 0.025x on Fable 5.1 and Mythos 5.1. Ids are matched by prefix, so a model
+ * and Sonnet 5.5, and 0.025x on Fable 5.2 / 5.1 and Mythos 5.2 / 5.1. Ids are matched by prefix, so a model
  * the table has never heard of inherits its family's rate when one covers it;
  * a family with no entry at all is left unpriced rather than guessed at the
  * nearest tier.
@@ -41,7 +41,7 @@ interface PriceBand {
 const CACHE_READ_STANDARD = 0.1;
 /** …and at the reduced rate Opus 5.5 and Sonnet 5.5 publish. */
 const CACHE_READ_HALF = 0.05;
-/** …and at the one Fable 5.1 and Mythos 5.1 publish. */
+/** …and at the one Fable 5.2, Fable 5.1 and Mythos 5.2 / 5.1 publish. */
 const CACHE_READ_QUARTER = 0.025;
 
 /**
@@ -73,16 +73,18 @@ const flat = (input: number, output: number, cacheReadMult?: number): PriceBand[
  * pinned by `test/usage/transcript-usage.test.ts`.
  */
 const CLAUDE_PRICES: readonly (readonly [string, readonly PriceBand[]])[] = [
+  ['claude-fable-5-2', flat(8, 40, CACHE_READ_QUARTER)],
+  ['claude-mythos-5-2', flat(8, 40, CACHE_READ_QUARTER)],
   ['claude-fable-5-1', flat(10, 50, CACHE_READ_QUARTER)],
   ['claude-mythos-5-1', flat(10, 50, CACHE_READ_QUARTER)],
   ['claude-fable-5', flat(10, 50)],
   ['claude-mythos-5', flat(10, 50)],
   ['claude-opus-5-5', flat(4, 20, CACHE_READ_HALF)],
-  // FOR-DEV: fast mode costs 2x on Opus 5.5, Opus 5 and Opus 4.8 and is not
-  // priced. `initialize` reports `supportsFastMode`, but `fast_mode_state` is
-  // per session rather than per response, so a transcript cannot say which
-  // responses ran in it — these are a deliberate under-estimate until the CLI
-  // reports it per response. See FOR-DEV.md.
+  // FOR-DEV: fast mode costs 2x on Fable 5.2, Mythos 5.2, Opus 5.5 and Opus 5
+  // (Opus 4.8 no longer has it) and is not priced. `initialize` reports
+  // `supportsFastMode`, but `fast_mode_state` is per session rather than per
+  // response — these are a deliberate under-estimate until a transcript names
+  // the responses that ran in it. See FOR-DEV.md.
   ['claude-opus-5', flat(5, 25)],
   ['claude-opus-4-5', flat(5, 25)],
   ['claude-opus-4-6', flat(5, 25)],
@@ -149,13 +151,24 @@ const o = (input: number, output: number, cachedInput: number): OpenAiRate => ({
 
 /**
  * OpenAI's published API prices for the models Codex runs — the pricing page
- * (developers.openai.com/api/docs/pricing) read 2026-10-31. Matched on the
+ * (developers.openai.com/api/docs/pricing) read 2026-12-05. Matched on the
  * exact model id the rollout names: OpenAI prices every model on its own row,
  * so there is no family to fall back on, and an id with no row is unpriced.
  * Reasoning tokens are part of `output_tokens` and priced as output, once.
  * Pinned by `test/usage/transcript-usage.test.ts`.
  */
 const CODEX_PRICES: Readonly<Record<string, Partial<Record<OpenAiTierName, OpenAiTier>>>> = {
+  // GPT-6.2 Astra and Sol list no Flex tier, and their Ultrafast prices are a
+  // promotion (3x Standard through 2027-02-28, 6x from 2027-03-01) that one
+  // row cannot hold: Ultrafast is left unpriced here. See FOR-DEV.md.
+  'gpt-6.2-astra': {
+    standard: { short: o(8, 40, 0.4), long: o(16, 60, 0.8) },
+    fast: { short: o(16, 80, 0.8), long: o(32, 120, 1.6) },
+  },
+  'gpt-6.2-sol': {
+    standard: { short: o(2, 10, 0.1), long: o(4, 15, 0.2) },
+    fast: { short: o(4, 20, 0.2), long: o(8, 30, 0.4) },
+  },
   'gpt-6-astra': {
     standard: { short: o(10, 50, 1), long: o(20, 75, 2) },
     flex: { short: o(5, 25, 0.5), long: o(10, 37.5, 1) },
@@ -183,12 +196,11 @@ const CODEX_PRICES: Readonly<Record<string, Partial<Record<OpenAiTierName, OpenA
     flex: { short: o(0.05, 0.25, 0.005), long: o(0.1, 0.375, 0.01) },
     fast: { short: o(0.2, 1, 0.02), long: o(0.4, 1.5, 0.04) },
   },
-  // OpenAI notes GPT-5.6 Sol's price is promotional, "at least through
-  // November 21, 2026": re-read the page after that date.
+  // GPT-5.6 Sol's promotional price ended: the page lists the regular one now.
   'gpt-5.6-sol': {
-    standard: { short: o(4, 20, 0.4), long: o(8, 30, 0.8) },
-    flex: { short: o(2, 10, 0.2), long: o(4, 15, 0.4) },
-    fast: { short: o(8, 40, 0.8), long: o(16, 60, 1.6) },
+    standard: { short: o(5, 30, 0.5), long: o(10, 45, 1) },
+    flex: { short: o(2.5, 15, 0.25), long: o(5, 22.5, 0.5) },
+    fast: { short: o(10, 60, 1), long: o(20, 90, 2) },
   },
   'gpt-5.6-terra': {
     standard: { short: o(2, 12, 0.2), long: o(4, 18, 0.4) },

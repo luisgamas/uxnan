@@ -14,7 +14,7 @@ only a human can provide.)
 ## Status
 
 The bridge is **alpha-functional** on its primary path (LAN/Tailscale-direct,
-standalone). It builds clean and the suite is green (bridge 1273, shared 110, relay
+standalone). It builds clean and the suite is green (bridge 1384, shared 117, relay
 18). The **npm releases shipped** — `uxnan-bridge` is published to npm; releases
 publish to the **`latest`** dist-tag (`@uxnan/shared` pinned to the same version by
 the release workflow). Nothing below blocks LAN/Tailscale-direct use; the remaining
@@ -22,6 +22,17 @@ release follow-ups are the post-publish *Packaging* hardening items and real-dev
 push validation (FOR-HUMAN).
 
 **Implemented (DONE):**
+
+- **Agent CLI drift, 2026-12-05** (`docs/agents.md` → *Verified against the
+  installed CLIs*, *When an agent loses its session*, *Access modes*): a
+  conversation whose agent lost its session carries its own history into the
+  replacement for all seven agents (`SendTurnOptions.recoverHistory`,
+  `buildRecoveryContext`); Grok has all four access modes set on its session
+  (the user's own Grok mode no longer overrides a thread that asks first) and
+  takes images inline; Codex resumes with `excludeTurns`; pi switches model and
+  effort in place; Claude Code shows `api_retry`; Fable 5.2 / Mythos 5.2 and
+  GPT-6.2 Astra / Sol are priced. What was not finished is in *Agent CLI drift —
+  follow-ups*.
 
 - **Conversations as a catalog** (architecture/02a §5.8.21,
   `handlers/conversation-handler.ts`, `conversation/{transfer-context,
@@ -695,18 +706,66 @@ successful run. Remaining post-publish hardening:
 - [ ] **CLI version-update notice** — on startup compare `BRIDGE_VERSION` against the
       npm registry and print an upgrade hint (no auto-update; silent when offline).
 
+## Agent CLI drift — follow-ups (2026-12-05)
+
+What the 2026-12-05 pass against the installed CLIs (claude 2.1.336, codex
+0.172.0, opencode 2.4.3, pi 1.7.0, agy 1.5.25, grok 1.0.104, zero 0.10.0)
+measured and did **not** finish. Each is open work, not a defect of what shipped.
+
+- [ ] **Grok, once its free allowance (600 000 tokens per 24 h) resets:** run the
+      inline-image check (two different images in one sentence, the weakest
+      model: n/N as in `docs/agents.md` → *Attachments*); a real lost-session
+      turn (`~/.uxnan-dev/ws-b/tools/lost-session.mjs`-style: bogus session id,
+      planted fact in the history); and the one transition not measured,
+      always-approve → auto. Until then the image block is known to *parse*, not
+      to be *seen*.
+- [ ] **Claude Code `model_fallback` / `model_refusal_fallback`** are dropped as
+      `other` (their payload was not captured; `system/api_retry` is shown).
+      Capture one, then show it like the retry line. Also decide, before 2.1.337
+      reaches users, whether to set `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1`
+      for *Approve for me* (`claude -p` then ends `is_error` when auto mode could
+      not check an action) or to word that failure.
+- [ ] **Claude Code: the control requests the adapter never sends** (`interrupt`,
+      `set_permission_mode`, `set_model`, `get_context_usage`, `side_question`)
+      would give a stop that keeps the session warm and exact context usage; and
+      its auto-compact window is moving to ~400K on 1M models (`--autocompact`),
+      so the context ring (divided by `modelUsage[model].contextWindow`) can
+      read 40% when compaction fires. Needs a design: today it is one process
+      per turn.
+- [ ] **Codex's title model** (`CODEX_TITLE_MODEL`, `gpt-5.6-luna`) is listed as
+      the *Legacy fast model* now; `gpt-6-luna` is the default. It still works;
+      moving it needs the naming quality re-measured.
+- [ ] **Antigravity's second surface, `agy acp`** (inline images, per-action
+      `session/request_permission`, `autoReview`, `session/fork`, context-window
+      updates; `initialize` read on 1.5.25) would give the only agent without
+      access modes or images both. By the one-layer rule it would *replace* the
+      stream-json adapter, so it is a decision, not an addition: measure it on
+      a real turn (does it carry reasoning text and per-call usage?) first.
+- [ ] **Smaller native surfaces not used yet:** Codex `item/autoApprovalReview/*`,
+      `thread/goal/*`, `thread/queue/changed`, `requiredHumanApproval`; OpenCode
+      `prompt.delivery: "queue"` + the session inbox and
+      `session.retry.scheduled`; pi `get_session_stats`, `compact`, `follow_up`,
+      `abort` instead of killing the process.
+
 ## Known issues
 
 - [ ] **Claude fast mode is not priced (a 2x under-estimate).** Anthropic bills
-      fast mode at exactly double — $8/$40 on Opus 5.5, $10/$50 on Opus 5 and
-      Opus 4.8 — and Claude Code's `initialize` reports `supportsFastMode` on
-      those three. `CLAUDE_PRICES` in `src/usage/usage-prices.ts` does not carry
-      the 2x, so a turn run in fast mode is estimated at half. The blocker is
-      attribution, not the rate: `fast_mode_state` is reported per **session**,
-      not per response, so a transcript cannot say which responses ran in it.
-      Unblocked when the CLI reports it per response (or when the spend surface
-      can read the session's mode and apply it to the responses of that session).
-      Until then it is a deliberate under-estimate, not an oversight.
+      fast mode at double — $16/$80 on Fable 5.2 and Mythos 5.2, $8/$40 on Opus
+      5.5, $10/$50 on Opus 5 (Opus 4.8 no longer has it, read 2026-12-05) — and
+      Claude Code's `initialize` reports `supportsFastMode` on those.
+      `CLAUDE_PRICES` in `src/usage/usage-prices.ts` does not carry the 2x, so a
+      turn run in fast mode is estimated at half. The session-level
+      `fast_mode_state` cannot say which responses ran in it, but a transcript's
+      response `usage` now carries `speed` (`"standard"` on every response seen
+      on 2.1.336; the fast value has never appeared on the maintainer's machine).
+      Unblocked by reading a real fast-mode transcript: then price
+      `speed: "fast"` per response and delete this item.
+- [ ] **Two OpenAI price gaps, left unpriced rather than guessed** (page read
+      2026-12-05). GPT-6.2 Astra / Sol list an Ultrafast tier as a promotion —
+      3x Standard through 2027-02-28, 6x from 2027-03-01 — that a single row in
+      `CODEX_PRICES` cannot hold (a dated price needs a record's date). And the
+      Codex CLI names `gpt-6-pro`, which the page does not list. Unblocked by a
+      dated band for the first and the page listing the second.
 - [ ] **Echo-agent E2E flaky on Windows CI** — the end-to-end turn-routing + approval
       round-trip tests in `bridge/test/handlers/thread-handlers.test.ts` intermittently
       never report `completed` on **Windows CI runners** (time out even at 120s), while

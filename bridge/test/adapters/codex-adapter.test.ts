@@ -1029,6 +1029,40 @@ test('CodexAdapter starts a fresh Codex thread when the rollout is gone', async 
   await second.done;
 });
 
+test('CodexAdapter starts the replacement thread from what the conversation said so far', async () => {
+  const { adapter, server } = setup({ resumeError: 'no rollout found for thread id …' });
+  const first = collect(adapter);
+  void adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'one' });
+  await waitForTurnStarted(first.until);
+  server.feed([
+    JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'turn/completed',
+      params: { threadId: CODEX_THREAD, turn: { status: 'completed' } },
+    }),
+  ]);
+  await first.done;
+
+  const second = collect(adapter);
+  void adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u2',
+    text: 'two',
+    recoverHistory: () => Promise.resolve('[history]'),
+  });
+  await waitForTurnStarted(second.until);
+  const turn = server.sent.filter((m: any) => m.method === 'turn/start').pop() as any;
+  assert.equal(turn.params.input[0].text, '[history]\n\ntwo');
+  server.feed([
+    JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'turn/completed',
+      params: { threadId: CODEX_THREAD, turn: { status: 'completed' } },
+    }),
+  ]);
+  await second.done;
+});
+
 test('CodexAdapter releases the app-server after a catastrophic app-server error', async () => {
   const { adapter, server } = setup();
   const run = collect(adapter);

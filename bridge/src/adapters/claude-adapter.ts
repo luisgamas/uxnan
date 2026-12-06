@@ -273,6 +273,8 @@ export interface ClaudeEvent {
   kind:
     | 'init'
     | 'compaction'
+    /** `system` / `api_retry`: the API call failed and the CLI is waiting to retry it. */
+    | 'api_retry'
     | 'delta'
     | 'thinking'
     | 'assistant_text'
@@ -285,6 +287,8 @@ export interface ClaudeEvent {
     | 'other';
   sessionId?: string;
   text?: string;
+  /** Only for `api_retry`: the attempt that just failed, how many the CLI allows, the wait, the HTTP status. */
+  retry?: { attempt: number; maxRetries: number; delayMs: number; status?: number };
   /**
    * Only for `replay`: the `uuid` the adapter gave a message it wrote to stdin,
    * echoed back by `--replay-user-messages` the moment the CLI reads it.
@@ -473,6 +477,31 @@ export function parseClaudeLine(line: string): ClaudeEvent | null {
             : {}),
         };
       }
+      // FOR-DEV: `model_fallback` / `model_refusal_fallback` (the CLI switching
+      // model, or retrying a refusal) are dropped as `other`: their payload is
+      // unmeasured; see bridge/FOR-DEV.md → agent CLI drift follow-ups.
+      if (subtype === 'api_retry') {
+        // While the CLI backs off (a 429, an overloaded API) nothing else
+        // arrives: without this the turn looks stalled. Its own words:
+        // `attempt`, `max_retries`, `retry_delay_ms`, `error_status`.
+        const attempt = parsed['attempt'];
+        const maxRetries = parsed['max_retries'];
+        const delayMs = parsed['retry_delay_ms'];
+        const status = parsed['error_status'];
+        if (typeof attempt !== 'number' || typeof delayMs !== 'number') {
+          return { kind: 'other', ...base };
+        }
+        return {
+          kind: 'api_retry',
+          ...base,
+          retry: {
+            attempt,
+            maxRetries: typeof maxRetries === 'number' ? maxRetries : attempt,
+            delayMs,
+            ...(typeof status === 'number' ? { status } : {}),
+          },
+        };
+      }
       if (subtype !== undefined && subtype !== 'init') {
         // `background_tasks_changed`, `task_updated`, `thinking_tokens`, `status`:
         // real events we deliberately do not act on. Classifying them as `init`
@@ -611,6 +640,18 @@ export function parseClaudeLine(line: string): ClaudeEvent | null {
  *  with session ID: <id>`, before any turn ran. */
 function isMissingSession(errors: string[] | undefined): boolean {
   return (errors ?? []).some((e) => e.startsWith('No conversation found with session ID'));
+}
+
+/** What the turn says while Claude Code waits to retry a failed API call. */
+export function claudeRetryNotice(retry: {
+  attempt: number;
+  maxRetries: number;
+  delayMs: number;
+  status?: number;
+}): string {
+  const seconds = Math.max(1, Math.round(retry.delayMs / 1000));
+  const why = retry.status !== undefined ? ` (HTTP ${retry.status})` : '';
+  return `The API call failed${why}. Claude Code is retrying in ${seconds} s (attempt ${retry.attempt} of ${retry.maxRetries}).`;
 }
 
 /** The environment variables a run's desktop MCP config expands: the bearer
@@ -1210,7 +1251,17 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
         }
       }
       if (subagent) return; // everything below folds into the MAIN message only
-      if (event.kind === 'compaction') {
+      if (event.kind === 'api_retry' && event.retry) {
+        // One line per turn, replaced in place by each new attempt.
+        this.emit({
+          type: 'block',
+          threadId,
+          turnId,
+          data: {
+            content: withBlockId(warningBlock(claudeRetryNotice(event.retry)), 'api-retry'),
+          },
+        });
+      } else if (event.kind === 'compaction') {
         this.emit({
           type: 'block',
           threadId,
@@ -1291,7 +1342,10 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
           // The session to refuse is the one this run tried to resume — not the
           // fresh id the CLI announced on its way to failing.
           this.refuseNativeSession(threadId, sessionId);
-          child.on('close', () => void this.sendTurn(options));
+          // …and the fresh session starts from what the conversation said so far.
+          child.on('close', () => {
+            void this.withRecoveredHistory(options).then((carried) => this.sendTurn(carried));
+          });
         } else if (event.isError) {
           errored = true;
           run.finished = true;

@@ -1010,6 +1010,23 @@ test('OpenCodeAdapter opens a fresh session when the adopted one is gone', async
   assert.equal(adapter.nativeSessionId('t1'), 'ses_1');
 });
 
+test('OpenCodeAdapter starts the replacement session from what the thread said so far', async () => {
+  const server = new FakeServer();
+  const adapter = makeAdapter(server);
+  adapter.adoptNativeSession('t1', 'ses_gone');
+
+  const { done } = collect(adapter);
+  await adapter.sendTurn({
+    threadId: 't1',
+    turnId: 'u1',
+    text: 'still there?',
+    recoverHistory: () => Promise.resolve('[history]'),
+  });
+  server.emit('session.idle', { sessionID: 'ses_1' });
+  await done;
+  assert.equal(server.prompts[0]?.body.text, '[history]\n\nstill there?');
+});
+
 // The session list reads the folder's sessions from OpenCode's server. A
 // session this bridge opened is titled with the conversation's id — that is
 // what tells it from a person's, whose title is shown.
