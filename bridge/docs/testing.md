@@ -37,7 +37,18 @@ remembered token, remove, URL rules) and, end to end, a real bridge with the
 real relay Worker on the Workers runtime and a fake phone
 (`test/transport/relay-e2e.test.ts`: pairing through the relay with a ticket,
 trusted reconnect, cut-off on removal, a phone without a ticket refused, the
-endpoint as a shared setting);
+endpoint as a shared setting); the **phone transport** — a revoked or
+disconnected phone's LAN socket closed at once (`lan-e2e.test.ts`), the LAN
+port's pre-authentication frame cap, unauthenticated-socket cap and handshake
+deadline, the unsent-backlog cap (`lan-server.test.ts`, `lan-e2e.test.ts`),
+requests run concurrently with per-thread order and the heartbeat answered
+while a slow request runs (`request-lanes.test.ts`,
+`session-concurrency.test.ts`), catch-up scoped to one bridge run with `gap`
+after a restart (`catch-up.test.ts`), and a retried `turn/send` never run
+twice (`agent-manager.test.ts`); **keep-awake** per platform through an
+injected spawner, so no test holds a real machine awake
+(`test/power/keep-awake.test.ts`); git's environment (`git-runner.test.ts`);
+**push content** — fixed text and ids only (`push-service.test.ts`);
 daemon state, identity (keychain via a
 fake backend), lock file; the **agent-process record and orphan reap**
 (`child-ledger.test.ts`, `orphan-reaper.test.ts` — a real harmless `node` child

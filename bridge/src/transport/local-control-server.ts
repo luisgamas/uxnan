@@ -35,15 +35,10 @@ import {
   type LocalControlMessageFrame,
 } from '@uxnan/shared';
 import { constantTimeEqual } from './constant-time.js';
+import { planReplay } from './outbound-log.js';
+import { RequestLanes, laneFor } from './request-lanes.js';
 import type { SessionRegistry, SessionSink } from './session-registry.js';
-import { rawDataToBuffer } from './ws-adapter.js';
-
-/**
- * A connection whose socket buffers more than this many bytes unsent is too
- * slow to keep up; it is closed and will resync on reconnect. The retained
- * outbound log is what makes that safe — nothing is lost, only re-fetched.
- */
-const MAX_BUFFERED_BYTES = 64 * 1024 * 1024;
+import { MAX_SOCKET_BUFFERED_BYTES, rawDataToBuffer } from './ws-adapter.js';
 
 export interface LocalControlServerOptions {
   /** Port to bind on `127.0.0.1`; `0` picks a free one. */
@@ -186,26 +181,6 @@ function refuse(socket: Duplex, status: number): void {
   socket.destroy();
 }
 
-/**
- * What a reconnecting client can be given back. Replay is only meaningful
- * within one bridge run (the log does not survive a restart), so a client from
- * another run gets nothing replayed and `gap: true` — unless it never had
- * anything (`resume` 0), in which case there is nothing to be missing.
- */
-export function planReplay(
-  log: { entriesAfter(seq: number): { seq: number; plaintext: Buffer }[]; oldestSeq: number },
-  connect: { resume: number; instance: string | undefined },
-  instanceId: string,
-): { entries: { seq: number; plaintext: Buffer }[]; gap: boolean } {
-  if (connect.resume === 0) return { entries: [], gap: false };
-  if (connect.instance !== instanceId) return { entries: [], gap: true };
-  const entries = log.entriesAfter(connect.resume);
-  // Everything up to `resume` was applied; the next one it needs is resume+1.
-  // If the window already evicted it, what it missed is unrecoverable.
-  const gap = connect.resume + 1 < log.oldestSeq;
-  return { entries, gap };
-}
-
 function serveConnection(
   ws: WebSocket,
   connect: ConnectRequest,
@@ -222,7 +197,8 @@ function serveConnection(
 
   const sendFrame = (frame: LocalControlHelloFrame | LocalControlMessageFrame): void => {
     if (ws.readyState !== ws.OPEN) return;
-    if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+    // Too slow to keep up: closed, and it resyncs from its outbound log.
+    if (ws.bufferedAmount > MAX_SOCKET_BUFFERED_BYTES) {
       ws.close(1013, 'client too slow');
       return;
     }
@@ -239,6 +215,7 @@ function serveConnection(
     clientId: connect.clientId,
     replayed: replay.entries.length,
     gap: replay.gap,
+    outboundSeq: replay.outboundSeq,
   });
   for (const entry of replay.entries) {
     sendFrame({ type: 'message', seq: entry.seq, message: parsePlaintext(entry.plaintext) });
@@ -258,7 +235,7 @@ function serveConnection(
   const lanes = new RequestLanes();
   ws.on('message', (data: RawData) => {
     const request = parseJson(rawDataToBuffer(data));
-    lanes.run(laneKey(request), async () => {
+    lanes.run(laneFor(request), async () => {
       const response = await options.dispatch(request, connect.clientId);
       // A JSON-RPC notification (a method with no id) gets no reply; anything
       // else — including garbage, which the router answers with an error —
@@ -277,39 +254,6 @@ function serveConnection(
   ws.on('error', () => {
     /* surfaced as 'close' */
   });
-}
-
-/**
- * Requests on one thread run in the order they arrived; everything else runs
- * concurrently. Two messages typed quickly must reach the thread's queue in the
- * order they were sent, but a slow `agent/models` (it may spawn a CLI) must not
- * hold up a `turn/list` on an unrelated thread.
- */
-export class RequestLanes {
-  readonly #tails = new Map<string, Promise<void>>();
-
-  run(key: string | undefined, task: () => Promise<void>): void {
-    const guarded = (): Promise<void> => task().catch(() => undefined);
-    if (key === undefined) {
-      void guarded();
-      return;
-    }
-    const previous = this.#tails.get(key) ?? Promise.resolve();
-    const next = previous.then(guarded);
-    this.#tails.set(key, next);
-    void next.then(() => {
-      if (this.#tails.get(key) === next) this.#tails.delete(key);
-    });
-  }
-}
-
-/** The ordering lane of a request: its `params.threadId`, when it names one. */
-export function laneKey(request: unknown): string | undefined {
-  if (!request || typeof request !== 'object') return undefined;
-  const params = (request as { params?: unknown }).params;
-  if (!params || typeof params !== 'object') return undefined;
-  const threadId = (params as { threadId?: unknown }).threadId;
-  return typeof threadId === 'string' && threadId.length > 0 ? `thread:${threadId}` : undefined;
 }
 
 function isNotification(request: unknown): boolean {

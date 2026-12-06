@@ -344,11 +344,15 @@ export interface TurnSendParams {
    */
   queue?: boolean;
   /**
-   * An id the sending client chose for its optimistic bubble. The bridge
-   * echoes it on the `stream/turn/created` it broadcasts for this turn, so the
-   * sender recognizes its own message — which can arrive before this call's
-   * reply — and every other client draws it as a new one. Opaque to the
-   * bridge, never persisted; at most 128 characters.
+   * An id the sending client chose for this message (its optimistic bubble,
+   * its outbox entry). The bridge echoes it on the `stream/turn/created` it
+   * broadcasts for this turn, so the sender recognizes its own message — which
+   * can arrive before this call's reply — and every other client draws it as a
+   * new one. It is also the call's idempotency key: the bridge keeps it with
+   * the turn (never serving it), and a `turn/send` repeated with the same id on
+   * the same thread — a retry after a lost reply — answers with the turn it
+   * already made instead of running the prompt again. Opaque to the bridge; at
+   * most 128 characters.
    */
   clientTurnId?: string;
 }

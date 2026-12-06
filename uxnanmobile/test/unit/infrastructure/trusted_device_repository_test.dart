@@ -87,6 +87,27 @@ void main() {
       expect((await repo.getDevice('mac-1'))!.lastAppliedBridgeOutboundSeq, 9);
     });
 
+    test('the cursor starts over for a new bridge run, then moves forward',
+        () async {
+      await repo.saveDevice(_device('mac-1', lastAppliedBridgeOutboundSeq: 9));
+      expect((await repo.getDevice('mac-1'))!.bridgeInstanceId, isNull);
+
+      await repo.resetBridgeCursor('mac-1', 'run-2', 0);
+      final reset = await repo.getDevice('mac-1');
+      expect(reset!.lastAppliedBridgeOutboundSeq, 0);
+      expect(reset.bridgeInstanceId, 'run-2');
+
+      await repo.recordBridgeOutboundSeq('mac-1', 3);
+      await repo.recordBridgeOutboundSeq('mac-1', 2);
+      final after = await repo.getDevice('mac-1');
+      expect(after!.lastAppliedBridgeOutboundSeq, 3);
+      expect(after.bridgeInstanceId, 'run-2');
+
+      // A reset may also land ahead of 0: where the bridge's stream stood.
+      await repo.resetBridgeCursor('mac-1', 'run-3', 12);
+      expect((await repo.getDevice('mac-1'))!.lastAppliedBridgeOutboundSeq, 12);
+    });
+
     test('saves metadata in drift and the identity key in secure storage',
         () async {
       final key =

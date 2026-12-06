@@ -5,6 +5,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+
+- **Catching up after the PC's bridge restarts.** The phone remembered how far
+  it had read the bridge's messages, but a restarted bridge counts from the
+  start again, so after one restart the phone stopped being caught up on what
+  it missed while away. The bridge now names each of its runs when the phone
+  connects (`ready.bridgeInstanceId`) and says when it could not replay
+  everything (`ready.gap`); the phone keeps its read position per run
+  (`trusted_devices_table.bridge_instance_id`, schema v15), starts it over —
+  where the bridge's stream to the phone stood (`ready.outboundSeq`), so a drop
+  right after loses nothing — when the bridge restarted or could not replay,
+  and sends the run back on every reconnect
+  (`clientHello.resumeState.bridgeInstanceId`). Whatever could not be replayed
+  is still brought back by the sync every connection already runs.
 
 ## [0.0.48-alpha.20261109+20261109] - 20261109
 ### Fixed

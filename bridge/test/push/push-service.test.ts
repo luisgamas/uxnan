@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   PushService,
+  notificationText,
   DaemonState,
   createLogger,
   DEFAULT_DAEMON_CONFIG,
@@ -100,11 +101,11 @@ test('the phone token never leaves the bridge: no network call on register or tu
     // With no FCM credential (the case that used to fall back to a relay) …
     const bare = service();
     await reg(bare, 'ses_1', 'fcm-tok', 'android');
-    bare.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'done' });
+    bare.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
     // … and with one, where delivery goes through the injected sender only.
     const withSender = service({ sender: fakeSender([]) });
     await reg(withSender, 'ses_2', 'fcm-tok-2', 'ios');
-    withSender.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'done' });
+    withSender.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
     await flush();
     assert.deepEqual(urls, []);
   });
@@ -115,14 +116,14 @@ test('onTurnEnd delivers a completed notification via FCM', async () => {
   const svc = service({ sender: fakeSender(sent) });
   await reg(svc, 'ses_1', 'fcm-tok', 'android');
 
-  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'all done' });
+  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
   await flush();
 
   assert.equal(sent.length, 1);
   assert.equal(sent[0]?.token, 'fcm-tok');
   assert.equal(sent[0]?.platform, 'android');
   assert.equal(sent[0]?.payload.title, 'Turn completed');
-  assert.equal(sent[0]?.payload.body, 'all done');
+  assert.equal(sent[0]?.payload.body, 'Your agent finished a turn.');
   assert.deepEqual(sent[0]?.payload.data, { threadId: 'th', turnId: 'tn' });
 });
 
@@ -131,18 +132,18 @@ test('onTurnEnd delivers an error notification via FCM', async () => {
   const svc = service({ sender: fakeSender(sent) });
   await reg(svc, 'ses_1', 'fcm-tok', 'ios');
 
-  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'error', text: 'boom' });
+  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'error' });
   await flush();
 
   assert.equal(sent.length, 1);
   assert.equal(sent[0]?.payload.title, 'Turn failed');
-  assert.equal(sent[0]?.payload.body, 'boom');
+  assert.equal(sent[0]?.payload.body, 'Your agent stopped with an error.');
 });
 
 test('onTurnEnd does nothing without a registration', async () => {
   const sent: SentPush[] = [];
   const svc = service({ sender: fakeSender(sent) });
-  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'x' });
+  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
   await flush();
   assert.equal(sent.length, 0);
 });
@@ -153,7 +154,7 @@ test('onTurnEnd pushes to every registered session (multi-device)', async () => 
   await reg(svc, 'ses_1', 'tok-1', 'android');
   await reg(svc, 'ses_2', 'tok-2', 'ios');
 
-  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'done' });
+  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
   await flush();
 
   assert.deepEqual(sent.map((s) => s.token).sort(), ['tok-1', 'tok-2']);
@@ -166,7 +167,7 @@ test('unregister(sessionId) removes only that session', async () => {
   await reg(svc, 'ses_2', 'tok-2', 'ios');
 
   svc.unregister('ses_2');
-  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'done' });
+  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
   await flush();
 
   assert.deepEqual(
@@ -186,7 +187,7 @@ test('unregisterDevice prunes every registration owned by a removed device', asy
   const removed = svc.unregisterDevice('device-a');
   assert.equal(removed, 2);
 
-  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'done' });
+  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
   await flush();
   assert.deepEqual(
     sent.map((s) => s.token),
@@ -207,7 +208,7 @@ test('a registration survives a restart and pushes via FCM after reload', async 
     const sent: SentPush[] = [];
     const svc2 = service({ state, sender: fakeSender(sent) });
     await svc2.load();
-    svc2.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'done' });
+    svc2.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
     await flush();
 
     assert.equal(sent.length, 1, 'expected an FCM delivery after reload');
@@ -236,7 +237,7 @@ test('load drops persisted entries without a device token', async () => {
     const sent: SentPush[] = [];
     const svc = service({ state, sender: fakeSender(sent) });
     await svc.load();
-    svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed', text: 'done' });
+    svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
     await flush();
     assert.equal(sent.length, 0);
   } finally {
@@ -260,22 +261,20 @@ test('an agent waiting on the person pushes once per request, unless that phone 
     turnId: 'u1',
     requestId: 'appr-u1-1',
     kind: 'approval',
-    text: 'Allow Bash: rm -rf build',
   });
   svc.onInputRequested({
     threadId: 't1',
     turnId: 'u1',
     requestId: 'qst-u1-2',
     kind: 'question',
-    text: 'Which color?',
   });
   await flush();
 
   assert.deepEqual(
     sent.map((s) => [s.token, s.payload.title, s.payload.body, s.payload.data?.['requestId']]),
     [
-      ['tok-1', 'Approval needed', 'Allow Bash: rm -rf build', 'appr-u1-1'],
-      ['tok-1', 'Question for you', 'Which color?', 'qst-u1-2'],
+      ['tok-1', 'Approval needed', 'Your agent is waiting for your approval.', 'appr-u1-1'],
+      ['tok-1', 'Question for you', 'Your agent asked you a question.', 'qst-u1-2'],
     ],
   );
   assert.equal(sent[0]?.payload.data?.['threadId'], 't1');
@@ -289,7 +288,29 @@ test('the needs-you push follows the bridge-wide switch', async () => {
     pushSender: fakeSender(sent),
   });
   await reg(svc, 's1', 'tok-1', 'android');
-  svc.onInputRequested({ threadId: 't', turnId: 'u', requestId: 'r', kind: 'question', text: 'Q' });
+  svc.onInputRequested({ threadId: 't', turnId: 'u', requestId: 'r', kind: 'question' });
   await flush();
   assert.equal(sent.length, 0);
+});
+
+test('a push never carries conversation content, only generic text and opaque ids', async () => {
+  const sent: SentPush[] = [];
+  const svc = service({ sender: fakeSender(sent) });
+  await reg(svc, 'ses_1', 'fcm-tok', 'android');
+  svc.onTurnEnd({ threadId: 'th', turnId: 'tn', status: 'completed' });
+  svc.onTurnEnd({ threadId: 'th', turnId: 'tn2', status: 'error' });
+  svc.onInputRequested({ threadId: 'th', turnId: 'tn3', requestId: 'r1', kind: 'approval' });
+  svc.onInputRequested({ threadId: 'th', turnId: 'tn4', requestId: 'r2', kind: 'question' });
+  await flush();
+  assert.equal(sent.length, 4);
+  const events = ['completed', 'error', 'approval', 'question'] as const;
+  sent.forEach((push, i) => {
+    assert.deepEqual(
+      { title: push.payload.title, body: push.payload.body },
+      notificationText(events[i]!),
+    );
+    for (const value of Object.values(push.payload.data ?? {})) {
+      assert.match(value, /^(th|tn\d?|r\d)$/, 'data holds ids only');
+    }
+  });
 });

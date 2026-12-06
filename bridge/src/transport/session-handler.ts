@@ -1,7 +1,8 @@
 /**
  * Drives a single mobile connection: runs the E2EE handshake, then decrypts
- * inbound envelopes, dispatches the JSON-RPC request through the router, and
- * returns the encrypted response.
+ * inbound envelopes, dispatches each JSON-RPC request through the router —
+ * concurrently, on the lanes of {@link RequestLanes} — and returns the
+ * encrypted response.
  *
  * Transport-agnostic: works over any {@link MessageIO} (relay client or LAN
  * server connection).
@@ -11,6 +12,7 @@ import type { BridgeContext } from '../bridge-context.js';
 import type { HandlerRouter } from '../handler-router.js';
 import type { SecureDeviceState } from '../secure-device-state.js';
 import { queueFor, type MessageIO } from './message-io.js';
+import { RequestLanes, laneFor } from './request-lanes.js';
 import { performServerHandshake } from './server-handshake.js';
 import type { SessionSink } from './session-registry.js';
 import type { TrustStore } from './trust-store.js';
@@ -37,7 +39,16 @@ export interface SecureConnectionOptions {
   isPairingArmed?: () => boolean;
   /** Close the connection after this long without an inbound frame (tests). */
   idleTimeoutMs?: number;
+  /** Close the connection if the handshake has not completed by then (tests). */
+  handshakeTimeoutMs?: number;
 }
+
+/**
+ * A connection must complete the E2EE handshake within this long of opening,
+ * or it is closed: the phone does it in well under a second, and a socket that
+ * only connects and waits must not hold a slot.
+ */
+export const HANDSHAKE_TIMEOUT_MS = 15_000;
 
 /**
  * A phone connection that has received nothing for this long is closed. The
@@ -71,6 +82,11 @@ export async function handleSecureConnection(options: SecureConnectionOptions): 
   };
   armIdle();
   io.onMessage(() => armIdle());
+  const handshakeTimer = setTimeout(() => {
+    ctx.logger.warn(`handshake not completed in time over ${transport}; closing the connection`);
+    io.close();
+  }, options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS);
+  handshakeTimer.unref?.();
 
   let phoneDeviceId: string | undefined;
   let sessionId: string | undefined;
@@ -90,12 +106,15 @@ export async function handleSecureConnection(options: SecureConnectionOptions): 
       // continues across reconnects and outbound messages are retained for
       // seq-based catch-up.
       outboundLogFor: (id: string) => ctx.sessionRegistry.logFor(id),
+      instanceId: ctx.instanceId,
       ...(options.expectedSessionId !== undefined
         ? { expectedSessionId: options.expectedSessionId }
         : {}),
       ...(options.isPairingArmed !== undefined ? { isPairingArmed: options.isPairingArmed } : {}),
     };
     const result = await performServerHandshake(handshakeOptions);
+    clearTimeout(handshakeTimer);
+    io.markAuthenticated?.();
     phoneDeviceId = result.phoneDeviceId;
     sessionId = result.sessionId;
     // Mark this as the active session so a `notifications/register` from the phone
@@ -103,12 +122,20 @@ export async function handleSecureConnection(options: SecureConnectionOptions): 
     ctx.pushService.setActiveSession(result.sessionId);
 
     // Catch-up (architecture/02a §5.9.2): replay every retained outbound message
-    // the phone hasn't applied yet (seq > resumeState.lastAppliedBridgeOutboundSeq),
+    // the phone hasn't applied yet (seq > resumeState.lastAppliedBridgeOutboundSeq,
+    // within the same bridge run — `planReplay`),
     // re-encrypted under the new session key, BEFORE registering the live sink so
     // the replayed backlog precedes any new traffic and ordering is preserved.
-    const outboundLog = ctx.sessionRegistry.logFor(result.phoneDeviceId);
-    const replayEntries = outboundLog.entriesAfter(result.lastAppliedBridgeOutboundSeq);
-    for (const entry of replayEntries) {
+    // A cursor from another bridge run gets nothing replayed (`ready.gap`).
+    // Anything recorded for this phone after `ready` was sealed — while this
+    // connection was being set up, before its sink exists — is replayed too:
+    // the phone's cursor may now be `ready.outboundSeq`, and nothing past it
+    // may fall between the replay and the live stream.
+    const replay = [
+      ...result.replay.entries,
+      ...ctx.sessionRegistry.logFor(result.phoneDeviceId).entriesAfter(result.replay.outboundSeq),
+    ];
+    for (const entry of replay) {
       io.send(
         Buffer.from(
           JSON.stringify(result.channel.encryptReplay(entry.seq, entry.plaintext)),
@@ -148,6 +175,7 @@ export async function handleSecureConnection(options: SecureConnectionOptions): 
       ctx.logger.warn(`failed to open metric session: ${errorMessage(err)}`);
     }
 
+    const lanes = new RequestLanes();
     for (;;) {
       const raw = await queue.next();
       const parsed = tryParse(raw);
@@ -164,14 +192,21 @@ export async function handleSecureConnection(options: SecureConnectionOptions): 
       }
 
       const request = tryParse(plaintext);
-      // Tag the request with this connection's session identity so per-phone
-      // handlers (notifications/*) target the right session when several phones
-      // are connected concurrently.
-      const response = await router.dispatchRaw(request, {
-        sessionId: result.sessionId,
-        deviceId: result.phoneDeviceId,
+      // Decrypted in arrival order above (the inbound seq check needs it); run
+      // concurrently from here on, ordered only where the protocol needs it
+      // (`request-lanes.ts`), so a slow request never holds up the heartbeat.
+      // Each response is sealed when it is ready, so outbound seq stays
+      // monotonic whatever order they finish in.
+      lanes.run(laneFor(request), async () => {
+        // Tag the request with this connection's session identity so per-phone
+        // handlers (notifications/*) target the right session when several
+        // phones are connected concurrently.
+        const response = await router.dispatchRaw(request, {
+          sessionId: result.sessionId,
+          deviceId: result.phoneDeviceId,
+        });
+        send(result.channel.encrypt(Buffer.from(JSON.stringify(response), 'utf-8')));
       });
-      send(result.channel.encrypt(Buffer.from(JSON.stringify(response), 'utf-8')));
     }
   } catch (err) {
     // queue closed (normal disconnect) or handshake failure.
@@ -186,8 +221,12 @@ export async function handleSecureConnection(options: SecureConnectionOptions): 
       // still half-open; when our stale connection finally closes, clobbering
       // the newer one's sink/session/active-id would silently kill its push
       // delivery. `unregister` returns false when we were superseded.
+      // A sink that is gone altogether was taken by a disconnect or a revoke
+      // (`SessionRegistry.disconnect`/`forget`): nothing newer owns the session.
       const stillCurrent =
-        sink === undefined || ctx.sessionRegistry.unregister(phoneDeviceId, sink);
+        sink === undefined ||
+        ctx.sessionRegistry.unregister(phoneDeviceId, sink) ||
+        !ctx.sessionRegistry.isActive(phoneDeviceId);
       if (stillCurrent) {
         ctx.sessions.remove(phoneDeviceId);
         if (sessionId !== undefined) ctx.pushService.clearActiveSession(sessionId);
@@ -203,6 +242,7 @@ export async function handleSecureConnection(options: SecureConnectionOptions): 
       }
     }
     clearTimeout(idleTimer);
+    clearTimeout(handshakeTimer);
     io.close();
   }
 }

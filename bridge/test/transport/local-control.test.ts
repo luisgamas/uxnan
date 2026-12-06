@@ -15,15 +15,12 @@ import {
   type LocalControlFrame,
 } from '@uxnan/shared';
 import {
-  RequestLanes,
   authorize,
-  laneKey,
-  planReplay,
   startLocalControlServer,
   type LocalControlServerHandle,
 } from '../../src/transport/local-control-server.js';
 import { SessionRegistry } from '../../src/transport/session-registry.js';
-import { OutboundLog } from '../../src/transport/outbound-log.js';
+import { OutboundLog, planReplay } from '../../src/transport/outbound-log.js';
 import {
   buildDiscovery,
   mintLocalControlToken,
@@ -95,6 +92,7 @@ test('planReplay: a fresh client has nothing to replay and no gap', () => {
   assert.deepEqual(planReplay(log, { resume: 0, instance: undefined }, INSTANCE), {
     entries: [],
     gap: false,
+    outboundSeq: 1,
   });
 });
 
@@ -127,49 +125,59 @@ test('planReplay: a client from another bridge run must resync', () => {
   assert.deepEqual(planReplay(log, { resume: 42, instance: 'older-run' }, INSTANCE), {
     entries: [],
     gap: true,
+    outboundSeq: 1,
   });
 });
 
-test('laneKey: requests naming a thread share its lane; others run free', () => {
-  assert.equal(laneKey(makeRequest(1, 'turn/send', { threadId: 't1', text: 'x' })), 'thread:t1');
-  assert.equal(laneKey(makeRequest(2, 'agent/list')), undefined);
-  assert.equal(laneKey(null), undefined);
-  assert.equal(laneKey({ params: { threadId: '' } }), undefined);
+test('planReplay: a cursor of 0 for this run replays everything; for another run, a gap', () => {
+  const log = new OutboundLog();
+  for (let i = 0; i < 2; i++) log.record(Buffer.from('{}'));
+  const ours = planReplay(log, { resume: 0, instance: INSTANCE }, INSTANCE);
+  assert.deepEqual(
+    ours.entries.map((e) => e.seq),
+    [1, 2],
+  );
+  assert.equal(ours.gap, false);
+  assert.equal(planReplay(log, { resume: 0, instance: 'older-run' }, INSTANCE).gap, true);
 });
 
-test('RequestLanes: one lane runs in order even when the first task is slower', async () => {
-  const lanes = new RequestLanes();
-  const order: string[] = [];
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  lanes.run('thread:a', async () => {
-    await gate;
-    order.push('first');
-  });
-  lanes.run('thread:a', async () => {
-    order.push('second');
-  });
-  lanes.run(undefined, async () => {
-    order.push('free');
-  });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(order, ['free']);
-  release();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.deepEqual(order, ['free', 'first', 'second']);
+test('planReplay: outboundSeq is the last seq assigned (0 on an empty stream)', () => {
+  const log = new OutboundLog();
+  assert.equal(planReplay(log, { resume: 0, instance: undefined }, INSTANCE).outboundSeq, 0);
+  for (let i = 0; i < 3; i++) log.record(Buffer.from('{}'));
+  assert.equal(planReplay(log, { resume: 2, instance: INSTANCE }, INSTANCE).outboundSeq, 3);
 });
 
-test('RequestLanes: a failing task does not block its lane', async () => {
-  const lanes = new RequestLanes();
-  const order: string[] = [];
-  lanes.run('thread:a', async () => {
-    throw new Error('boom');
+test('socket: a client restarting its cursor at hello.outboundSeq loses nothing on a quick drop', async () => {
+  await withServer(async (handle, registry) => {
+    // Earlier traffic in this run, then a client from another run connects:
+    // gap, nothing replayed, and the point its cursor restarts from.
+    registry.broadcast(makeNotification('stream/turn/started', { n: 1 }));
+    registry.broadcast(makeNotification('stream/turn/started', { n: 2 }));
+    const first = await connect(handle.port, 'client=desktop&resume=9&instance=older-run');
+    const hello = await first.next();
+    assert.equal(hello.type === 'hello' && hello.gap, true);
+    const cursor = hello.type === 'hello' ? hello.outboundSeq : -1;
+    assert.ok(cursor >= 0);
+    // It drops before applying anything new; a notification lands meanwhile.
+    first.ws.close();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    registry.broadcast(makeNotification('stream/turn/started', { n: 3 }));
+
+    const second = await connect(
+      handle.port,
+      `client=desktop&resume=${cursor}&instance=${INSTANCE}`,
+    );
+    const again = await second.next();
+    assert.equal(again.type === 'hello' && again.gap, false);
+    const replayed = await second.next();
+    assert.deepEqual(replayed.type === 'message' && replayed.message, {
+      jsonrpc: '2.0',
+      method: 'stream/turn/started',
+      params: { n: 3 },
+    });
+    second.ws.close();
   });
-  lanes.run('thread:a', async () => {
-    order.push('after');
-  });
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.deepEqual(order, ['after']);
 });
 
 // --- Over a real socket -----------------------------------------------------

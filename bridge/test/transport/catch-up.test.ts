@@ -92,8 +92,13 @@ test('a reconnecting phone is caught up on outbound it missed (seq > resumeState
       sessionId,
       mode: 'trusted_reconnect',
       identity,
-      resumeState: { lastAppliedBridgeOutboundSeq: phone1.lastAppliedSeq },
+      resumeState: {
+        lastAppliedBridgeOutboundSeq: phone1.lastAppliedSeq,
+        bridgeInstanceId: phone1.bridgeInstanceId,
+      },
     });
+    assert.equal(phone2.gap, false, 'everything it missed is still retained');
+    assert.equal(phone2.bridgeInstanceId, phone1.bridgeInstanceId);
 
     const c1 = await phone2.receive();
     const c2 = await phone2.receive();
@@ -145,3 +150,91 @@ test('a first-time phone (no resumeState) is not sent any backlog', async () => 
     await rmrf(baseDir);
   }
 });
+
+test('a cursor from another bridge run replays nothing and reports a gap', async () => {
+  const baseDir = join(tmpdir(), `uxnan-catchup-restart-${randomUUID()}`);
+  const secretStore = new InMemorySecretStore();
+  const sessionId = randomUUID();
+  const identity = newPhoneIdentity();
+  const boot = (): Promise<Bridge> => startBridge({ baseDir, secretStore, logLevel: 'error' });
+  const serve = (bridge: Bridge): FakePhoneIo => {
+    const [phoneIo, bridgeIo] = createInMemoryIoPair();
+    void handleSecureConnection({
+      io: bridgeIo,
+      ctx: bridge.context,
+      router: bridge.router,
+      deviceState: bridge.context.deviceState,
+      trustStore: bridge.trustStore,
+      displayName: 'Test PC',
+      route: 'lan',
+      expectedSessionId: sessionId,
+    });
+    return phoneIo;
+  };
+
+  // First run: pair and apply a few messages.
+  const first = await boot();
+  const phone1 = await FakePhone.connect(serve(first), { sessionId, identity });
+  for (let n = 1; n <= 3; n++) first.notify(phone1.deviceId, 'stream/turn/started', { n });
+  for (let n = 1; n <= 3; n++) await phone1.receive();
+  const cursor = {
+    lastAppliedBridgeOutboundSeq: phone1.lastAppliedSeq,
+    bridgeInstanceId: phone1.bridgeInstanceId,
+  };
+  phone1.close();
+  await first.stop();
+
+  // The bridge restarts: same identity and trust, a new run with an empty log.
+  const second = await boot();
+  try {
+    const phone2 = await FakePhone.connect(serve(second), {
+      sessionId,
+      identity,
+      mode: 'trusted_reconnect',
+      resumeState: cursor,
+    });
+    assert.notEqual(phone2.bridgeInstanceId, cursor.bridgeInstanceId);
+    assert.equal(phone2.gap, true, 'the phone is told to converge by revision');
+    // The phone restarts its cursor for this run at `ready.outboundSeq` — 0
+    // here: the new run had sent it nothing yet. It drops before it applied a
+    // single new message, and something arrives meanwhile: the next connection
+    // replays it all the same (a cursor of 0 WITH this run's id is a cursor,
+    // not a first connection).
+    const restarted = {
+      lastAppliedBridgeOutboundSeq: phone2.outboundSeq,
+      bridgeInstanceId: phone2.bridgeInstanceId,
+    };
+    assert.equal(restarted.lastAppliedBridgeOutboundSeq, 0);
+    phone2.close();
+    await waitForDisconnect(second, phone2.deviceId);
+    second.notify(phone2.deviceId, 'stream/turn/completed', { while: 'away' });
+    const phone2b = await FakePhone.connect(serve(second), {
+      sessionId,
+      identity,
+      mode: 'trusted_reconnect',
+      resumeState: restarted,
+    });
+    assert.equal(phone2b.gap, false);
+    const note = await phone2b.receive();
+    assert.equal(note['method'], 'stream/turn/completed');
+    assert.deepEqual(note['params'], { while: 'away' });
+    phone2b.close();
+    await waitForDisconnect(second, phone2b.deviceId);
+
+    // A cursor of this run, but without its instance id (an older phone), is
+    // also a gap: a seq alone cannot say which run it came from.
+    const phone3 = await FakePhone.connect(serve(second), {
+      sessionId,
+      identity,
+      mode: 'trusted_reconnect',
+      resumeState: { lastAppliedBridgeOutboundSeq: phone2b.lastAppliedSeq },
+    });
+    assert.equal(phone3.gap, true);
+    phone3.close();
+  } finally {
+    await second.stop();
+    await rmrf(baseDir);
+  }
+});
+
+type FakePhoneIo = ReturnType<typeof createInMemoryIoPair>[0];

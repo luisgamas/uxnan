@@ -18,7 +18,8 @@
  * oldest entries are evicted first. At least one message is always kept. When
  * the phone's `lastAppliedBridgeOutboundSeq` predates the oldest retained entry
  * (the bridge already evicted it, or restarted and lost the log), those messages
- * are unrecoverable here — the phone falls back to `turn/list` re-sync.
+ * are unrecoverable here: {@link planReplay} says so (`gap`), and the client
+ * converges by revision instead (`sync/changes`, `turn/list`).
  */
 import { MAX_BRIDGE_OUTBOUND_BYTES, MAX_BRIDGE_OUTBOUND_MESSAGES } from '@uxnan/shared';
 
@@ -102,4 +103,38 @@ export class OutboundLog {
   get byteLength(): number {
     return this.#totalBytes;
   }
+}
+
+/**
+ * What a reconnecting client can be given back — the phone (`clientHello.
+ * resumeState`, answered in `ready`) and the local control channel
+ * (`?resume=&instance=`, answered in `hello`) alike: one rule for both.
+ *
+ * Replay is only meaningful within one bridge run (the log does not survive a
+ * restart), so a client from another run (or a cursor without one) gets
+ * nothing replayed and `gap: true` — unless it has no cursor at all (`resume`
+ * 0 and no instance: a first connection), which has nothing to be missing. `outboundSeq` is the last `seq` already assigned on
+ * this client's stream: a client that is not resuming from its own cursor (a
+ * gap, another run, a first connection) restarts its cursor there, so the very
+ * next reconnect can replay everything after it — even when it drops before it
+ * applied a single new message.
+ */
+export function planReplay(
+  log: { entriesAfter(seq: number): OutboundLogEntry[]; oldestSeq: number; nextSeq: number },
+  connect: { resume: number; instance: string | undefined },
+  instanceId: string,
+): { entries: OutboundLogEntry[]; gap: boolean; outboundSeq: number } {
+  const outboundSeq = log.nextSeq - 1;
+  // No cursor at all: a first connection has nothing to be missing.
+  if (connect.instance === undefined && connect.resume === 0) {
+    return { entries: [], gap: false, outboundSeq };
+  }
+  if (connect.instance !== instanceId) return { entries: [], gap: true, outboundSeq };
+  // This run's cursor — 0 included: a client that restarted its cursor at an
+  // `outboundSeq` of 0 is owed everything this run has sent it since.
+  const entries = log.entriesAfter(connect.resume);
+  // Everything up to `resume` was applied; the next one it needs is resume+1.
+  // If the window already evicted it, what it missed is unrecoverable.
+  const gap = connect.resume + 1 < log.oldestSeq;
+  return { entries, gap, outboundSeq };
 }

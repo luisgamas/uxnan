@@ -4,6 +4,71 @@ All notable changes to the bridge daemon are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Security
+
+- **A background push no longer carries what was said.** A push used to put up
+  to 120 characters of the agent's reply — or the command an approval asked
+  for, or the question's text — in the notification FCM delivers, readable by
+  the push services on the way. Its title and body are now fixed sentences per
+  event ("Turn completed", "Approval needed", …) and its data only the opaque
+  ids the phone needs to open the conversation; the words reach the phone only
+  over the encrypted session. Tapping a push still opens its conversation.
+- **Removing a phone cuts its live connection at once.** `bridge/removeTrustedDevice`
+  revoked a phone's trust but left its open LAN or Tailscale connection
+  working — with full access — until it happened to drop. It now closes the
+  connection on every route; `bridge/disconnectPhone` closes it too (and keeps
+  the phone trusted), which it never did.
+- **The LAN port holds strangers to tight limits.** Before completing the
+  encrypted handshake a socket may send frames of at most 64 KiB (it was
+  100 MiB), must finish the handshake within 15 s (it could wait 90 s), and at
+  most 16 such sockets may be open at once (unbounded). A paired phone keeps
+  frames of up to 100 MiB for inline attachments. A socket with more than
+  64 MiB queued unsent is closed and catches up when it reconnects, and a
+  protocol error on a socket can no longer stop the bridge.
+
+### Fixed
+
+- **A slow request no longer makes the phone reconnect.** A phone's requests
+  ran one at a time, so one slow call — a large diff, a CLI asked for its
+  models, a search — held up the heartbeat behind it until the phone gave up
+  and reconnected. They now run concurrently on the same lanes the desktop
+  channel uses (ordered per thread, per working-directory change, and for
+  notification and settings changes; at most 16 at once); the heartbeat is
+  never made to wait. Measured with a 2 s request in flight: the heartbeat was
+  answered in ~2,003 ms before, under 1 ms now.
+- **Phone catch-up keeps working after the bridge restarts.** The phone
+  remembered the last message it applied by number only; after a restart the
+  bridge counted from 1 again, so the phone's saved number was never reached
+  and nothing missed was ever replayed. `ready` now names the bridge's run,
+  says when part of what was missed is gone (`gap`) and where the stream to the
+  phone stood (`outboundSeq`); a phone (or desktop, whose `hello` carries the
+  same) that is not resuming from its own position restarts it there, so even a
+  drop right after loses nothing, and catches up by revision. Anything recorded
+  for a phone while its connection is being set up is replayed too.
+- **A message is never run twice when its send is retried.** A `turn/send`
+  whose reply was lost — a dropped connection, the desktop closed mid-send —
+  and that the client sent again ran the prompt a second time. The bridge now
+  keeps each message's `clientTurnId` with its turn (on disk, so it survives a
+  restart) and answers a repeat with the turn it already made.
+- **The bridge's git never waits on a prompt or blocks your own git.** Every
+  git command runs with `GIT_TERMINAL_PROMPT=0`, read-only ones also with
+  `GIT_OPTIONAL_LOCKS=0` (a status refresh no longer takes `index.lock` while
+  you commit in a terminal), and push, pull and `gh` get 180 s instead of the
+  30 s that could cut a large push short.
+- **Reading a very long JSON line is linear.** The line reader every agent's
+  output goes through re-scanned a growing line on every chunk; a 5 MB line in
+  4 KiB chunks took ~620 ms, now ~6 ms.
+
+### Added
+
+- **The machine stays awake while a turn runs.** A turn started from the phone
+  or the desktop chat ran on a computer nobody was touching, so it could fall
+  asleep in the middle of the agent's work. While any turn runs, `uxnan-bridge
+  start` now holds an idle-sleep inhibitor (`caffeinate` on macOS,
+  `systemd-inhibit` on Linux when installed, `SetThreadExecutionState` on
+  Windows) and lets go as soon as none does, or after 2 hours at most. Turn it
+  off with `keepAwakeWhileWorking: false`. Closing a laptop's lid still sleeps
+  it.
 
 ## [0.0.56-alpha.20261103] - 20261103
 ### Changed

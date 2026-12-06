@@ -216,6 +216,30 @@ In the desktop: **Settings → Bridge & mobile** (see
   `GET /pair/resolve?code=` on the LAN or Tailscale address; away from the PC's
   network, pair by scanning the QR (it carries the relay ticket).
 - All ways are E2EE end-to-end; the relay only ever forwards opaque envelopes.
+- **A stranger on the LAN port is held to tight limits** until it completes the
+  E2EE handshake: frames of at most 64 KiB (`LAN_PRE_AUTH_MAX_FRAME_BYTES`),
+  15 s to finish the handshake (`HANDSHAKE_TIMEOUT_MS`, on every route), and at
+  most 16 such sockets at once (`LAN_MAX_UNAUTHENTICATED_SOCKETS`; more are
+  closed with 1013). A paired phone may send frames up to 100 MiB
+  (`LAN_MAX_FRAME_BYTES`) — attachments ride inline on `turn/send`. A socket
+  with more than 64 MiB queued unsent (`MAX_SOCKET_BUFFERED_BYTES`) is closed
+  with 1013 and catches up when it reconnects.
+- **Removing a phone cuts it off at once**, on every route:
+  `bridge/removeTrustedDevice` closes its live connection (LAN, Tailscale or
+  relay) as well as revoking its trust; `bridge/disconnectPhone` closes the
+  connection and keeps the phone trusted.
+- **A slow request never holds up the others.** A phone's (and the desktop's)
+  requests run concurrently: requests about one thread run in the order they
+  were sent, as do changes to one working directory, notification
+  registration and shared settings; at most 16 run at once per connection,
+  and the heartbeat (`bridge/status`) never waits behind them.
+- **Catch-up names the bridge run.** `ready` carries `bridgeInstanceId` (new on
+  every start), `gap` and `outboundSeq`; the phone keeps the instance with its
+  cursor, so after a bridge restart (or a gap) it restarts its cursor at
+  `outboundSeq` instead of waiting for a `seq` the new run will not reach, and
+  converges by revision (`sync/changes`, `turn/list`). The local channel's
+  `hello` carries the same `outboundSeq`, and the desktop follows the same rule
+  — architecture/02a §5.9.2.
 - `hosts` may include virtual-NIC addresses (Docker/WSL/Hyper-V) the phone can't
   reach — harmless, it just tries the next one (each with a short timeout) and
   finally dials the relay when one is set up.

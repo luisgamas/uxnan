@@ -1,6 +1,16 @@
 # Uxnan — Contratos, Requisitos y Paquetes
 
-> **Version:** 1.9.0 | **Fecha:** 2026-10-31 | **Estado:** Sincronizado con codigo ALPHA
+> **Version:** 1.10.0 | **Fecha:** 2026-12-05 | **Estado:** Sincronizado con codigo ALPHA
+>
+> **Executive summary (1.10.0):** the E2EE handshake's `ready` gains
+> `bridgeInstanceId`, `gap` and `outboundSeq`, and `clientHello.resumeState`
+> gains `bridgeInstanceId` (`parseResumeState` in `shared/`): catch-up is scoped
+> to one run of the bridge, and a client not resuming its own cursor restarts
+> it at `outboundSeq` — the local channel's `hello` carries the same field and
+> rule (02a §5.9.2). `TurnSendParams.clientTurnId` is now also the
+> idempotency key of `turn/send` — kept with the turn, a retry answers with the
+> turn it made (02a §5.8.13). The threat model adds a revoked phone on a direct
+> route, strangers on the LAN port and push-service visibility (§5.3).
 >
 > **Executive summary (1.9.0):** `UsageProvider` gains `antigravity` and
 > `opencode` (`USAGE_PROVIDERS` lists all six); `UsageSource` is `'cli'` only;
@@ -512,7 +522,7 @@ bridge/pairingCode               -> PairingCode { code, expiresInMs }  el codigo
                                     `uxnan-bridge code`). Solo por el canal de control local: a un
                                     telefono se le rechaza con AuthenticationRequired
 bridge/connectedPhones           -> lista de telefonos conectados (cada uno con `route`: lan | tailscale | relay)
-bridge/disconnectPhone           -> desconectar un telefono
+bridge/disconnectPhone           -> desconectar un telefono: cierra su conexion viva por cualquier ruta (sigue confiado; se pone al dia al volver)
 bridge/trustedDevices            -> lista de dispositivos de confianza
 bridge/removeTrustedDevice       -> revocar confianza + drop session + drop push registration
 bridge/update                    -> BridgeUpdate  el bridge instala la version publicada y se reinicia
@@ -701,9 +711,12 @@ notificaciones de 2026-09 cierran lo que faltaba para eso:
   encolado) **con el mensaje del usuario**, antes de que empiece la respuesta:
   sin esto, un prompt escrito en otro cliente solo se descubria despues de su
   respuesta. `clientTurnId` hace eco de `TurnSendParams.clientTurnId` (el id
-  de la burbuja optimista del emisor, opaco, nunca persistido, ≤ 128
-  caracteres) para que el emisor reconozca su propio mensaje — puede llegar
-  **antes** que la respuesta de `turn/send`. El `turn` viaja resumido, como en
+  que el emisor dio al mensaje, opaco, ≤ 128 caracteres) para que el emisor
+  reconozca su propio mensaje — puede llegar **antes** que la respuesta de
+  `turn/send`. El bridge lo guarda con el turno (nunca lo sirve) y es la clave
+  de idempotencia de `turn/send`: un reintento con el mismo id en el mismo
+  thread responde con el turno ya creado, sin volver a correr el prompt
+  (02a §5.8.13). El `turn` viaja resumido, como en
   una pagina (§1.5 *Historial acotado*).
 - `stream/approval/resolved` y `stream/question/resolved` retiran la tarjeta en
   todos los clientes cuando alguno responde, o cuando se retira sin respuesta
@@ -1607,6 +1620,9 @@ cambia, por lo que interopera byte a byte con el bridge.
 | Sockets no autenticados en el relay (cualquiera abre una ruta y se hace pasar por el bridge o por un telefono) | Cada socket responde un challenge con una firma Ed25519 ligada a ruta, host del relay, `routingId`, canal y nonce (no reutilizable). El host debe estar en `UXNAN_HOST_KEYS` y el `routingId` queda ligado al primer host; un telefono debe estar en la lista `allow` del bridge o traer un ticket. Antes (relay Node) bastaban los headers `x-role`/`x-session-id` |
 | Ticket de pairing robado (foto del QR) | De un solo uso (el relay lo borra al aceptarlo), vence con la ventana (≤ 15 min; el bridge usa 5), el relay solo guarda su SHA-256, y el `qr_bootstrap` igual exige la ventana abierta en el bridge y completa el handshake E2EE contra la identidad del bridge del QR |
 | Telefono revocado sigue conectado por el relay | `bridge/removeTrustedDevice` reenvia `allow` y el relay cierra su canal vivo en el acto (`revoked`, 4010) |
+| Telefono revocado sigue conectado por LAN/Tailscale | `bridge/removeTrustedDevice` cierra la conexion viva del telefono en el bridge (`SessionRegistry.forget`), por cualquier ruta, ademas de revocar su confianza; `bridge/disconnectPhone` cierra y conserva la confianza |
+| Extranos en el puerto LAN (frames enormes, sockets sin handshake) | Antes del handshake: frames ≤ 64 KiB, 15 s para completarlo, ≤ 16 sockets sin autenticar; despues, frames ≤ 100 MiB y un socket con > 64 MiB sin enviar se cierra (02a §5.9.3) |
+| Contenido visible para los servicios de push | Un push lleva titulo y cuerpo fijos e ids opacos, nunca lo que dijo el agente; el contenido solo viaja por E2EE (02a §5.10.2) |
 | Token de Cloudflare filtrado | Se usa para la llamada y se descarta; solo con `remember` se guarda en el llavero del sistema. Nunca en archivos, logs (`apiToken` redactado), respuestas, notificaciones ni errores |
 | Abuso del relay (inundacion de sockets) | Limites por sala (≤ 32 sockets, ≤ 8 telefonos, frames de control ≤ 64 KiB, 10 s para autenticar); en el plan gratuito superar una cuota hace fallar operaciones, nunca cobra |
 | QR escaneado por tercero | TTL de 5 minutos; el QR solo es valido una vez (first-connect wins) |

@@ -73,6 +73,13 @@ class _Pcs implements ITrustedDeviceRepository {
       devices[macDeviceId] = d.copyWith(lastAppliedBridgeOutboundSeq: seq);
     }
   }
+
+  @override
+  Future<void> resetBridgeCursor(
+    String macDeviceId,
+    String bridgeInstanceId,
+    int seq,
+  ) async {}
 }
 
 class _Profile implements IPhoneProfileRepository {

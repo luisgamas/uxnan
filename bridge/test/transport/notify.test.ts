@@ -137,3 +137,24 @@ test('forget drops the device log so nothing is replayed after untrust', () => {
   // A fresh log: the prior entries are gone.
   assert.equal(registry.logFor(deviceId).length, 0);
 });
+
+test('disconnect closes the live sink and keeps the log; forget closes it too', () => {
+  const registry = new SessionRegistry();
+  const closed: string[] = [];
+  registry.register('device-1', { send: () => undefined, close: () => void closed.push('1') });
+  registry.notify('device-2', { method: 'offline' });
+  registry.register('device-2', { send: () => undefined, close: () => void closed.push('2') });
+
+  assert.equal(registry.disconnect('device-1'), true);
+  assert.deepEqual(closed, ['1']);
+  assert.equal(registry.isActive('device-1'), false);
+  assert.equal(registry.disconnect('device-1'), false, 'nothing left to close');
+  // The log stays: a still-trusted phone catches up when it comes back.
+  registry.notify('device-1', { method: 'later' });
+  assert.equal(registry.logFor('device-1').length, 1);
+
+  registry.forget('device-2');
+  assert.deepEqual(closed, ['1', '2']);
+  assert.equal(registry.isActive('device-2'), false);
+  assert.equal(registry.logFor('device-2').length, 0);
+});

@@ -19,6 +19,9 @@ class SecureSession {
     required this.mode,
     this.bridgeOutboundSeq = 0,
     this.phoneOutboundSeq = 1,
+    this.bridgeInstanceId,
+    this.resumeGap = false,
+    this.readyOutboundSeq = 0,
   });
 
   /// Session identifier shared with the bridge and relay.
@@ -47,6 +50,19 @@ class SecureSession {
   /// Handshake mode that established this session.
   final HandshakeMode mode;
 
+  /// The bridge run this session talks to (`ready.bridgeInstanceId`), or
+  /// `null` when the bridge did not name one.
+  final String? bridgeInstanceId;
+
+  /// True when the bridge said it could not replay all the outbound this
+  /// phone missed (`ready.gap`), spec 02a §5.9.2.
+  final bool resumeGap;
+
+  /// Where the bridge's stream to this phone stood when the session opened
+  /// (`ready.outboundSeq`): the cursor a phone not resuming its own restarts
+  /// from.
+  final int readyOutboundSeq;
+
   /// Returns a copy with the last-applied bridge sequence advanced to [seq].
   SecureSession withBridgeSeq(int seq) => _copyWith(bridgeOutboundSeq: seq);
 
@@ -63,6 +79,9 @@ class SecureSession {
       mode: mode,
       bridgeOutboundSeq: bridgeOutboundSeq ?? this.bridgeOutboundSeq,
       phoneOutboundSeq: phoneOutboundSeq ?? this.phoneOutboundSeq,
+      bridgeInstanceId: bridgeInstanceId,
+      resumeGap: resumeGap,
+      readyOutboundSeq: readyOutboundSeq,
     );
   }
 }

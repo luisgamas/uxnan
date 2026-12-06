@@ -281,7 +281,13 @@ Task-focused guides live in [`docs/`](docs/):
 - **Push.** `PushService` (persisted by secure-session `sessionId` in
   `push-state.json`) delivers FCM HTTP v1 directly via `createBridgePushSender`
   (lazy `firebase-admin`) — the only push path: the token goes nowhere but FCM,
+  a push carries fixed text and opaque ids only (never what the agent said),
   and without a Firebase service account background push is off.
+- **Transport.** A phone's requests run concurrently on the same lanes as the
+  desktop's (`transport/request-lanes.ts`); the LAN port holds a socket to a
+  64 KiB frame cap and a 15 s handshake deadline until it authenticates;
+  revoking a phone closes its live connection; catch-up names the bridge's run
+  (`ready.bridgeInstanceId`, `gap`). See [connectivity](docs/connectivity.md#notes).
 
 The cross-component specification is `architecture/02a-system-architecture.md`
 §5.8 and

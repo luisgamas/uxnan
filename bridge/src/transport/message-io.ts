@@ -16,6 +16,13 @@ export interface MessageIO {
   onClose(listener: () => void): void;
   /** Close the underlying channel. */
   close(): void;
+  /**
+   * The peer completed the E2EE handshake. A transport that holds strangers to
+   * tighter limits (the LAN server: a small frame cap, a bounded count of
+   * unauthenticated sockets) lifts them here. Optional: a channel with nothing
+   * to lift leaves it out.
+   */
+  markAuthenticated?(): void;
 }
 
 /**

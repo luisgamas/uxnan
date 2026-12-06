@@ -32,6 +32,13 @@ import type { ThreadSearch } from './conversation/thread-search.js';
 export interface BridgeContext {
   readonly version: string;
   readonly startedAt: number;
+  /**
+   * Identifies this run of the bridge (new on every start). Outbound `seq`
+   * numbers only mean something within one run, so every client's catch-up
+   * names it: the phone's `ready.bridgeInstanceId`, the local channel's
+   * `hello.instanceId`.
+   */
+  readonly instanceId: string;
   readonly config: DaemonConfig;
   readonly state: DaemonState;
   readonly deviceState: SecureDeviceState;

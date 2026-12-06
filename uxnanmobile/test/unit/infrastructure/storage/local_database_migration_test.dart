@@ -304,4 +304,43 @@ void main() {
     expect(after?.transfer, transfer);
     expect(after?.continuations, [continuation]);
   });
+
+  test(
+      'a v14 database gains the bridge run of its cursor and keeps the '
+      'cursor', () async {
+    final legacy = UxnanDatabase.forTesting(
+      NativeDatabase.memory(
+        setup: (raw) {
+          raw
+            ..execute(
+              _threadsV13.replaceFirst(
+                '"origin_name" TEXT NULL, ',
+                '"origin_name" TEXT NULL, "continuity_json" TEXT NULL, ',
+              ),
+            )
+            ..execute(
+              _messagesV11.replaceFirst(
+                '"turn_duration_ms" INTEGER NULL, ',
+                '"turn_duration_ms" INTEGER NULL, "preview_text" TEXT NULL, ',
+              ),
+            )
+            ..execute(_trustedDevicesV12)
+            ..execute(
+              'INSERT INTO trusted_devices_table (mac_device_id, '
+              'display_name, session_id, paired_at_ms, '
+              'last_applied_bridge_outbound_seq) VALUES (?, ?, ?, ?, ?)',
+              ['mac-1', 'Studio', 's1', 1000, 42],
+            )
+            ..execute('PRAGMA user_version = 14');
+        },
+      ),
+    );
+    addTearDown(legacy.close);
+
+    final row = await legacy.select(legacy.trustedDevicesTable).getSingle();
+    expect(row.lastAppliedBridgeOutboundSeq, 42);
+    // Unknown run: the next connection resets the cursor instead of trusting
+    // it (architecture/02a §5.9.2).
+    expect(row.bridgeInstanceId, isNull);
+  });
 }

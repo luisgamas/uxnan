@@ -282,7 +282,9 @@ pass.
   agent produced while away — the resync **re-seeds the live buffer
   unconditionally** from the bridge's accumulated record (which persists before
   notifying, so replacing never loses data), a resync also fires on **every
-  (re)established connection** (the bridge's catch-up replay window is bounded),
+  (re)established connection** (the bridge's catch-up replay window is bounded,
+  and its read position is kept per bridge run — `bridgeInstanceId`, schema
+  v15 — so a bridge restart starts it over instead of stalling catch-up),
   the finalized bubble always carries the **authoritative final text**, and every
   completed turn **reconciles via `turn/read`** so the stored message converges
   to the bridge's exact text↔work-log interleave. `beforeText`-flagged blocks

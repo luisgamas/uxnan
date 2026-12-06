@@ -631,14 +631,14 @@ async function requestHarness(): Promise<{
   manager: AgentManager;
   adapter: ControlledAdapter;
   notes: { method: string; params: Record<string, unknown> }[];
-  asked: { requestId: string; kind: string; text: string }[];
+  asked: { requestId: string; kind: string }[];
   threadId: string;
   turnId: string;
 }> {
   const baseDir = join(tmpdir(), `uxnan-am-req-${randomUUID()}`);
   const store = new ThreadStore(new DaemonState(baseDir));
   const notes: { method: string; params: Record<string, unknown> }[] = [];
-  const asked: { requestId: string; kind: string; text: string }[] = [];
+  const asked: { requestId: string; kind: string }[] = [];
   const manager = new AgentManager({
     store,
     notify: (message) => notes.push(message as (typeof notes)[number]),
@@ -681,9 +681,10 @@ baseTest('a pending approval and question wait with no clock until a person answ
   await waitFor(() => h.asked.length === 2);
   const [approval, question] = h.asked;
   assert.equal(approval?.kind, 'approval');
-  assert.equal(approval?.text, 'Allow Bash: ls');
   assert.equal(question?.kind, 'question');
-  assert.equal(question?.text, 'Which?');
+  // The hook feeds background push, which must never carry what was asked.
+  assert.equal('text' in (approval ?? {}), false);
+  assert.equal('text' in (question ?? {}), false);
 
   // A day passes: nothing resolves on its own, both stay open for every client.
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -1581,4 +1582,60 @@ test('modelFor finds a model by id, else the alias that runs it', () => {
   // A thread pinned to the concrete model an alias runs gets that alias's knobs.
   assert.equal(modelFor(models, 'claude-opus-5-5')?.id, 'opus');
   assert.equal(modelFor(models, 'claude-sonnet-5'), undefined);
+});
+
+test('a turn/send retried under the same clientTurnId never runs the prompt twice', async () => {
+  const baseDir = join(tmpdir(), `uxnan-am-idem-${randomUUID()}`);
+  const store = new ThreadStore(new DaemonState(baseDir));
+  const notifications: { method: string }[] = [];
+  const manager = new AgentManager({
+    store,
+    notify: (m) => notifications.push(m as { method: string }),
+    now: () => 1000,
+    logger: createLogger('test', 'error'),
+    defaultAgent: 'echo',
+  });
+  const adapter = new ControlledAdapter();
+  const runs: string[] = [];
+  const original = adapter.sendTurn.bind(adapter);
+  adapter.sendTurn = (options) => {
+    runs.push(options.turnId);
+    return original(options);
+  };
+  manager.register(adapter);
+  const thread = await store.startThread({ projectId: 'p' }, 1);
+
+  // Two copies arrive together (an old and a new connection), then a third
+  // after the first was accepted (an outbox retry): one turn, one run.
+  const [first, concurrent] = await Promise.all([
+    manager.sendTurn(thread.id, 'go', { clientTurnId: 'c-1' }),
+    manager.sendTurn(thread.id, 'go', { clientTurnId: 'c-1' }),
+  ]);
+  const retried = await manager.sendTurn(thread.id, 'go', { clientTurnId: 'c-1' });
+  assert.equal(concurrent.turnId, first.turnId);
+  assert.deepEqual(retried, { turnId: first.turnId });
+  assert.deepEqual(runs, [first.turnId]);
+
+  // Queued behind it: a retry reports the queued turn, with its place.
+  const queued = await manager.sendTurn(thread.id, 'next', { clientTurnId: 'c-2' });
+  assert.equal(queued.queued, true);
+  assert.deepEqual(await manager.sendTurn(thread.id, 'next', { clientTurnId: 'c-2' }), queued);
+
+  // A different id is a different message; no id is never deduplicated.
+  const other = await manager.sendTurn(thread.id, 'go', { clientTurnId: 'c-3' });
+  assert.notEqual(other.turnId, first.turnId);
+  const plainA = await manager.sendTurn(thread.id, 'x');
+  const plainB = await manager.sendTurn(thread.id, 'x');
+  assert.notEqual(plainA.turnId, plainB.turnId);
+
+  // The id survives a bridge restart: a fresh store reads it from disk.
+  const reopened = new ThreadStore(new DaemonState(baseDir));
+  assert.deepEqual(await reopened.acceptedTurn(thread.id, 'c-1'), {
+    turnId: first.turnId,
+    status: 'streaming',
+  });
+  assert.equal(await reopened.acceptedTurn(thread.id, 'unknown'), undefined);
+  // Never on the wire: the turn clients read carries no client id.
+  assert.equal('clientTurnId' in (await store.getTurn(first.turnId)), false);
+  await rmrf(baseDir);
 });

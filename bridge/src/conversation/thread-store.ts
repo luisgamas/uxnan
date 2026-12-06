@@ -89,6 +89,13 @@ export const PLACEHOLDER_THREAD_TITLE = 'New thread';
 export const MAX_TITLE_ATTEMPTS = 2;
 
 /**
+ * How many of a thread's latest turns a retried `turn/send` is matched against
+ * ({@link ThreadStore.acceptedTurn}). A client retries only its newest unsent
+ * messages, so this bounds the search without ever missing one.
+ */
+export const ACCEPTED_SEND_WINDOW = 64;
+
+/**
  * How much of the conversations' turns, counted as the bytes of their files,
  * the store keeps in memory. Sized so the largest conversation measured on a
  * real machine (46 MB) stays loaded while it is open; past it, the conversation
@@ -172,6 +179,13 @@ interface TurnRecord {
    * matching it against native history reads the reply across the chain.
    */
   handedOffTo?: string;
+  /**
+   * The id the sending client gave this turn (`TurnSendParams.clientTurnId`).
+   * Private: what lets a `turn/send` the client retries — its reply was lost,
+   * its outbox kept the message — find the turn it already made instead of
+   * running the prompt twice ({@link ThreadStore.acceptedTurn}).
+   */
+  clientTurnId?: string;
   /** Its messages per day, so metrics never need the messages themselves. */
   messageDays?: MessageDay[];
   /** Size of its file on disk — what the body cache counts. */
@@ -1071,6 +1085,7 @@ export class ThreadStore {
         for (const turn of created.turns) {
           turn.threadId = id;
           delete turn.nativeHistoryTurnId;
+          delete turn.clientTurnId;
         }
         created.lastSeq = whole.lastSeq ?? whole.turns.length;
       }
@@ -1232,8 +1247,9 @@ export class ThreadStore {
     userText: string,
     now: number,
     attachments: readonly TurnAttachment[] = [],
+    clientTurnId?: string,
   ): Promise<StartTurnResult> {
-    return this.#createTurn(threadId, userText, 'streaming', now, attachments);
+    return this.#createTurn(threadId, userText, 'streaming', now, attachments, clientTurnId);
   }
 
   /**
@@ -1248,8 +1264,29 @@ export class ThreadStore {
     userText: string,
     now: number,
     attachments: readonly TurnAttachment[] = [],
+    clientTurnId?: string,
   ): Promise<StartTurnResult> {
-    return this.#createTurn(threadId, userText, 'queued', now, attachments);
+    return this.#createTurn(threadId, userText, 'queued', now, attachments, clientTurnId);
+  }
+
+  /**
+   * The turn a client already sent under [clientTurnId] on [threadId], if it
+   * is among the thread's last {@link ACCEPTED_SEND_WINDOW} turns. Stored with
+   * the turn in the same write that creates it, so a retry finds it even after
+   * a bridge restart.
+   */
+  async acceptedTurn(
+    threadId: string,
+    clientTurnId: string,
+  ): Promise<{ turnId: string; status: TurnStatus } | undefined> {
+    const thread = (await this.#records()).get(threadId);
+    if (!thread) return undefined;
+    const from = Math.max(0, thread.turns.length - ACCEPTED_SEND_WINDOW);
+    for (let i = thread.turns.length - 1; i >= from; i--) {
+      const turn = thread.turns[i]!;
+      if (turn.clientTurnId === clientTurnId) return { turnId: turn.id, status: turn.status };
+    }
+    return undefined;
   }
 
   /** Promotes a `queued` turn to `streaming` as the queue drains to it. */
@@ -1345,6 +1382,7 @@ export class ThreadStore {
     status: TurnStatus,
     now: number,
     attachments: readonly TurnAttachment[],
+    clientTurnId: string | undefined,
   ): Promise<StartTurnResult> {
     const captured = await this.#mutate(async (tx) => {
       const thread = tx.thread(threadId);
@@ -1372,6 +1410,7 @@ export class ThreadStore {
         status,
         messages: [userMessage, assistantMessage],
         createdAt: now,
+        ...(clientTurnId !== undefined ? { clientTurnId } : {}),
       };
       thread.turns.push(turn);
       this.#layouts.set(turnKey(threadId, turnId), new SegmentLayout());
@@ -2183,6 +2222,7 @@ function serializeIndex(thread: Frozen<ThreadRecord> | StoredThread): string {
       ? { nativeHistoryTurnId: turn.nativeHistoryTurnId }
       : {}),
     ...(turn.handedOffTo !== undefined ? { handedOffTo: turn.handedOffTo } : {}),
+    ...(turn.clientTurnId !== undefined ? { clientTurnId: turn.clientTurnId } : {}),
     messageDays: turn.messageDays ?? [],
     bytes: turn.bytes ?? 0,
   }));

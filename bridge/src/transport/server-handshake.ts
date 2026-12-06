@@ -7,13 +7,15 @@ import {
   MAX_PAIRING_AGE_MS,
   SECURE_PROTOCOL_VERSION,
   buildHandshakeTranscript,
+  parseResumeState,
   type HandshakeMode,
+  type HandshakeReady,
 } from '@uxnan/shared';
 import type { SecureDeviceState } from '../secure-device-state.js';
 import type { MessageQueue } from './message-io.js';
 import type { TrustStore } from './trust-store.js';
 import { BridgeSecureChannel } from './secure-channel.js';
-import type { OutboundLog } from './outbound-log.js';
+import { OutboundLog, planReplay, type OutboundLogEntry } from './outbound-log.js';
 import { deriveSessionKey, generateEphemeralKeyPair, randomHex, verifyEd25519 } from './crypto.js';
 
 export class HandshakeError extends Error {
@@ -49,6 +51,11 @@ export interface ServerHandshakeOptions {
    * counter, nothing retained).
    */
   outboundLogFor?: (phoneDeviceId: string) => OutboundLog;
+  /**
+   * This run of the bridge (`ready.bridgeInstanceId`). A phone's cursor from
+   * another run is not replayed; `ready.gap` tells it so.
+   */
+  instanceId: string;
 }
 
 export interface ServerHandshakeResult {
@@ -59,11 +66,12 @@ export interface ServerHandshakeResult {
   keyEpoch: number;
   channel: BridgeSecureChannel;
   /**
-   * Highest bridge→phone `seq` the phone reports having applied, from
-   * `clientHello.resumeState` (0 when absent/invalid). The caller replays the
-   * outbound log's entries with a greater seq.
+   * What to replay to the phone before anything new (architecture/02a
+   * §5.9.2): the retained outbound it missed — none when its cursor belongs
+   * to another bridge run — whether some of it is gone (`ready.gap`), and the
+   * last `seq` assigned before this connection (`ready.outboundSeq`).
    */
-  lastAppliedBridgeOutboundSeq: number;
+  replay: { entries: OutboundLogEntry[]; gap: boolean; outboundSeq: number };
 }
 
 function requireString(obj: Record<string, unknown>, key: string): string {
@@ -105,7 +113,7 @@ export async function performServerHandshake(
   const phoneIdentityPublicKey = requireString(hello, 'phoneIdentityPublicKey');
   const phoneEphemeralPublicKey = requireString(hello, 'phoneEphemeralPublicKey');
   const clientNonce = requireString(hello, 'clientNonce');
-  const lastAppliedBridgeOutboundSeq = parseResumeSeq(hello['resumeState']);
+  const resume = parseResumeState(hello['resumeState']);
   const mode: HandshakeMode =
     hello['handshakeMode'] === 'trusted_reconnect' ? 'trusted_reconnect' : 'qr_bootstrap';
 
@@ -197,12 +205,25 @@ export async function performServerHandshake(
     });
   }
 
-  send({ kind: 'ready', sessionId, keyEpoch, macDeviceId: identity.macDeviceId });
-
   // Build the channel over this phone's persistent outbound log so its seq
   // continues across reconnects and every outbound message is retained for
   // catch-up.
   const outboundLog = options.outboundLogFor?.(phoneDeviceId);
+  const replay = planReplay(
+    outboundLog ?? new OutboundLog(),
+    { resume: resume.lastAppliedBridgeOutboundSeq, instance: resume.bridgeInstanceId },
+    options.instanceId,
+  );
+  const ready: HandshakeReady = {
+    kind: 'ready',
+    sessionId,
+    keyEpoch,
+    macDeviceId: identity.macDeviceId,
+    bridgeInstanceId: options.instanceId,
+    gap: replay.gap,
+    outboundSeq: replay.outboundSeq,
+  };
+  send(ready);
 
   return {
     sessionId,
@@ -211,20 +232,8 @@ export async function performServerHandshake(
     mode,
     keyEpoch,
     channel: new BridgeSecureChannel(key, sessionId, outboundLog),
-    lastAppliedBridgeOutboundSeq,
+    replay,
   };
-}
-
-/**
- * Read `clientHello.resumeState.lastAppliedBridgeOutboundSeq` defensively: a
- * non-negative integer is honored, anything else (absent, NaN, negative, wrong
- * type) means "no catch-up" → 0.
- */
-function parseResumeSeq(resumeState: unknown): number {
-  if (!resumeState || typeof resumeState !== 'object') return 0;
-  const value = (resumeState as Record<string, unknown>)['lastAppliedBridgeOutboundSeq'];
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 0;
-  return Math.floor(value);
 }
 
 function parseJson(bytes: Buffer): Record<string, unknown> {

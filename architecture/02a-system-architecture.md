@@ -1,10 +1,27 @@
 # Uxnan — Arquitectura del Sistema y Modulos
 
-> **Version:** 1.13.0
-> **Fecha:** 2026-10-31
+> **Version:** 1.14.0
+> **Fecha:** 2026-12-05
 > **Estado:** Definicion inicial — documento de arquitectura tecnica, sincronizado con codigo ALPHA
 > **Plataformas objetivo:** Android (principal), iOS (principal)
 > **Stack:** Flutter / Dart, Clean Architecture, Riverpod
+
+> **Executive summary (1.14.0):** the phone's transport is hardened (§5.9).
+> `ready` names the bridge run (`bridgeInstanceId`) and says when catch-up has a
+> `gap`; the phone keeps the instance with its cursor (`resumeState`), so a
+> bridge restart no longer stops catch-up for good (§5.9.2). A phone's requests
+> run concurrently on the lanes the desktop channel already used — ordered per
+> thread, per working-directory write and for notifications/settings, capped,
+> heartbeat never queued (§5.8.15, §5.9.4). A stranger on the LAN port gets a
+> 64 KiB frame cap, 15 s to finish the handshake and one of 16 slots; every
+> socket's unsent backlog is capped; revoking or disconnecting a phone closes
+> its live connection on every route (§5.9.3). A retried `turn/send` with the
+> same `clientTurnId` answers with the turn it made instead of running the
+> prompt twice (§5.8.13). The bridge keeps the machine from idle-sleeping
+> while a turn runs (§5.8.1). A background push carries no conversation
+> content — fixed text and opaque ids only (§5.10.2); encrypted previews and
+> push for store installs are an open direction decision. Bridge git calls
+> never prompt and reads take no optional locks (§5.8.6).
 
 > **Executive summary (1.13.0):** provider usage (§5.8.10) is read for **six
 > providers** — Codex, Claude Code, GitHub Copilot, Grok, Antigravity and
@@ -2161,7 +2178,21 @@ reportaban al ADE como si fueran esa terminal. `agentEnv`
 (`bridge/src/adapters/spawn.ts`) es el unico sitio que decide esto; un spawn
 nuevo debe usarlo. Su stdout se lee con el unico lector de lineas
 (`bridge/src/json-lines.ts`), que corta solo en `\n`: `readline` corta tambien en
-U+2028/U+2029, que `JSON.stringify` no escapa.
+U+2028/U+2029, que `JSON.stringify` no escapa (y es lineal: cada trozo se
+recorre una vez, aunque una sola linea JSON de varios MB llegue en miles de
+trozos).
+
+**El equipo no se duerme a mitad de un turno (2026-12).** Mientras al menos un
+turno corre (`AgentManager.onActiveTurnsChange`), `uxnan-bridge start` mantiene
+un inhibidor de reposo por inactividad (`src/power/keep-awake.ts`): en macOS
+`caffeinate -i -w <pid del bridge>`, en Linux `systemd-inhibit
+--what=idle:sleep … tail --pid=<pid>` (si esta instalado), en Windows un hijo de
+PowerShell con `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`
+que espera al bridge. Se suelta en cuanto no corre ninguno, y a las 2 h como
+tope de seguridad; el ayudante muere con el bridge. Solo el reposo por
+inactividad: cerrar la tapa sigue durmiendo el equipo. `keepAwakeWhileWorking`
+(daemon config, `true` por defecto) lo apaga. El ADE conserva su propio
+interruptor para los agentes de sus terminales, que el bridge no ve.
 
 #### 5.8.2 Entrypoint y estructura de archivos del bridge
 
@@ -2470,6 +2501,17 @@ async function handleGitCommitShow({ cwd, sha }) {
   // Devuelve { commit, files, diff, diffTruncated? } (diff capado ~400 KB).
 }
 ```
+
+**Entorno de cada git del bridge (2026-12).** Todo git corre por
+`runGit` (`src/git/git-runner.ts`), sin shell y nunca interactivo:
+`GIT_TERMINAL_PROMPT=0` en todos (un remoto que pide contrasena falla al
+momento en vez de esperar un prompt que nadie contesta), y
+`GIT_OPTIONAL_LOCKS=0` en los de solo lectura (`status`, `diff`, `log`,
+`rev-parse`, `branch`/`worktree`/`stash` cuando solo listan…;
+`isReadOnlyGitCommand`), para que una lectura de fondo nunca tome
+`index.lock` y haga fallar el `git commit` que la persona corre en su terminal.
+Un comando local tiene 30 s; uno que habla con un remoto (`push`, `pull`,
+`fetch`, `clone`, `ls-remote`) y `gh` tienen 180 s (`GIT_NETWORK_TIMEOUT_MS`).
 
 El método `git/log` es la fuente de la pantalla de historial de commits
 (`GitHistoryScreen` en `presentation/screens/workspace/git/`): la app
@@ -3044,6 +3086,17 @@ trabajan (contrato completo en `02b` §1.2).
 //               queda `cancelled` (conservado en el thread, no borrado).
 ```
 
+**`turn/send` es idempotente por `clientTurnId` (2026-12).** El cliente que
+envia un mensaje le da un id (`clientTurnId`: la burbuja optimista del
+telefono, la entrada del outbox del desktop). El bridge lo guarda con el turno
+(cabecera privada en `thread.json`, en la misma escritura que lo crea) y un
+`turn/send` repetido con el mismo id en el mismo thread — su respuesta se
+perdio, el outbox lo reintento — responde con ese turno (`{ turnId }`, o
+`queued` con su posicion actual) sin volver a correr el prompt. Dos copias
+simultaneas comparten el mismo envio en curso. Se busca entre los ultimos 64
+turnos del thread (`ACCEPTED_SEND_WINDOW`) y sobrevive a un reinicio del
+bridge; un fork no hereda los ids.
+
 La cola es **estado vivo**, como `#activeTurnByThread`: no se reconstruye tras
 un reinicio. Por eso el arranque llama a
 `ThreadStore.cancelOrphanedQueuedTurns()`, que marca `cancelled` cualquier turno
@@ -3348,13 +3401,18 @@ llegar a el en `~/.uxnan/local-control.json` (`LOCAL_CONTROL_FILE`):
 - **Mismo router, mismo registro.** El cliente se registra en el
   `SessionRegistry` como `local:<id>`: recibe cada `stream/*` con su propio
   `seq` y su `OutboundLog`, exactamente como un telefono. Primer frame `hello`
-  (`replayed`, `gap`); luego `{type:'message', seq?, message}` — las
+  (`replayed`, `gap`, `outboundSeq` — la misma regla de cursor que el telefono,
+  §5.9.2); luego `{type:'message', seq?, message}` — las
   notificaciones llevan `seq`, las respuestas no. `gap: true` (ventana agotada,
   o el bridge se reinicio: `instanceId` distinto) obliga a re-sincronizar con
   `thread/list` / `turn/list`.
 - **Orden:** las peticiones que nombran un `threadId` corren en orden de
   llegada por hilo; el resto en paralelo (un `agent/models` lento no bloquea un
-  `turn/list`).
+  `turn/list`). Es la misma implementacion que sirve al telefono
+  (`RequestLanes` / `laneFor` en `src/transport/request-lanes.ts`, §5.9.4):
+  tambien ordena las escrituras de git/workspace por `cwd`,
+  `notifications/*` y `settings/set`; a lo sumo 16 peticiones a la vez por
+  conexion, y `bridge/status` nunca espera.
 - Un cliente local conectado cuenta como "hay alguien" para la cuenta atras de
   las aprobaciones, igual que un telefono. No entra en `bridge/connectedPhones`.
 - `bridge/status` → `features.localControl: true` mientras escucha.
@@ -4100,7 +4158,11 @@ iPhone → Bridge: clientHello
   phoneDeviceId: "<uuid>",
   phoneIdentityPublicKey: "<hex 32 bytes Ed25519>",
   phoneEphemeralPublicKey: "<hex 32 bytes X25519>",
-  clientNonce: "<hex 32 bytes random>"
+  clientNonce: "<hex 32 bytes random>",
+  resumeState?: {                      // con un cursor: seq > 0 o una instancia (§5.9.2)
+    lastAppliedBridgeOutboundSeq: <integer>,
+    bridgeInstanceId?: "<el de ready, de la ejecucion de ese seq>"
+  }
 }
 
 Bridge → iPhone: serverHello
@@ -4141,7 +4203,10 @@ Bridge → iPhone: ready
   kind: "ready",
   sessionId: "<uuid>",
   keyEpoch: <integer>,
-  macDeviceId: "<uuid>"
+  macDeviceId: "<uuid>",
+  bridgeInstanceId: "<uuid de esta ejecucion del bridge>",  // §5.9.2
+  gap: <boolean>,                      // true: parte de lo perdido no se reenvia
+  outboundSeq: <integer>               // ultimo seq asignado al telefono al abrir
 }
 ```
 
@@ -4267,9 +4332,30 @@ MAX_BRIDGE_OUTBOUND_BYTES = 10 MB
 > `clientHello.resumeState.lastAppliedBridgeOutboundSeq` (tolerante: ausente o
 > inválido → 0). El log se descarta al desconfiar del dispositivo
 > (`SessionRegistry.forget`). Si el bridge se reinicia, el log en memoria se
-> pierde (el `seq` reinicia en 1); el punto de reanudación viejo del teléfono no
-> produce replay y el teléfono re-sincroniza con `turn/list` — comportamiento
-> aceptado.
+> pierde (el `seq` reinicia en 1).
+>
+> **Instancia del bridge y `gap` (2026-12).** Un `seq` solo significa algo dentro
+> de una ejecucion del bridge. `ready` lleva `bridgeInstanceId` (nuevo en cada
+> arranque) y `gap`; `clientHello.resumeState` lleva, junto al `seq`, el
+> `bridgeInstanceId` del que vino. El bridge decide con `planReplay`
+> (`src/transport/outbound-log.ts`, la misma funcion que usa el canal local
+> §5.8.15): sin cursor (seq 0 y sin instancia) → nada que reenviar, sin gap;
+> cursor de otra ejecucion (o sin instancia) → nada reenviado y `gap: true`;
+> cursor de esta ejecucion — 0 incluido → reenvia `seq > N`, y `gap: true` si la
+> ventana ya desalojo `N+1`. `ready` (y el `hello` del canal local) llevan
+> ademas `outboundSeq`: el ultimo `seq` ya asignado a ese cliente al abrir la
+> conexion. **Una sola regla para los dos clientes:** si el bridge no reanudo
+> desde su cursor (otra instancia, o `gap`), el cliente lo reinicia en
+> `(bridgeInstanceId, outboundSeq)` — nunca en 0 —, asi que si se cae antes de
+> aplicar un solo mensaje nuevo, la siguiente conexion igual le reenvia todo lo
+> posterior; y lo que el bridge registre para el telefono mientras se arma la
+> conexion (despues de `ready`, antes de su sink) tambien se reenvia. El telefono
+> guarda la instancia junto al cursor (`TrustedDevice.bridgeInstanceId`) y envia
+> `resumeState` siempre que tenga una (antes el cursor solo avanzaba, asi que
+> tras un reinicio del bridge el catch-up quedaba parado para siempre); el
+> desktop aplica la misma regla (`cursor_after_hello`). Con `gap` converge por
+> revision, como en cada conexion: `sync/changes` (§5.8.17) y `turn/list` del
+> hilo abierto.
 >
 > **Estado de implementación (móvil — hecho):** el teléfono persiste el último
 > `seq` aplicado por dispositivo en `TrustedDevice.lastAppliedBridgeOutboundSeq`
@@ -4329,6 +4415,19 @@ nada. Cuando ninguna direccion directa responde y el PC no tiene relay (o lo
 tiene apagado), el selector falla con `TransportErrorKind.noRoute` y el
 telefono dice que el acceso remoto del PC esta apagado y como encenderlo.
 
+**Limites del puerto directo (2026-12).** Cualquiera en la red alcanza el
+puerto LAN, asi que un socket que aun no completo el handshake tiene limites
+estrictos: frames de 64 KiB como maximo (`LAN_PRE_AUTH_MAX_FRAME_BYTES`), 15 s
+para completar el handshake (`HANDSHAKE_TIMEOUT_MS`, en toda ruta) y 16 de
+esos sockets a la vez (`LAN_MAX_UNAUTHENTICATED_SOCKETS`; el resto se cierra
+con 1013). Autenticado, el limite sube a 100 MiB (`LAN_MAX_FRAME_BYTES`: los
+adjuntos viajan en linea en `turn/send`). Un socket con mas de 64 MiB sin enviar
+(`MAX_SOCKET_BUFFERED_BYTES`) se cierra con 1013 y se pone al dia al
+reconectar. **Revocar cierra:** `bridge/removeTrustedDevice` cierra la
+conexion viva del telefono por cualquier ruta (`SessionRegistry.forget`) y
+`bridge/disconnectPhone` la cierra conservando su log
+(`SessionRegistry.disconnect`).
+
 **Conexiones muertas y sustituidas.** El telefono envia un latido cada 25 s
 mientras esta conectado; el bridge cierra una conexion de telefono que lleva
 **90 s** sin recibir nada (`SESSION_IDLE_TIMEOUT_MS`), handshake incluido. Sin
@@ -4373,6 +4472,16 @@ class RequestCorrelator {
   }
 }
 ```
+
+**Lado del bridge (2026-12).** El bridge descifra los sobres en orden de
+llegada (el chequeo de `seq` entrante lo exige) y despacha cada peticion en
+paralelo por los carriles de `RequestLanes` (`src/transport/request-lanes.ts`,
+la misma implementacion que el canal local §5.8.15): en orden por `threadId`,
+por `cwd` para las escrituras de git/workspace, y para `notifications/*` y
+`settings/set`; a lo sumo 16 a la vez por conexion; `bridge/status` (el latido
+del telefono, con 8 s de timeout) nunca espera. Cada respuesta se cifra cuando
+esta lista, asi que el `seq` saliente sigue siendo monotono aunque terminen en
+otro orden — la correlacion es por `id`.
 
 ---
 
@@ -4586,7 +4695,7 @@ Cloudflare sobre el runtime open-source de Workers (pendiente, `relay/FOR-DEV.md
    las preferencias del telefono (`turnCompleted` / `turnError` / `needsInput`)
 4. PushService resuelve el token y la plataforma de cada telefono registrado
 5. Bridge → Firebase (FCM HTTP v1) DIRECTO usando el service account local
-   Body: { notification: { title, body }, data: { threadId, turnId, ... },
+   Body: { notification: { title, body }, data: { threadId, turnId, requestId? },
            android: { priority: 'high' }, apns: { headers: { 'apns-priority': '10' } } }
 6. App movil recibe push → navega al thread correspondiente
 7. Foreground suppression: la UI suprime la notificacion si la conversacion
@@ -4602,6 +4711,19 @@ no inicializa) no hay push en background: `notifications/register` responde
 notificaciones locales en foreground del telefono siguen funcionando. El relay
 no participa: nunca recibe el token ni el texto de la notificacion.
 ```
+
+**Un push no lleva contenido (2026-12).** FCM y los servicios de push de las
+plataformas leen cada push en claro, asi que `title` y `body` son frases fijas
+por evento (`notificationText`: turno completado, turno fallido, aprobacion,
+pregunta) y `data` solo lleva ids opacos (`threadId`, `turnId`, `requestId`)
+con los que el telefono abre la conversacion y retira un "needs you" ya
+respondido. La respuesta del agente, la accion de una aprobacion y el texto de
+una pregunta llegan solo por la sesion E2EE. **Pendiente de decision:** una
+vista previa cifrada solo para el telefono (mensajes FCM data-only con una
+clave que el telefono entrega por E2EE en `notifications/register`, con las
+primitivas existentes) y push para apps instaladas desde la tienda (hoy solo
+envia un bridge con el service account de la propia app) — ver
+`bridge/FOR-DEV.md`.
 
 #### 5.10.3 Push en Android y iOS (plataformas)
 

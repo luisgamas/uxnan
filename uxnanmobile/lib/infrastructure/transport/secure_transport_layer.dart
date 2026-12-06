@@ -115,6 +115,7 @@ class SecureTransportLayer {
     required TrustedDevice device,
     required HandshakeMode mode,
     int lastAppliedBridgeOutboundSeq = 0,
+    String? bridgeInstanceId,
     Duration stepTimeout = const Duration(seconds: 15),
   }) async {
     final ephemeral = await _keyGen.generateEphemeralKeyPair();
@@ -132,6 +133,7 @@ class SecureTransportLayer {
           phoneEphemeralPublicKey: ephemeral.publicKey,
           clientNonce: clientNonce,
           lastAppliedBridgeOutboundSeq: lastAppliedBridgeOutboundSeq,
+          bridgeInstanceId: bridgeInstanceId,
         ).toJson(),
       );
 
@@ -202,6 +204,9 @@ class SecureTransportLayer {
         derivedKey: derivedKey,
         keyEpoch: serverHello.keyEpoch,
         mode: mode,
+        bridgeInstanceId: ready.bridgeInstanceId,
+        resumeGap: ready.gap,
+        readyOutboundSeq: ready.outboundSeq,
       );
     } finally {
       await queue.cancel(immediate: true);

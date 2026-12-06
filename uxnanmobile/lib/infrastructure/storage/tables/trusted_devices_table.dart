@@ -42,6 +42,12 @@ class TrustedDevicesTable extends Table {
   /// older rows (schema < 5); treated as 0.
   IntColumn get lastAppliedBridgeOutboundSeq => integer().nullable()();
 
+  /// The run of the bridge [lastAppliedBridgeOutboundSeq] counts in
+  /// (`ready.bridgeInstanceId`), sent back in `clientHello.resumeState`; the
+  /// cursor is reset when the bridge names another run (spec 02a §5.9.2).
+  /// Null for older rows (schema < 15) and before the first connection.
+  TextColumn get bridgeInstanceId => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {macDeviceId};
 }
