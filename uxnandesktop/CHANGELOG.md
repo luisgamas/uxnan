@@ -5,6 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.0.90] - 20261206
 ### Fixed
 
 - **The macOS installers build again.** The release job builds with Rust 1.99.1:
