@@ -167,8 +167,11 @@ jobs:
         with:
           workspaces: uxnandesktop/src-tauri
           # The runner IMAGE, not just its OS family: build scripts cached on a
-          # newer Ubuntu link a newer glibc and would not run on 22.04.
-          key: ${{ matrix.os }}
+          # newer Ubuntu link a newer glibc and would not run on 22.04. And the
+          # pinned toolchain: a target directory left by another Cargo (1.100's
+          # build-dir layout) restored under 1.99.1 keeps that layout and its
+          # `build/uxnan-cli` directory, which is what broke the macOS legs.
+          key: ${{ matrix.os }}-rust-1.99.1
 
       - name: Sync version into manifests
         shell: bash
