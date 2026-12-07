@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+
+- **The macOS installers build.** 0.0.89 and 0.0.90 shipped no macOS installers: the
+  release job's build cache was restored from a run on Cargo 1.100, whose
+  build-script layout breaks the sidecar step on a `--target` build. The cache is
+  now kept per toolchain.
+
 ## [0.0.90] - 20261206
 ### Fixed
 
