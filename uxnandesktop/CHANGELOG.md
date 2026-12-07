@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+
+- **The macOS installers build — for real this time.** 0.0.89–0.0.91 shipped no
+  macOS installers. The release job pinned Rust 1.99.1 as rustup's default, but
+  the crate's `rust-toolchain.toml` selects `stable` and outranks a default, so
+  the job still built with Cargo 1.100, whose build-script layout breaks the
+  sidecar step on a `--target` build. The job now pins the toolchain with
+  `RUSTUP_TOOLCHAIN`, which outranks the file.
+
 ## [0.0.91] - 20261207
 ### Fixed
 

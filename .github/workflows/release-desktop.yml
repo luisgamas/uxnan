@@ -74,6 +74,12 @@ jobs:
 
   build:
     needs: [verify, platform-gate, host-engine]
+    # `src-tauri/rust-toolchain.toml` selects `stable`, and a toolchain file
+    # beats rustup's default — so the toolchain the step below installs is only
+    # used if this variable names it (RUSTUP_TOOLCHAIN outranks the file). See
+    # the step's comment for why this job is pinned.
+    env:
+      RUSTUP_TOOLCHAIN: '1.99.1'
     strategy:
       fail-fast: false # a failing mac leg must not drop the win/linux artifacts
       matrix:

@@ -56,6 +56,7 @@ under `tauri dev` — where `control::cli` looks for it.
 one directory deeper, and the tauri-build this app uses then places the sidecar
 in the wrong directory — on a `--target` build (the macOS installers) it fails
 outright with "Operation not permitted". `release-desktop.yml` pins Rust 1.99.1
+(`RUSTUP_TOOLCHAIN`, which outranks `src-tauri/rust-toolchain.toml`'s `stable`)
 until Tauri moves to a version that knows the layout (`FOR-DEV.md` → *Build on
 Cargo 1.100's layout*); locally, build with `RUSTUP_TOOLCHAIN=1.99.1` if your
 default toolchain is newer.
