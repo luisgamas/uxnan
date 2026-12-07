@@ -5,6 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.0.91] - 20261207
 ### Fixed
 
 - **The macOS installers build.** 0.0.89 and 0.0.90 shipped no macOS installers: the
