@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.0.50-alpha.20261208+20261208] - 20261208
 ### Changed
 
 - **Opening a conversation shows it at once, at its newest message.** The
