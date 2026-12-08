@@ -15,6 +15,22 @@ Deferred implementation work (code the team/agent will do later). Distinct from
 **MVP wired — Android alpha-ready.** All core modules are implemented and
 connected to live bridge data, validated on-device against a real bridge.
 
+**Opening a conversation (2026-12):** the first painted frame of a conversation
+already shows it at its newest message — from an in-memory window of the last
+8 conversations shown, read ahead for the PC's 6 most recent ones on every
+replica sync. The timeline is laid out from its newest message (a reversed
+scroll view), so it opens there by construction and the first frame builds
+only the messages that fit; a reader who scrolled up stays still while the
+reply grows, cards appear, the composer or keyboard changes, or a message
+arrives (`TimelineScrollController` + `TimelineAnchor`). No "No messages yet"
+flash while a never-read conversation loads; the composer knows the
+conversation's busy state from the sync's live set. Measured with the real
+screen, store and recorded bridge pages in a host test (no Android system
+image on the dev Mac); **pending an on-device check** of the feel and frame
+times, and the maintainer's visual review: **a conversation shorter than the
+screen now sits at the bottom, above the composer** (it used to sit under the
+top bar).
+
 **Open and closed conversations (2026-12):** the list shows each project's
 open conversations — the same set the desktop's sidebar shows — and folds the
 closed ones under *N closed conversations*; a closed one that needs the person

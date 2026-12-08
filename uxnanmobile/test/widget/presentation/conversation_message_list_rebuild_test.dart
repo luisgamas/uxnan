@@ -15,6 +15,7 @@ import 'package:uxnan/l10n/app_localizations.dart';
 import 'package:uxnan/presentation/providers/message_attachment_provider.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/conversation_message_list.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/message_bubble.dart';
+import 'package:uxnan/presentation/screens/conversation/messages/timeline_scroll_controller.dart';
 import 'package:uxnan/presentation/widgets/highlighted_source.dart';
 
 /// A reply streams into the conversation as many small deltas; each one emits
@@ -24,6 +25,12 @@ import 'package:uxnan/presentation/widgets/highlighted_source.dart';
 /// inside the bubbles that did not change, and how many images it decodes.
 void main() {
   const threadId = 'th1';
+
+  // The conversation's timeline is laid out from its newest message, with
+  // its scroll controller told where each message is.
+  late TimelineScrollController anchors;
+  setUp(() => anchors = TimelineScrollController(followsNewest: () => true));
+  tearDown(() => anchors.dispose());
   const deltas = 40;
 
   Message message(
@@ -118,9 +125,12 @@ void main() {
             body: ValueListenableBuilder<TurnTimelineSnapshot>(
               valueListenable: timeline,
               builder: (context, snapshot, _) => CustomScrollView(
+                controller: anchors,
+                reverse: true,
                 slivers: [
                   ConversationMessageList(
                     snapshot: snapshot,
+                    anchors: anchors,
                     keyFor: (m) => ValueKey(m.id),
                     arrived: (_) => false,
                     onTapLink: (_) {},
@@ -172,7 +182,11 @@ void main() {
     var liveRebuilds = 0;
     for (var i = 0; i < deltas; i++) {
       final before = settledElements();
-      final live = tester.element(find.byKey(const ValueKey('live')));
+      final live = tester.element(
+        find.byWidgetPredicate(
+          (w) => w is MessageBubble && w.message.id == 'live',
+        ),
+      );
       final liveWidget = live.widget;
       text.write('Word $i of the reply. ');
       timeline.value = TurnTimelineSnapshot(
@@ -241,8 +255,11 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             body: CustomScrollView(
+              controller: anchors,
+              reverse: true,
               slivers: [
                 ConversationMessageList(
+                  anchors: anchors,
                   snapshot: TurnTimelineSnapshot(
                     threadId: threadId,
                     streamingTurnId: 'turn-50',
@@ -301,9 +318,12 @@ void main() {
             body: ValueListenableBuilder<TurnTimelineSnapshot>(
               valueListenable: timeline,
               builder: (context, snapshot, _) => CustomScrollView(
+                controller: anchors,
+                reverse: true,
                 slivers: [
                   ConversationMessageList(
                     snapshot: snapshot,
+                    anchors: anchors,
                     keyFor: (m) => ValueKey(m.id),
                     arrived: (_) => false,
                   ),
@@ -331,6 +351,74 @@ void main() {
       isFalse,
     );
     expect(find.textContaining('Edited'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets(
+      'a message arriving below keeps every bubble above it: none is built '
+      'again', (tester) async {
+    // Laid out from the newest message, every index shifts by one when a
+    // message arrives; the bubbles must keep their elements regardless.
+    Message user(int i) =>
+        message('u$i', MessageRole.user, [TextContent('Message $i')], i);
+    final timeline = ValueNotifier(
+      TurnTimelineSnapshot(
+        threadId: threadId,
+        messages: [for (var i = 0; i < 4; i++) user(i)],
+      ),
+    );
+    addTearDown(timeline.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ValueListenableBuilder<TurnTimelineSnapshot>(
+              valueListenable: timeline,
+              builder: (context, snapshot, _) => CustomScrollView(
+                controller: anchors,
+                reverse: true,
+                slivers: [
+                  ConversationMessageList(
+                    snapshot: snapshot,
+                    anchors: anchors,
+                    keyFor: (m) => ValueKey(m.id),
+                    arrived: (_) => false,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Map<String, Element> bubbles() => {
+          for (final element in find.byType(MessageBubble).evaluate())
+            (element.widget as MessageBubble).message.id: element,
+        };
+    final before = bubbles();
+    final widgets = {
+      for (final entry in before.entries) entry.key: entry.value.widget,
+    };
+    expect(before.keys, containsAll(['u0', 'u1', 'u2', 'u3']));
+
+    timeline.value = TurnTimelineSnapshot(
+      threadId: threadId,
+      messages: [for (var i = 0; i < 5; i++) user(i)],
+    );
+    await tester.pump();
+    final after = bubbles();
+    for (final id in ['u0', 'u1', 'u2', 'u3']) {
+      expect(identical(after[id], before[id]), isTrue, reason: id);
+      expect(identical(after[id]!.widget, widgets[id]), isTrue, reason: id);
+    }
+    // The newest is at the bottom, below the others.
+    expect(
+      tester.getTopLeft(find.text('Message 4')).dy,
+      greaterThan(tester.getTopLeft(find.text('Message 3')).dy),
+    );
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
   });

@@ -5,6 +5,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+
+- **Opening a conversation shows it at once, at its newest message.** The
+  first frame of the screen is already the conversation: the last ones you
+  looked at — and the most recently active ones of your PC, read ahead each
+  time its list syncs — are kept in memory and drawn immediately, then brought
+  up to date from the phone's store and the PC without redrawing what did not
+  change. Measured with the conversation screen over a real store and pages
+  recorded from a bridge: a conversation shown earlier opens with its messages
+  in its first painted frame, and one read ahead by the list no longer waits
+  for the store.
+- **No jump and no slide when a conversation opens, and less work to draw
+  it.** It used to draw one frame at the top, jump to an estimated end and
+  then slide back for about half a second (196 px past the end) once the real
+  heights were measured. The conversation is now laid out from its newest
+  message: it opens there with nothing to jump to, and its first frame builds
+  only the messages that fit on screen. A reply streaming in grows upward in
+  view, and if you scrolled up to read, what you are reading stays still
+  while the reply grows, a turn's cards appear, the keyboard rises or a new
+  message arrives. *Show earlier messages* adds them above without moving
+  anything. A conversation shorter than the screen now sits just above the
+  composer.
+- **Ready to send right away.** Whether a conversation's agent is busy is
+  known as soon as the phone has synced with its PC, so the composer offers
+  *Send* instead of hedging with *Queue* while the conversation's page loads.
+
+### Fixed
+
+- A conversation that has nothing stored on the phone yet no longer flashes
+  "No messages yet" while its messages are on their way; it shows the loader
+  until the PC answers.
 
 ### Fixed
 

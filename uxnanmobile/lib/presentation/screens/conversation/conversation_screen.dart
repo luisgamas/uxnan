@@ -42,6 +42,7 @@ import 'package:uxnan/presentation/screens/conversation/composer/plan_chip.dart'
 import 'package:uxnan/presentation/screens/conversation/composer/rescued_drafts_card.dart';
 import 'package:uxnan/presentation/screens/conversation/composer/turn_control_shelf.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/conversation_message_list.dart';
+import 'package:uxnan/presentation/screens/conversation/messages/timeline_scroll_controller.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/turn_outcome_cards.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/workspace_path_links.dart';
 import 'package:uxnan/presentation/screens/conversation/session_environment.dart';
@@ -94,10 +95,16 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   // or the PC's shared one when it has none — resolved to a mode the agent
   // offers (`effectiveAccessMode`, the bridge's own rule).
   ApprovalMode? _storedMode;
-  final ScrollController _scroll = ScrollController();
   final ConversationAutoFollowPolicy _autoFollow =
       ConversationAutoFollowPolicy();
-  bool _followFrameScheduled = false;
+
+  /// The timeline is laid out from its newest message, which it opens at by
+  /// construction; this keeps it there while the reader follows, and keeps
+  /// what a reader who scrolled away is reading still while things below it
+  /// change (see [TimelineScrollController]).
+  late final TimelineScrollController _scroll = TimelineScrollController(
+    followsNewest: () => _autoFollow.shouldFollow,
+  );
 
   /// Stable keys for the user-message bubbles — the scroll rail's anchors — so
   /// it can jump precisely to a chosen message. Only user messages are keyed.
@@ -197,8 +204,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_onScroll);
     _foreground = ref.read(foregroundThreadProvider.notifier);
+    // Opened before the first frame is built: the timeline that frame shows
+    // is already this conversation's — from memory when it was shown or
+    // warmed before — instead of a loader for a frame or more.
+    unawaited(ref.read(threadManagerProvider).selectThread(widget.threadId));
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(threadManagerProvider).selectThread(widget.threadId);
       // Mark this conversation as the foreground one so its turn-end
       // notifications are suppressed while it's on screen.
       _foreground?.enter(widget.threadId);
@@ -293,15 +303,6 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
       }
       _foreground?.enter(widget.threadId);
     });
-  }
-
-  /// The window's metrics changed — almost always the keyboard rising or
-  /// falling, which shrinks or grows the timeline's viewport. A reader at the
-  /// newest message stays there: without this the keyboard covered the end of
-  /// the conversation it opened over.
-  @override
-  void didChangeMetrics() {
-    if (_autoFollow.shouldFollow) _scheduleFollowLatest();
   }
 
   @override
@@ -402,7 +403,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
 
   double _distanceFromBottom() {
     if (!_scroll.hasClients) return 0;
-    final raw = _scroll.position.maxScrollExtent - _scroll.offset;
+    // Laid out from the newest message: the offset IS the distance from it.
+    final raw = _scroll.offset - _scroll.position.minScrollExtent;
     final baseline = _jumpChromeBaselineHeight;
     final collapsedChrome = baseline == null
         ? 0.0
@@ -454,6 +456,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     switch (notification) {
       case ScrollStartNotification(:final dragDetails) when dragDetails != null:
         _autoFollow.beginUserScroll();
+        _scroll.releaseHold();
       case ScrollUpdateNotification(:final dragDetails)
           when dragDetails != null:
         // ScrollUpdate can be the first pointer notification delivered after a
@@ -466,8 +469,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
           _setJumpToBottomVisibility(!nearBottom);
         }
         // Refresh the rail's "you are here" only once motion settles — never
-        // per frame — so it can't affect streaming/scroll smoothness.
-        _updateCurrentRailTick();
+        // per frame — so it can't affect streaming/scroll smoothness. After
+        // the frame: a scroll can end inside layout (content changing size
+        // under a fling), when nothing may be measured yet.
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _updateCurrentRailTick());
       default:
         break;
     }
@@ -512,7 +518,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   /// quicker through the middle) and a short final settle for precision.
   /// Detaches auto-follow first (a manual navigation) so a streaming update
   /// doesn't yank it back. An off-screen target in the lazy list is first
-  /// brought into layout with an estimated ordinal jump.
+  /// brought into layout with an estimated jump by its distance from the
+  /// newest message (the timeline is laid out from there).
   Future<void> _scrollToUserMessage(int messageIndex) async {
     final snapshot = ref.read(threadTimelineProvider(widget.threadId)).value;
     if (snapshot == null || !_scroll.hasClients) return;
@@ -525,11 +532,17 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     // few frames fill the lazy list in around it before measuring precisely.
     var target = _messageTargetOffset(id, topInset);
     if (target == null) {
-      final max = _scroll.position.maxScrollExtent;
-      final frac = snapshot.messages.length <= 1
+      final position = _scroll.position;
+      final fromNewest = snapshot.messages.length <= 1
           ? 0.0
-          : messageIndex / (snapshot.messages.length - 1);
-      _scroll.jumpTo((frac * max).clamp(0.0, max));
+          : (snapshot.messages.length - 1 - messageIndex) /
+              (snapshot.messages.length - 1);
+      _scroll.jumpTo(
+        (position.minScrollExtent +
+                fromNewest *
+                    (position.maxScrollExtent - position.minScrollExtent))
+            .clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
       for (var frame = 0; frame < 3 && target == null; frame++) {
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted || !_scroll.hasClients) return;
@@ -555,7 +568,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     );
     if (!mounted || !_scroll.hasClients) return;
 
-    // Late layout above the target (images / variable heights) can shift its
+    // Late layout around the target (images / variable heights) can shift its
     // resting offset — settle onto it with a short glide. Bounded so a big
     // shift, or the user taking over the scroll, is never yanked back.
     final settled = _messageTargetOffset(id, topInset);
@@ -571,72 +584,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     }
   }
 
-  /// Loads the previous page of the conversation and keeps the reader where
-  /// they were. Older messages go in ABOVE what is on screen, and the scroll
-  /// offset alone does not move, so the view used to jump to the top of the new
-  /// page; instead the message at the top of the screen is put back exactly
-  /// where it was.
+  /// Loads the previous page of the conversation. Laid out from the newest
+  /// message, the timeline puts older messages above what is on screen
+  /// without moving it: the reader stays exactly where they were.
   Future<void> _loadEarlier() async {
-    final anchor = _topVisibleUserMessage();
     _autoFollow.beginUserScroll();
     await ref.read(threadManagerProvider).loadMoreHistory();
-    if (!mounted || anchor == null) return;
-    double? placed;
-    for (var frame = 0; frame < 8; frame++) {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || !_scroll.hasClients) return;
-      final reveal = _revealOffset(anchor.id);
-      final max = _scroll.position.maxScrollExtent;
-      if (reveal == null) {
-        // Pushed below the built range by the page that went in above it:
-        // jump near it by its position in the timeline so it gets laid out.
-        final messages =
-            ref.read(threadTimelineProvider(widget.threadId)).value?.messages;
-        final index = messages?.indexWhere((m) => m.id == anchor.id) ?? -1;
-        if (messages == null || index < 0) return;
-        final fraction =
-            messages.length <= 1 ? 0.0 : index / (messages.length - 1);
-        _scroll.jumpTo((fraction * max).clamp(0.0, max));
-        continue;
-      }
-      final target = (reveal - anchor.offset).clamp(0.0, max);
-      if (placed != null && (target - placed).abs() < 1) return;
-      _scroll.jumpTo(target);
-      placed = target;
-    }
-  }
-
-  /// The topmost user message on screen and how far below the top of the
-  /// viewport it sits — what [_loadEarlier] puts back.
-  ({String id, double offset})? _topVisibleUserMessage() {
-    if (!_scroll.hasClients) return null;
-    ({String id, double offset})? best;
-    for (final entry in _userMessageKeys.entries) {
-      final reveal = _revealOffset(entry.key);
-      final render = entry.value.currentContext?.findRenderObject();
-      if (reveal == null || render is! RenderBox) continue;
-      final offset = reveal - _scroll.offset;
-      // Still (partly) on screen, and higher up than the best so far.
-      if (offset + render.size.height < 0) continue;
-      if (best == null || offset < best.offset) {
-        best = (id: entry.key, offset: offset);
-      }
-    }
-    return best;
-  }
-
-  /// The scroll offset at which the built bubble for [id] would sit at the very
-  /// top of the viewport, or null when it isn't laid out.
-  double? _revealOffset(String id) {
-    final render = _userMessageKeys[id]?.currentContext?.findRenderObject();
-    if (render is! RenderBox || !render.hasSize) return null;
-    try {
-      return RenderAbstractViewport.of(render)
-          .getOffsetToReveal(render, 0)
-          .offset;
-    } on Object {
-      return null;
-    }
   }
 
   /// The scroll offset that rests the built bubble for [id] just below the top
@@ -644,82 +597,47 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   double? _messageTargetOffset(String id, double topInset) {
     if (!_scroll.hasClients) return null;
     final render = _userMessageKeys[id]?.currentContext?.findRenderObject();
-    if (render is! RenderBox || !render.hasSize) return null;
-    final RevealedOffset revealed;
+    if (render is! RenderBox || !render.hasSize || !render.attached) {
+      return null;
+    }
+    final double top;
     try {
-      revealed = RenderAbstractViewport.of(render).getOffsetToReveal(render, 0);
+      top = render
+          .localToGlobal(
+            Offset.zero,
+            ancestor: RenderAbstractViewport.of(render),
+          )
+          .dy;
     } on Object {
       return null;
     }
-    final max = _scroll.position.maxScrollExtent;
-    return (revealed.offset - topInset - UxnanSpacing.md).clamp(0.0, max);
+    // Laid out from the bottom, a larger offset moves the content down.
+    final position = _scroll.position;
+    return (position.pixels + (topInset + UxnanSpacing.md - top))
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
   }
 
   /// Restores the saved scroll position for this thread once its content is
-  /// first laid out: jumps to where the user left off, or to the newest
-  /// message when there's no saved position (or the user was at the bottom).
-  /// Never opens at the top. Runs once per open ([_restoredScroll]).
+  /// first there: where the user left off, or the newest message when there
+  /// is no saved position (or the user was at the bottom). Never opens at the
+  /// top. Runs once per open ([_restoredScroll]), from the build of the frame
+  /// that first has content — the scroll position applies it in that same
+  /// frame's layout, so the conversation is never drawn anywhere else first.
   void _restoreScroll() {
     if (_restoredScroll) return;
     _restoredScroll = true;
     final saved = ref.read(conversationScrollStoreProvider).positionFor(
           widget.threadId,
         );
-    _autoFollow.restore(atBottom: saved == null || saved.atBottom);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      if (saved == null || saved.atBottom) {
-        _scrollToBottom();
-        return;
-      }
-      final max = _scroll.position.maxScrollExtent;
-      _scroll.jumpTo(saved.offset.clamp(0.0, max));
-      // Late layout (images / variable heights) can grow the extent — re-apply
-      // next frame so the restored position lands accurately.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scroll.hasClients) return;
-        final grown = _scroll.position.maxScrollExtent;
-        _scroll.jumpTo(saved.offset.clamp(0.0, grown));
-      });
-    });
+    final atBottom = saved == null || saved.atBottom;
+    _autoFollow.restore(atBottom: atBottom);
+    if (!atBottom) _scroll.holdAt(saved.offset);
   }
 
+  /// Follows the newest message again and goes there now (jump to latest).
   void _scrollToBottom() {
     _autoFollow.resume();
-    _scheduleFollowLatest();
-  }
-
-  /// Coalesces streaming updates to one post-layout correction per frame. The
-  /// policy is checked again inside every delayed callback, so a drag that
-  /// starts after scheduling still cancels the programmatic jump.
-  void _scheduleFollowLatest() {
-    if (_followFrameScheduled) return;
-    _followFrameScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _followFrameScheduled = false;
-      if (!mounted || !_scroll.hasClients || !_autoFollow.shouldFollow) return;
-      _jumpToLiveBottom();
-    });
-  }
-
-  void _jumpToLiveBottom() {
-    if (!_scroll.hasClients || !_autoFollow.shouldFollow) return;
-    // Jump (don't animate) to the bottom: an animation captures a target at one
-    // moment, but streaming tokens / variable-height messages / images keep
-    // growing the content, so the animation lands short and the next emission
-    // restarts it — the "stuck just above the bottom, bounces when I drag down"
-    // bug. Jumping to the live maxScrollExtent sticks to the true bottom.
-    _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    // Content can finish laying out AFTER this frame (late image/height
-    // measurement), growing the extent; re-jump next frame so we reach the real
-    // bottom instead of stopping a little short.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients || !_autoFollow.shouldFollow) {
-        return;
-      }
-      final max = _scroll.position.maxScrollExtent;
-      if (max - _scroll.offset > 1) _scroll.jumpTo(max);
-    });
+    _scroll.jumpToNewest();
   }
 
   /// Records the measured height of the floating bottom chrome so the timeline
@@ -1034,14 +952,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
           _restoreScroll();
           return;
         }
-        // After the initial restore, keep following the bottom on new content
-        // when the user is already near it (or just sent a message).
+        // After the initial restore, the timeline follows new content by
+        // itself while the user is at the bottom; a just-sent message (with
+        // the setting on) brings it back there from anywhere.
         if (_forceScrollOnSend) {
           _forceScrollOnSend = false;
-          _autoFollow.resume();
-        }
-        if (_autoFollow.shouldFollow) {
-          _scheduleFollowLatest();
+          _scrollToBottom();
         }
       });
 
@@ -1070,7 +986,9 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
       threadTimelineProvider(widget.threadId).select((async) {
         final snapshot = async.value;
         return (
-          loaded: snapshot != null,
+          // A conversation whose first page is still on its way shows the
+          // loader, never "no messages yet".
+          loaded: snapshot != null && !snapshot.reading,
           empty: snapshot?.messages.isEmpty ?? true,
           hasMore: snapshot?.hasMore ?? false,
           edits: _lastTurnEdits(snapshot),
@@ -1262,43 +1180,28 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                 onNotification: _onScrollNotification,
                 child: CustomScrollView(
                   controller: _scroll,
+                  // Laid out from the newest message: offset 0 is the end of
+                  // the conversation resting above the composer, so it opens
+                  // there by construction and lays out only what fits — the
+                  // slivers below run from the bottom of the screen up.
+                  reverse: true,
                   physics: const BouncingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
                   slivers: [
-                    // Spacer so the first content sits below the transparent
-                    // top bar (it overlays the scroll).
-                    SliverToBoxAdapter(child: SizedBox(height: topInset)),
-                    // Where this conversation came from (§5.8.21) — at its
-                    // beginning, so only once the beginning is what is shown.
-                    if (thread?.transfer != null &&
-                        timeline.loaded &&
-                        !timeline.hasMore)
+                    // Reserve room for the floating composer + its banners so
+                    // the last message rests above the pill, not behind it.
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: _chromeOverTimeline),
+                    ),
+                    // Where it went on (§5.8.21): after its last message.
+                    if (thread != null && thread.continuations.isNotEmpty)
                       SliverToBoxAdapter(
                         child: _Centered(
                           child: Padding(
-                            padding: const EdgeInsets.only(
-                              top: UxnanSpacing.sm,
-                              bottom: UxnanSpacing.md,
-                            ),
-                            child: TransferOriginCard(thread: thread!),
-                          ),
-                        ),
-                      ),
-                    // "Load earlier" header when the rendered window does not
-                    // yet cover the whole local history.
-                    if (timeline.loaded && !timeline.empty && timeline.hasMore)
-                      SliverToBoxAdapter(
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: UxnanSpacing.sm,
-                            ),
-                            child: TextButton.icon(
-                              onPressed: () => unawaited(_loadEarlier()),
-                              icon: const UxIcon(UxIcons.history, size: 18),
-                              label: Text(l10n.conversationLoadEarlier),
-                            ),
+                            padding:
+                                const EdgeInsets.only(top: UxnanSpacing.md),
+                            child: ContinuationsCard(thread: thread),
                           ),
                         ),
                       ),
@@ -1336,6 +1239,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                           );
                           return ConversationMessageList(
                             snapshot: snapshot,
+                            anchors: _scroll,
                             padding: EdgeInsets.fromLTRB(
                               contentInset,
                               UxnanSpacing.sm,
@@ -1373,22 +1277,42 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                           );
                         },
                       ),
-                    // Where it went on (§5.8.21): after its last message.
-                    if (thread != null && thread.continuations.isNotEmpty)
+                    // "Load earlier" header when the rendered window does not
+                    // yet cover the whole local history.
+                    if (timeline.loaded && !timeline.empty && timeline.hasMore)
                       SliverToBoxAdapter(
-                        child: _Centered(
+                        child: Center(
                           child: Padding(
-                            padding:
-                                const EdgeInsets.only(top: UxnanSpacing.md),
-                            child: ContinuationsCard(thread: thread),
+                            padding: const EdgeInsets.symmetric(
+                              vertical: UxnanSpacing.sm,
+                            ),
+                            child: TextButton.icon(
+                              onPressed: () => unawaited(_loadEarlier()),
+                              icon: const UxIcon(UxIcons.history, size: 18),
+                              label: Text(l10n.conversationLoadEarlier),
+                            ),
                           ),
                         ),
                       ),
-                    // Reserve room for the floating composer + its banners so
-                    // the last message rests above the pill, not behind it.
-                    SliverToBoxAdapter(
-                      child: SizedBox(height: _chromeOverTimeline),
-                    ),
+                    // Where this conversation came from (§5.8.21) — at its
+                    // beginning, so only once the beginning is what is shown.
+                    if (thread?.transfer != null &&
+                        timeline.loaded &&
+                        !timeline.hasMore)
+                      SliverToBoxAdapter(
+                        child: _Centered(
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              top: UxnanSpacing.sm,
+                              bottom: UxnanSpacing.md,
+                            ),
+                            child: TransferOriginCard(thread: thread!),
+                          ),
+                        ),
+                      ),
+                    // Spacer so the first content sits below the transparent
+                    // top bar (it overlays the scroll).
+                    SliverToBoxAdapter(child: SizedBox(height: topInset)),
                   ],
                 ),
               ),

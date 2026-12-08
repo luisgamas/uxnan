@@ -1452,12 +1452,20 @@ final activeTimelineProvider = StreamProvider<TurnTimelineSnapshot>(
 /// front". Two can be mounted at once — a notification's conversation pushed
 /// over the one you were reading — and the one underneath used to render the
 /// other's messages under its own title once you went back.
+///
+/// The stream delivers a new timeline a moment after the manager made it, so
+/// a screen that has just opened its conversation would build its first frame
+/// from the PREVIOUS one and show a loader over messages already in memory.
+/// The manager's current timeline is read directly when it is this
+/// conversation's and the stream has not caught up yet.
 final threadTimelineProvider =
     Provider.family<AsyncValue<TurnTimelineSnapshot>, String>((ref, threadId) {
   final active = ref.watch(activeTimelineProvider);
   if (active.hasError) return active;
-  return active.value?.threadId == threadId
-      ? active
+  if (active.value?.threadId == threadId) return active;
+  final current = ref.read(threadManagerProvider).timeline;
+  return current.threadId == threadId
+      ? AsyncData<TurnTimelineSnapshot>(current)
       : const AsyncLoading<TurnTimelineSnapshot>();
 });
 
