@@ -742,9 +742,33 @@ trying (architecture/02c §11.5):
   `ConnectionCause`, from stated refusals (version, phone removed, clocks,
   relay full, PC offline) down to inferences from silence (Wi-Fi isolation,
   bridge not listening, different networks, phone offline, PC asleep).
-  `ConnectionDetailsScreen` shows it with the log, *Test connection* (a timed
-  `bridge/status` round trip, or a retry) and *Copy log*; it opens from the
-  offline banner on a PC's conversation list and from the PC's details.
+- **Checks that test, in place.** `ConnectionDetailsScreen` shows the likely
+  cause above a fixed set of eight connection checks (`ConnectionCheckKind`):
+  the phone's network, the PC's LAN and Tailscale addresses, the relay, the
+  secure session, the round trip, the bridge's version and notifications. They
+  run when the screen opens and on *Check again*; each row (icon, title, one
+  line, a state mark) updates where it is — a run never adds a row.
+  `ConnectionCheckRunner` (`application/services/connection_checks.dart`)
+  drives them over `ConnectionCheckProbes`, whose real implementation
+  (`SessionConnectionCheckProbes`) asks each owner and never disturbs a live
+  session: `TransportSelector.reach` opens a socket to each address of a route
+  and closes it with **no handshake** (the bridge never registers it, so it
+  cannot replace the session); `RelayClient.reach` asks the relay
+  `GET /v1/version` over HTTPS (no room is touched); the session check opens
+  one only when the phone holds none for another PC — the way *Connect* does
+  (`switchMac`) or by hurrying the retry already waiting (`resume`), never a
+  second attempt beside one under way; the round trip is the
+  `verifyConnection` the app already uses. What the route probes find is kept
+  in memory as evidence (`ConnectionCheckRun.evidence`, never written to the
+  log) and read by `diagnoseConnection` together with the log. A direct route
+  that does not answer is a failure only while no session is held.
+- **The log is its own screen.** `ConnectionLogScreen` lists the PC's log
+  newest first, filters it to the failures and by route, and copies or shares
+  the whole redacted report — with the latest checks, in the same fixed codes
+  — whatever the filters show. Both screens open from the offline banner on a
+  PC's conversation list and from the PC's details (the log through the
+  details screen). On an expanded window or pane the cause and the log link
+  sit beside the checks.
 
 Conversation titles come from the bridge only: a provisional one from the first
 prompt, then a generated one, the same for the phone and the desktop. The app

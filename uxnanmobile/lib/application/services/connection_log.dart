@@ -8,6 +8,7 @@ import 'package:uxnan/domain/enums/connection_phase.dart';
 import 'package:uxnan/domain/enums/connection_route.dart';
 import 'package:uxnan/domain/repositories/i_connection_log_repository.dart';
 import 'package:uxnan/domain/services/connection_diagnosis.dart';
+import 'package:uxnan/domain/value_objects/connection_check.dart';
 import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 
 /// The phone's connection log: the last [capacity] steps of reaching its PCs
@@ -17,7 +18,8 @@ import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 ///
 /// The one place the log lives. The transport writes what it tries
 /// ([record], through `DirectTransportSelector`), [ConnectionLogRecorder]
-/// writes what the session does, and the troubleshooting screen reads it.
+/// writes what the session does, and the connection details screens read it
+/// (the connection checks never write to it: they test, they do not connect).
 /// Every entry is redacted by construction ([ConnectionLogEntry]): there is
 /// nothing to scrub before it is shown or copied.
 class ConnectionLog {
@@ -170,21 +172,6 @@ class ConnectionLogRecorder {
     );
   }
 
-  /// Records a manual round trip to the bridge of [deviceId] that took
-  /// [elapsed] and succeeded or not.
-  void probe(String deviceId, {required bool ok, required Duration elapsed}) =>
-      _log.record(
-        ConnectionLogEntry(
-          at: DateTime.now(),
-          kind: ConnectionLogKind.probe,
-          deviceId: deviceId,
-          route: _route,
-          ok: ok,
-          reason: ok ? null : ConnectionLogReason.timeout,
-          elapsed: elapsed,
-        ),
-      );
-
   void _onPhase(ConnectionPhase phase) {
     final previous = _phase;
     _phase = phase;
@@ -256,26 +243,47 @@ class ConnectionLogRecorder {
 
 /// The connection log of one PC as text to copy for support: newest last,
 /// each line an age ("3m 12s ago" — two devices' clocks never agree, an age
-/// survives the trip) and the step in fixed English codes. It holds what the
-/// entries hold and nothing else — no address, key, code, PC name or message
-/// — and says so in its first line.
+/// survives the trip) and the step in fixed English codes. When the
+/// connection checks ran, their outcome follows the log, one line per check
+/// in the same codes. It holds what the entries and the checks hold and
+/// nothing else — no address, key, code, PC name or message — and says so in
+/// its first line.
 String connectionLogReport(
   List<ConnectionLogEntry> entries, {
   required DateTime now,
   required bool connected,
   required bool hasRelay,
   required ConnectionCause cause,
+  ConnectionCheckRun? checks,
 }) {
   final state = 'connected: ${connected ? 'yes' : 'no'} · '
       'remote access (relay): ${hasRelay ? 'on' : 'off'} · '
       'likely cause: ${cause.name}';
+  final finishedAt = checks?.finishedAt;
   final lines = <String>[
     'Uxnan connection log (redacted: no addresses, keys, codes or messages)',
     state,
     for (final entry in entries) _reportLine(entry, now),
+    if (checks != null && finishedAt != null) ...[
+      'checks (${_age(now.difference(finishedAt))} ago):',
+      for (final check in checks.checks) _checkLine(check),
+    ],
   ];
   return lines.join('\n');
 }
+
+String _checkLine(ConnectionCheck check) => [
+      'check',
+      check.kind.name,
+      check.state.name,
+      if (check.note != null) check.note!.name,
+      if (check.inUse) 'in use',
+      if (check.route != null) check.route!.name,
+      if (check.reason != null) check.reason!.name,
+      if (check.version != null) 'bridge ${check.version}',
+      if (check.latestVersion != null) 'latest ${check.latestVersion}',
+      if (check.elapsed != null) '${check.elapsed!.inMilliseconds} ms',
+    ].join(' · ');
 
 String _reportLine(ConnectionLogEntry entry, DateTime now) {
   final parts = <String>[

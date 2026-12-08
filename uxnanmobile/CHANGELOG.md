@@ -6,6 +6,36 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A second PC now gets this phone's notifications.** The push registration was
+  remembered across connections, so after switching PCs (or reconnecting to one
+  that had lost it) the phone never registered again and that PC could not push
+  to it. It now registers once per connection.
+
+### Changed
+
+- **Connection details test the connection instead of listing its history.**
+  The screen now shows eight checks that run when it opens and again on
+  **Check again**: this phone's network, the PC's local-network and Tailscale
+  addresses, your relay, the secure session, the round trip, the bridge's
+  version and notifications. Each row updates where it is with one line — what
+  answered and how fast, or what is wrong — so the screen never grows. The
+  checks never interrupt a session in use: they open each route and close it
+  again without signing in, ask the relay what it runs over HTTPS, and only
+  connect when no other PC's session would end. The likely cause now reads the
+  checks together with the log, and it sits beside the checks on a tablet or an
+  unfolded phone.
+- **The connection log has its own screen**, opened from *Connection log* on
+  the details: newest first, filters for problems and for each route, and
+  **Copy** or **Share** of the whole redacted log — with the latest checks —
+  whatever the filters show.
+
+### Removed
+
+- *Test connection* and its snackbars on the connection details: the checks
+  replace it, and the log no longer records a "connection test" step.
+
 ## [0.0.49-alpha.20261206+20261206] - 20261206
 ### Added
 

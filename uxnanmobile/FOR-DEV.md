@@ -287,12 +287,23 @@ pass.
   the app writes resume / network-change triggers. Failures are named by
   `connectionErrorReason` from a closed vocabulary — never an address, routing
   path or error text. `diagnoseConnection` (`domain/services/`) maps the log to
-  one likely cause; `ConnectionDetailsScreen` shows it, the log, *Test
-  connection* and *Copy log* (`connectionLogReport`: ages, not clock times).
-  Reached from the threads list's offline banner and the PC's details. Covered
-  by `connection_diagnosis_test`, `connection_log_test`,
-  `connection_error_reason_test`, `connection_log_entry_test`, the selector's
-  *connection log* group and `connection_details_screen_test`. **Not yet
+  one likely cause. `ConnectionDetailsScreen` shows it above eight fixed
+  connection checks that run on open and on *Check again* and update in place
+  (`ConnectionCheckRunner` over `SessionConnectionCheckProbes`: socket-only
+  route knocks via `TransportSelector.reach`, the relay's `GET /v1/version`
+  via `RelayClient.reach`, the session opened only when no other PC's is live,
+  the existing `verifyConnection` round trip, the bridge's status and the push
+  registration); the probes' findings join the log as in-memory evidence for
+  the diagnosis. The log itself moved to `ConnectionLogScreen` (newest first,
+  filters for failures and routes, *Copy* / *Share* of the whole redacted
+  report with the latest checks — `connectionLogReport`: ages, not clock
+  times). Reached from the threads list's offline banner and the PC's details.
+  Covered by `connection_diagnosis_test`, `connection_log_test`,
+  `connection_error_reason_test`, `connection_log_entry_test`,
+  `connection_check_test`, `connection_checks_test`,
+  `session_connection_check_probes_test`, the selector's *connection log* and
+  *reach* groups, `relay_client_test`, `network_change_monitor_test`,
+  `connection_details_screen_test` and `connection_log_screen_test`. **Not yet
   device-verified** — see *App+bridge seams*.
 - **Rendering cost of a streamed reply.** `ConversationMessageList` keeps each
   message's bubble while its `Message`, `running` and `steered` stay equal, so a
@@ -770,7 +781,12 @@ shipping.
       certain, and belongs with the handshake work. Site:
       `infrastructure/transport/connection_error_reason.dart`,
       `domain/services/connection_diagnosis.dart`. Supports the owed
-      on-device relay runs.
+      on-device relay runs. The same pass owes the **connection checks** on a
+      phone: each row against those cases, a knock on the LAN while a session
+      runs over it (it must not drop), the relay's `/v1/version` over real
+      TLS from Android and iOS, and *Secure session* hurrying a waiting retry
+      (`SessionConnectionCheckProbes`,
+      `application/services/session_connection_check_probes.dart`).
 
 - [ ] **Conversations catalog and continuing a conversation, on a device.**
       The catalog's content search, *Continue with another agent…*, *Fork*,

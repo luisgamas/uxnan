@@ -96,6 +96,11 @@ class PushRegistrar {
   /// foreground FCM push is redundant with the live domain-event path).
   bool get isConnected => _connected;
 
+  /// Whether this phone's push token is registered with the bridge it is
+  /// connected to now (its answer then reached `onBackgroundPushOff`). Reset on
+  /// every disconnect. Read by the connection checks.
+  bool get isRegistered => _registeredToken != null;
+
   /// The platform string sent to the bridge (`"android"` or `"ios"`).
   String get _platform => _isAndroid ? 'android' : 'ios';
 
@@ -113,7 +118,11 @@ class PushRegistrar {
   void _onPhase(ConnectionPhase phase) {
     final wasConnected = _connected;
     _connected = phase == ConnectionPhase.connected;
-    if (_connected && !wasConnected) {
+    if (!_connected) {
+      // A registration belongs to the connection that made it: the next one
+      // may be another PC (or one that lost it), so it registers again.
+      _registeredToken = null;
+    } else if (!wasConnected) {
       unawaited(_registerCurrentToken());
     }
   }

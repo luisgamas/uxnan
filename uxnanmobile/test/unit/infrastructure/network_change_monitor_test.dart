@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uxnan/domain/enums/phone_network.dart';
 import 'package:uxnan/infrastructure/transport/network_change_monitor.dart';
 
 void main() {
@@ -101,6 +102,38 @@ void main() {
         current: () async => throw StateError('no plugin'),
       );
       expect(await monitor.isOnLocalNetwork(), isFalse);
+    });
+  });
+
+  group('currentNetwork — the kind of network, for the connection checks', () {
+    Future<PhoneNetwork> kind(List<ConnectivityResult> current) =>
+        ConnectivityNetworkChangeMonitor(
+          onChanged: () => const Stream.empty(),
+          current: () async => current,
+        ).currentNetwork();
+
+    test('a local network wins over mobile data, which wins over the rest',
+        () async {
+      expect(
+        await kind([ConnectivityResult.mobile, ConnectivityResult.wifi]),
+        PhoneNetwork.wifi,
+      );
+      expect(await kind([ConnectivityResult.ethernet]), PhoneNetwork.ethernet);
+      expect(
+        await kind([ConnectivityResult.vpn, ConnectivityResult.mobile]),
+        PhoneNetwork.cellular,
+      );
+      expect(await kind([ConnectivityResult.vpn]), PhoneNetwork.other);
+    });
+
+    test('nothing, or a platform that cannot say, is no network', () async {
+      expect(await kind([ConnectivityResult.none]), PhoneNetwork.none);
+      expect(await kind(const []), PhoneNetwork.none);
+      final monitor = ConnectivityNetworkChangeMonitor(
+        onChanged: () => const Stream.empty(),
+        current: () async => throw StateError('no plugin'),
+      );
+      expect(await monitor.currentNetwork(), PhoneNetwork.none);
     });
   });
 }

@@ -944,6 +944,73 @@ void main() {
       expect(stored, isNot(contains('refused 192')));
     });
   });
+
+  group('DirectTransportSelector.reach (connection checks)', () {
+    test('knocks on every address of one route, closes it, no handshake',
+        () async {
+      final log = <ConnectionLogEntry>[];
+      final created = <_FakeTransport>[];
+      final selector = DirectTransportSelector(
+        () {
+          final t = _FakeTransport((url) async {
+            if (url.contains('192.168.1.6')) {
+              throw const SocketException('Connection refused');
+            }
+          });
+          created.add(t);
+          return t;
+        },
+        log: log.add,
+      );
+      final device = _device(
+        hosts: const [
+          '192.168.1.5:8765',
+          '192.168.1.6:8765',
+          '100.64.0.2:8765',
+        ],
+      );
+
+      final lan = await selector.reach(device, ConnectionRoute.lan);
+
+      expect(lan.map((e) => e.kind), everyElement(ConnectionLogKind.dial));
+      expect(lan.map((e) => e.route), everyElement(ConnectionRoute.lan));
+      expect(lan.map((e) => e.ok), [true, false]);
+      expect(lan.last.reason, ConnectionLogReason.refused);
+      expect(lan.every((e) => e.deviceId == 'mac-1'), isTrue);
+      // Only the LAN addresses were dialed, and every socket was closed
+      // again; nothing reached the relay or the connection log.
+      expect(created.map((t) => t.connectedUrl), [
+        'ws://192.168.1.5:8765',
+        'ws://192.168.1.6:8765',
+      ]);
+      expect(created.every((t) => t.disconnected), isTrue);
+      expect(created.every((t) => t.relayAuth == null), isTrue);
+      expect(log, isEmpty);
+    });
+
+    test('says nothing for a route with no address, and for the relay',
+        () async {
+      final selector = DirectTransportSelector(
+        () => _FakeTransport((_) async {}),
+      );
+      final device = _device(hosts: const ['192.168.1.5:8765']);
+      expect(await selector.reach(device, ConnectionRoute.tailscale), isEmpty);
+      expect(await selector.reach(device, ConnectionRoute.relay), isEmpty);
+    });
+
+    test('a silent address times out within the direct timeout', () async {
+      final selector = DirectTransportSelector(
+        () => _FakeTransport((_) => Completer<void>().future),
+        directTimeout: const Duration(milliseconds: 50),
+      );
+      final dials = await selector.reach(
+        _device(hosts: const ['100.64.0.2:8765']),
+        ConnectionRoute.tailscale,
+      );
+      expect(dials.single.ok, isFalse);
+      expect(dials.single.reason, ConnectionLogReason.timeout);
+    });
+  });
 }
 
 /// Sightings that are already there when the look-up starts.

@@ -7514,12 +7514,6 @@ abstract class AppLocalizations {
   /// **'Likely cause'**
   String get connectionDetailsCause;
 
-  /// Section label above the list of recent connection events (newest first).
-  ///
-  /// In en, this message translates to:
-  /// **'Recent events'**
-  String get connectionDetailsEvents;
-
   /// Shown instead of the event list when the log has no entries for this PC.
   ///
   /// In en, this message translates to:
@@ -7544,29 +7538,383 @@ abstract class AppLocalizations {
   /// **'Connection log copied'**
   String get connectionDetailsCopied;
 
-  /// Button that round-trips the bridge (when connected) or retries the connection (when not).
+  /// Section label above the fixed list of connection checks.
   ///
   /// In en, this message translates to:
-  /// **'Test connection'**
-  String get connectionDetailsTest;
+  /// **'Checks'**
+  String get connectionDetailsChecks;
 
-  /// Label of the test-connection button while the test runs.
+  /// Button that runs every connection check again.
   ///
   /// In en, this message translates to:
-  /// **'Testing…'**
-  String get connectionDetailsTesting;
+  /// **'Check again'**
+  String get connectionChecksRun;
 
-  /// Snackbar after a successful connection test.
+  /// Shown while the connection checks run (button label and a running check's line).
   ///
   /// In en, this message translates to:
-  /// **'The bridge answered in {ms} ms'**
-  String connectionDetailsAnswered(int ms);
+  /// **'Checking…'**
+  String get connectionChecksRunning;
 
-  /// Snackbar after a failed connection test.
+  /// Line of a connection check waiting for an earlier one.
   ///
   /// In en, this message translates to:
-  /// **'The bridge didn\'t answer; reconnecting'**
-  String get connectionDetailsNoAnswer;
+  /// **'Waiting'**
+  String get connectionChecksPending;
+
+  /// Summary when no connection check failed or warned.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything checks out'**
+  String get connectionChecksAllPassed;
+
+  /// Summary: how many connection checks failed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 problem} other{{count} problems}}'**
+  String connectionChecksProblems(int count);
+
+  /// Summary: how many connection checks passed with a warning.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 to review} other{{count} to review}}'**
+  String connectionChecksWarnings(int count);
+
+  /// Note under the connection checks.
+  ///
+  /// In en, this message translates to:
+  /// **'Each route is tried without interrupting the session in use.'**
+  String get connectionChecksHint;
+
+  /// Connection check: which network the phone is on.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone\'s network'**
+  String get connectionCheckNetwork;
+
+  /// Connection check: the PC's address on the local network.
+  ///
+  /// In en, this message translates to:
+  /// **'Local network'**
+  String get connectionCheckLan;
+
+  /// Connection check: the PC's address on the user's Tailscale tailnet.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale'**
+  String get connectionCheckTailscale;
+
+  /// Connection check: the user's own relay.
+  ///
+  /// In en, this message translates to:
+  /// **'Relay'**
+  String get connectionCheckRelay;
+
+  /// Connection check: the end-to-end encrypted session with the PC.
+  ///
+  /// In en, this message translates to:
+  /// **'Secure session'**
+  String get connectionCheckSession;
+
+  /// Connection check: how long a request to the bridge takes to come back.
+  ///
+  /// In en, this message translates to:
+  /// **'Round trip'**
+  String get connectionCheckRoundTrip;
+
+  /// Connection check: the PC's bridge version.
+  ///
+  /// In en, this message translates to:
+  /// **'Bridge version'**
+  String get connectionCheckBridge;
+
+  /// Connection check: whether the PC can notify this phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get connectionCheckNotifications;
+
+  /// Accessibility label of a passed connection check's mark.
+  ///
+  /// In en, this message translates to:
+  /// **'Passed'**
+  String get connectionCheckPassed;
+
+  /// Accessibility label of a connection check that passed with a warning.
+  ///
+  /// In en, this message translates to:
+  /// **'Worth a look'**
+  String get connectionCheckWarning;
+
+  /// Accessibility label of a failed connection check's mark.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get connectionCheckFailed;
+
+  /// Accessibility label of a skipped connection check's mark.
+  ///
+  /// In en, this message translates to:
+  /// **'Not applicable'**
+  String get connectionCheckSkipped;
+
+  /// A route check's line when the session runs over that route.
+  ///
+  /// In en, this message translates to:
+  /// **'In use · {detail}'**
+  String connectionCheckInUse(String detail);
+
+  /// Network check: on a Wi-Fi.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi'**
+  String get connectionNoteWifi;
+
+  /// Network check: on a wired network.
+  ///
+  /// In en, this message translates to:
+  /// **'Ethernet'**
+  String get connectionNoteEthernet;
+
+  /// Network check: on mobile data only.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile data'**
+  String get connectionNoteCellular;
+
+  /// Network check: on another kind of link.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get connectionNoteOtherNetwork;
+
+  /// Network check: no network at all.
+  ///
+  /// In en, this message translates to:
+  /// **'No network'**
+  String get connectionNoteNoNetwork;
+
+  /// A route or the relay answered.
+  ///
+  /// In en, this message translates to:
+  /// **'Answered in {ms} ms'**
+  String connectionNoteAnswered(int ms);
+
+  /// A route check when the PC has no address on it.
+  ///
+  /// In en, this message translates to:
+  /// **'No address on this route'**
+  String get connectionNoteNoAddress;
+
+  /// A route check when the address refused the connection.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing listening — is the bridge running?'**
+  String get connectionNoteRefused;
+
+  /// A route check when nothing answered.
+  ///
+  /// In en, this message translates to:
+  /// **'No answer from this network'**
+  String get connectionNoteNoAnswer;
+
+  /// A route check when the address's name could not be resolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Address not found'**
+  String get connectionNoteLookupFailed;
+
+  /// Relay check when the PC has no relay.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access isn\'t set up'**
+  String get connectionNoteRelayNotSetUp;
+
+  /// Relay check when the PC's relay is switched off.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access is off on the PC'**
+  String get connectionNoteRelayOff;
+
+  /// Relay check when the relay answers but the PC's bridge is not on it.
+  ///
+  /// In en, this message translates to:
+  /// **'Up, but the PC isn\'t connected to it'**
+  String get connectionNoteRelayPcAway;
+
+  /// Relay check when the relay did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'No answer'**
+  String get connectionNoteRelayUnreachable;
+
+  /// Relay check when the relay speaks another protocol version.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs an update from the PC'**
+  String get connectionNoteRelayOutdated;
+
+  /// Session check: the session is held over a route (LAN, Tailscale, Relay).
+  ///
+  /// In en, this message translates to:
+  /// **'End-to-end encrypted · {route}'**
+  String connectionNoteSecured(String route);
+
+  /// Session check skipped because another PC's session is live.
+  ///
+  /// In en, this message translates to:
+  /// **'Not tried: it would end the session with another PC'**
+  String get connectionNoteOtherPcLive;
+
+  /// Session check when there was no route at all.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing answered and remote access is off'**
+  String get connectionNoteNoRoute;
+
+  /// Session check failure, with a short lowercase reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed: {reason}'**
+  String connectionNoteSessionFailed(String reason);
+
+  /// Round-trip check result.
+  ///
+  /// In en, this message translates to:
+  /// **'{ms} ms there and back'**
+  String connectionNoteRoundTrip(int ms);
+
+  /// Round-trip check result when slow.
+  ///
+  /// In en, this message translates to:
+  /// **'Slow: {ms} ms there and back'**
+  String connectionNoteSlowRoundTrip(int ms);
+
+  /// Round-trip check when the bridge did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'No answer; reconnecting'**
+  String get connectionNoteNoReply;
+
+  /// Bridge check: the bridge is up to date.
+  ///
+  /// In en, this message translates to:
+  /// **'{version} · up to date'**
+  String connectionNoteUpToDate(String version);
+
+  /// Bridge check: an update is available.
+  ///
+  /// In en, this message translates to:
+  /// **'{version} · {latest} available'**
+  String connectionNoteUpdateAvailable(String version, String latest);
+
+  /// Bridge check: the bridge is updating itself.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating to {latest}'**
+  String connectionNoteUpdating(String latest);
+
+  /// Bridge check: the last update failed.
+  ///
+  /// In en, this message translates to:
+  /// **'{version} · the last update failed'**
+  String connectionNoteUpdateFailed(String version);
+
+  /// Bridge check: the bridge predates updating itself.
+  ///
+  /// In en, this message translates to:
+  /// **'{version} · update it on the PC'**
+  String connectionNoteUpdateOnPc(String version);
+
+  /// Bridge check: the secure protocol versions differ.
+  ///
+  /// In en, this message translates to:
+  /// **'This app and the bridge speak different versions'**
+  String get connectionNoteIncompatible;
+
+  /// Bridge check: the bridge did not report a version.
+  ///
+  /// In en, this message translates to:
+  /// **'The bridge didn\'t say'**
+  String get connectionNoteVersionUnknown;
+
+  /// Notifications check: this build has no push service.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available in this build'**
+  String get connectionNotePushUnavailable;
+
+  /// Notifications check: no push token.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone has no push token yet'**
+  String get connectionNoteNoPushToken;
+
+  /// Notifications check passed.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC can notify this phone'**
+  String get connectionNotePushRegistered;
+
+  /// Notifications check: the token was not registered yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Not registered with the PC yet'**
+  String get connectionNotePushNotRegistered;
+
+  /// Notifications check: the PC has no push gateway configured.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC has no push gateway'**
+  String get connectionNotePushNoGateway;
+
+  /// Notifications check: background push is off on the PC.
+  ///
+  /// In en, this message translates to:
+  /// **'Turned off on the PC'**
+  String get connectionNotePushOffOnPc;
+
+  /// Notifications check: the PC will not push for another reason.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC won\'t send them'**
+  String get connectionNotePushOff;
+
+  /// A check that runs over the session, when there is none.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a secure session'**
+  String get connectionNoteNeedsSession;
+
+  /// Title of the connection log screen and of the row that opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection log'**
+  String get connectionLogTitle;
+
+  /// Subtitle of the row that opens the connection log.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Nothing recorded yet} =1{1 event, newest first} other{{count} events, newest first}}'**
+  String connectionLogCount(int count);
+
+  /// Filter chip: only the log entries that record a failure.
+  ///
+  /// In en, this message translates to:
+  /// **'Problems'**
+  String get connectionLogProblems;
+
+  /// Action that shares the redacted connection log.
+  ///
+  /// In en, this message translates to:
+  /// **'Share log'**
+  String get connectionLogShare;
+
+  /// Shown when the log's filters hide every entry.
+  ///
+  /// In en, this message translates to:
+  /// **'No events match these filters.'**
+  String get connectionLogNoMatch;
 
   /// Diagnosis title when the phone is connected to the PC.
   ///
@@ -7589,7 +7937,7 @@ abstract class AppLocalizations {
   /// Diagnosis body when the log holds no attempt.
   ///
   /// In en, this message translates to:
-  /// **'The phone hasn\'t tried to reach this PC since the log began. Tap Test connection to try now.'**
+  /// **'The phone hasn\'t tried to reach this PC since the log began. Tap Check again to try now.'**
   String get connectionCauseNoAttemptsBody;
 
   /// Diagnosis title: bridge and app speak different protocol versions.
@@ -7807,12 +8155,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stopped retrying'**
   String get connectionEventGaveUp;
-
-  /// Connection log event: a manual round trip to the bridge.
-  ///
-  /// In en, this message translates to:
-  /// **'Connection test'**
-  String get connectionEventProbe;
 
   /// Connection log outcome of a step that succeeded.
   ///

@@ -10,6 +10,7 @@ import 'package:uxnan/domain/enums/connection_phase.dart';
 import 'package:uxnan/domain/enums/connection_route.dart';
 import 'package:uxnan/domain/repositories/i_connection_log_repository.dart';
 import 'package:uxnan/domain/services/connection_diagnosis.dart';
+import 'package:uxnan/domain/value_objects/connection_check.dart';
 import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/infrastructure/repositories/preferences_connection_log_repository.dart';
 
@@ -187,19 +188,6 @@ void main() {
         [ConnectionLogReason.appResumed, ConnectionLogReason.networkChanged],
       );
     });
-
-    test('records a manual probe with its time', () {
-      route.add(ConnectionRoute.lan);
-      recorder.probe(
-        'pc',
-        ok: true,
-        elapsed: const Duration(milliseconds: 42),
-      );
-      final probe = log.entries.single;
-      expect(probe.kind, ConnectionLogKind.probe);
-      expect(probe.route, ConnectionRoute.lan);
-      expect(probe.elapsed, const Duration(milliseconds: 42));
-    });
   });
 
   test('the report gives ages and codes, and nothing private', () {
@@ -236,6 +224,66 @@ void main() {
     );
     expect(report, contains('5s ago · retry · attempt 2/10 · in 4s'));
     expect(report, isNot(contains('mac-secret-id')));
+  });
+
+  test('the report carries the latest checks, in codes and nothing private',
+      () {
+    final now = DateTime(2026, 12, 5, 12);
+    final checks = ConnectionCheckRun.idle()
+        .withCheck(
+          const ConnectionCheck(
+            kind: ConnectionCheckKind.relay,
+            state: ConnectionCheckState.passed,
+            note: ConnectionCheckNote.relayAnswered,
+            elapsed: Duration(milliseconds: 182),
+            inUse: true,
+          ),
+        )
+        .withCheck(
+          const ConnectionCheck(
+            kind: ConnectionCheckKind.bridge,
+            state: ConnectionCheckState.warning,
+            note: ConnectionCheckNote.updateAvailable,
+            version: '0.0.57',
+            latestVersion: '0.0.58',
+          ),
+        );
+    final finished = ConnectionCheckRun(
+      checks: checks.checks,
+      finishedAt: now.subtract(const Duration(seconds: 20)),
+    );
+    final report = connectionLogReport(
+      const [],
+      now: now,
+      connected: true,
+      hasRelay: true,
+      cause: ConnectionCause.connected,
+      checks: finished,
+    );
+    expect(report, contains('checks (20s ago):'));
+    expect(
+      report,
+      contains('check · relay · passed · relayAnswered · in use · 182 ms'),
+    );
+    expect(
+      report,
+      contains(
+        'check · bridge · warning · updateAvailable · bridge 0.0.57 · '
+        'latest 0.0.58',
+      ),
+    );
+    expect(report, contains('check · network · pending'));
+    // Without a finished run there is no checks section at all.
+    expect(
+      connectionLogReport(
+        const [],
+        now: now,
+        connected: true,
+        hasRelay: true,
+        cause: ConnectionCause.connected,
+      ),
+      isNot(contains('checks')),
+    );
   });
 
   test('the preferences repository round-trips the log', () async {

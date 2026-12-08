@@ -181,10 +181,24 @@ void main() {
     expect(sent, isEmpty);
   });
 
-  test('does not re-register the same token on reconnect', () async {
-    phases
-      ..add(ConnectionPhase.connected)
-      ..add(ConnectionPhase.reconnecting);
+  test('registers again on every new connection, which may be another PC',
+      () async {
+    phases.add(ConnectionPhase.connected);
+    await _settle();
+    expect(registrar.isRegistered, isTrue);
+
+    phases.add(ConnectionPhase.reconnecting);
+    await _settle();
+    expect(registrar.isRegistered, isFalse);
+
+    phases.add(ConnectionPhase.connected);
+    await _settle();
+    expect(sent, hasLength(2));
+    expect(registrar.isRegistered, isTrue);
+  });
+
+  test('registers once per connection, however often it is asked', () async {
+    phases.add(ConnectionPhase.connected);
     await _settle();
     phases.add(ConnectionPhase.connected);
     await _settle();

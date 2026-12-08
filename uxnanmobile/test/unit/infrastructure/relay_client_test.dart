@@ -210,6 +210,23 @@ void main() {
       expect(RelayProtocol.hostOf('ws://[::1]:9000'), '[::1]:9000');
     });
 
+    test('asks what it runs over HTTPS (or HTTP for a local relay)', () {
+      expect(
+        RelayProtocol.versionUrl(_endpoint).toString(),
+        'https://uxnan-relay.example.workers.dev/v1/version',
+      );
+      expect(
+        RelayProtocol.versionUrl(
+          const RelayEndpoint(
+            url: 'ws://127.0.0.1:8787',
+            routingId: _routingId,
+            enabled: true,
+          ),
+        ).toString(),
+        'http://127.0.0.1:8787/v1/version',
+      );
+    });
+
     test('dials the phone route', () {
       expect(
         RelayProtocol.phoneUrl(_endpoint),
@@ -355,6 +372,55 @@ void main() {
       final room = _FakeRelayRoom(refuseConnect: true);
       await expectLater(
         client(room).connect(_endpoint),
+        throwsA(
+          isA<RelayException>()
+              .having((e) => e.failure, 'failure', RelayFailure.unreachable),
+        ),
+      );
+    });
+  });
+
+  group('RelayClient.reach (connection checks)', () {
+    RelayClient asking(RelayVersionFetch fetch) => RelayClient(
+          createTransport: () => throw StateError('no socket for a check'),
+          identity: () async => phone,
+          fetchVersion: fetch,
+        );
+
+    test('a relay speaking this protocol answers, with no room touched',
+        () async {
+      Uri? asked;
+      final elapsed = await asking((url, timeout) async {
+        asked = url;
+        return {'name': 'uxnan-relay', 'protocol': 1, 'version': '0.0.57'};
+      }).reach(_endpoint);
+      expect(asked.toString(), endsWith('/v1/version'));
+      expect(elapsed, isA<Duration>());
+    });
+
+    test('a relay speaking another protocol needs updating', () async {
+      await expectLater(
+        asking((_, __) async => {'name': 'uxnan-relay', 'protocol': 2})
+            .reach(_endpoint),
+        throwsA(
+          isA<RelayException>()
+              .having((e) => e.failure, 'failure', RelayFailure.protocol),
+        ),
+      );
+      await expectLater(
+        asking((_, __) async => {'name': 'something-else', 'protocol': 1})
+            .reach(_endpoint),
+        throwsA(
+          isA<RelayException>()
+              .having((e) => e.failure, 'failure', RelayFailure.protocol),
+        ),
+      );
+    });
+
+    test('no answer is "unreachable"', () async {
+      await expectLater(
+        asking((_, __) async => throw TimeoutException('silent'))
+            .reach(_endpoint),
         throwsA(
           isA<RelayException>()
               .having((e) => e.failure, 'failure', RelayFailure.unreachable),

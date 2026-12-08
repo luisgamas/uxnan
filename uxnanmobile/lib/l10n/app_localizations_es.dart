@@ -4403,9 +4403,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get connectionDetailsCause => 'Causa probable';
 
   @override
-  String get connectionDetailsEvents => 'Eventos recientes';
-
-  @override
   String get connectionDetailsNoEvents =>
       'Todavía no hay nada registrado para este PC.';
 
@@ -4420,19 +4417,250 @@ class AppLocalizationsEs extends AppLocalizations {
   String get connectionDetailsCopied => 'Registro de conexión copiado';
 
   @override
-  String get connectionDetailsTest => 'Probar conexión';
+  String get connectionDetailsChecks => 'Comprobaciones';
 
   @override
-  String get connectionDetailsTesting => 'Probando…';
+  String get connectionChecksRun => 'Comprobar de nuevo';
 
   @override
-  String connectionDetailsAnswered(int ms) {
-    return 'El bridge respondió en $ms ms';
+  String get connectionChecksRunning => 'Comprobando…';
+
+  @override
+  String get connectionChecksPending => 'En espera';
+
+  @override
+  String get connectionChecksAllPassed => 'Todo está en orden';
+
+  @override
+  String connectionChecksProblems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count problemas',
+      one: '1 problema',
+    );
+    return '$_temp0';
   }
 
   @override
-  String get connectionDetailsNoAnswer =>
-      'El bridge no respondió; reconectando';
+  String connectionChecksWarnings(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count por revisar',
+      one: '1 por revisar',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get connectionChecksHint =>
+      'Cada ruta se prueba sin interrumpir la sesión en uso.';
+
+  @override
+  String get connectionCheckNetwork => 'Red de este teléfono';
+
+  @override
+  String get connectionCheckLan => 'Red local';
+
+  @override
+  String get connectionCheckTailscale => 'Tailscale';
+
+  @override
+  String get connectionCheckRelay => 'Relay';
+
+  @override
+  String get connectionCheckSession => 'Sesión segura';
+
+  @override
+  String get connectionCheckRoundTrip => 'Ida y vuelta';
+
+  @override
+  String get connectionCheckBridge => 'Versión del bridge';
+
+  @override
+  String get connectionCheckNotifications => 'Notificaciones';
+
+  @override
+  String get connectionCheckPassed => 'Correcta';
+
+  @override
+  String get connectionCheckWarning => 'Para revisar';
+
+  @override
+  String get connectionCheckFailed => 'Fallida';
+
+  @override
+  String get connectionCheckSkipped => 'No aplica';
+
+  @override
+  String connectionCheckInUse(String detail) {
+    return 'En uso · $detail';
+  }
+
+  @override
+  String get connectionNoteWifi => 'Wi-Fi';
+
+  @override
+  String get connectionNoteEthernet => 'Ethernet';
+
+  @override
+  String get connectionNoteCellular => 'Datos móviles';
+
+  @override
+  String get connectionNoteOtherNetwork => 'Conectado';
+
+  @override
+  String get connectionNoteNoNetwork => 'Sin red';
+
+  @override
+  String connectionNoteAnswered(int ms) {
+    return 'Respondió en $ms ms';
+  }
+
+  @override
+  String get connectionNoteNoAddress => 'Sin dirección en esta ruta';
+
+  @override
+  String get connectionNoteRefused =>
+      'Nada escucha — ¿está el bridge en marcha?';
+
+  @override
+  String get connectionNoteNoAnswer => 'Sin respuesta desde esta red';
+
+  @override
+  String get connectionNoteLookupFailed => 'Dirección no encontrada';
+
+  @override
+  String get connectionNoteRelayNotSetUp =>
+      'El acceso remoto no está configurado';
+
+  @override
+  String get connectionNoteRelayOff => 'El acceso remoto está apagado en el PC';
+
+  @override
+  String get connectionNoteRelayPcAway =>
+      'Activo, pero el PC no está conectado a él';
+
+  @override
+  String get connectionNoteRelayUnreachable => 'Sin respuesta';
+
+  @override
+  String get connectionNoteRelayOutdated => 'Necesita actualizarse desde el PC';
+
+  @override
+  String connectionNoteSecured(String route) {
+    return 'Cifrada de extremo a extremo · $route';
+  }
+
+  @override
+  String get connectionNoteOtherPcLive =>
+      'Sin probar: cerraría la sesión con otro PC';
+
+  @override
+  String get connectionNoteNoRoute =>
+      'Nada respondió y el acceso remoto está apagado';
+
+  @override
+  String connectionNoteSessionFailed(String reason) {
+    return 'Falló: $reason';
+  }
+
+  @override
+  String connectionNoteRoundTrip(int ms) {
+    return '$ms ms de ida y vuelta';
+  }
+
+  @override
+  String connectionNoteSlowRoundTrip(int ms) {
+    return 'Lento: $ms ms de ida y vuelta';
+  }
+
+  @override
+  String get connectionNoteNoReply => 'Sin respuesta; reconectando';
+
+  @override
+  String connectionNoteUpToDate(String version) {
+    return '$version · al día';
+  }
+
+  @override
+  String connectionNoteUpdateAvailable(String version, String latest) {
+    return '$version · $latest disponible';
+  }
+
+  @override
+  String connectionNoteUpdating(String latest) {
+    return 'Actualizando a $latest';
+  }
+
+  @override
+  String connectionNoteUpdateFailed(String version) {
+    return '$version · la última actualización falló';
+  }
+
+  @override
+  String connectionNoteUpdateOnPc(String version) {
+    return '$version · actualízalo en el PC';
+  }
+
+  @override
+  String get connectionNoteIncompatible =>
+      'Esta app y el bridge hablan versiones distintas';
+
+  @override
+  String get connectionNoteVersionUnknown => 'El bridge no lo indicó';
+
+  @override
+  String get connectionNotePushUnavailable => 'No disponible en esta versión';
+
+  @override
+  String get connectionNoteNoPushToken =>
+      'Este teléfono aún no tiene token de push';
+
+  @override
+  String get connectionNotePushRegistered =>
+      'El PC puede avisar a este teléfono';
+
+  @override
+  String get connectionNotePushNotRegistered => 'Aún no registrado en el PC';
+
+  @override
+  String get connectionNotePushNoGateway => 'El PC no tiene pasarela de push';
+
+  @override
+  String get connectionNotePushOffOnPc => 'Desactivadas en el PC';
+
+  @override
+  String get connectionNotePushOff => 'El PC no las enviará';
+
+  @override
+  String get connectionNoteNeedsSession => 'Necesita una sesión segura';
+
+  @override
+  String get connectionLogTitle => 'Registro de conexión';
+
+  @override
+  String connectionLogCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count eventos, los más recientes primero',
+      one: '1 evento, el más reciente primero',
+      zero: 'Nada registrado aún',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get connectionLogProblems => 'Problemas';
+
+  @override
+  String get connectionLogShare => 'Compartir registro';
+
+  @override
+  String get connectionLogNoMatch =>
+      'Ningún evento coincide con estos filtros.';
 
   @override
   String get connectionCauseConnectedTitle => 'Conectado';
@@ -4446,7 +4674,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get connectionCauseNoAttemptsBody =>
-      'El teléfono no ha intentado conectar con este PC desde que empezó el registro. Toca Probar conexión para intentarlo ahora.';
+      'El teléfono no ha intentado conectar con este PC desde que empezó el registro. Toca Comprobar de nuevo para intentarlo ahora.';
 
   @override
   String get connectionCauseIncompatibleTitle => 'Las versiones no coinciden';
@@ -4578,9 +4806,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get connectionEventGaveUp => 'Se dejó de reintentar';
-
-  @override
-  String get connectionEventProbe => 'Prueba de conexión';
 
   @override
   String get connectionOutcomeOk => 'ok';
