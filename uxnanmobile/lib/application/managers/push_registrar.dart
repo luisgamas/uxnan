@@ -96,6 +96,10 @@ class PushRegistrar {
   /// foreground FCM push is redundant with the live domain-event path).
   bool get isConnected => _connected;
 
+  /// Whether a push token was registered with a bridge (its answer then
+  /// reached `onBackgroundPushOff`). Read by the connection checks.
+  bool get isRegistered => _registeredToken != null;
+
   /// The platform string sent to the bridge (`"android"` or `"ios"`).
   String get _platform => _isAndroid ? 'android' : 'ios';
 

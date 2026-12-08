@@ -1,8 +1,14 @@
 # Uxnan — Guia de Implementacion
 
-> **Version:** 1.0.5
-> **Fecha:** 2026-12-05
+> **Version:** 1.0.6
+> **Fecha:** 2026-12-07
 > **Estado:** En desarrollo
+> **Executive summary (1.0.6):** *Connection details* now tests the
+> connection with eight fixed checks that update in place (the phone's
+> network, LAN, Tailscale, relay, secure session, round trip, bridge version,
+> notifications) and never disturb a live session; the log moved to its own
+> screen with filters and a shareable redacted report (§11.5). Phone-only; the
+> phone now also reads the relay's public `GET /v1/version` (`02a` §5.10.1).
 > **Executive summary (1.0.5):** the phone keeps a redacted connection log of
 > every step of reaching each PC (routes tried, handshakes, the relay's
 > answers, sessions gained and lost, retries) and a rule-based diagnosis over
@@ -2840,7 +2846,7 @@ has an answer after the fact, on the phone, with no PC involved:
   holds the last 200 `ConnectionLogEntry`s across app runs. An entry is a PC
   id (kept on the phone, never copied out), a kind — `trigger`, `dial`,
   `nearby`, `handshake`, `relay`, `noRoute`, `connected`, `lost`, `retry`,
-  `gaveUp`, `probe` —, the route (`lan` / `tailscale` / `relay`, the same
+  `gaveUp` —, the route (`lan` / `tailscale` / `relay`, the same
   classification as `ConnectionRoute`), whether it worked, a reason from a
   closed vocabulary and a duration.
 - **Writers.** The transport selector writes every step it tries; a recorder
@@ -2861,13 +2867,43 @@ has an answer after the fact, on the phone, with no PC involved:
   Wi-Fi isolation; every address refused → bridge not listening; no route and
   no relay → different networks; relay and addresses silent → phone offline;
   addresses silent → PC asleep or unreachable).
-- **Screen.** *Connection details* shows the cause and its next step, the
-  log newest first, *Test connection* (a timed `bridge/status` round trip
-  when connected, a retry otherwise) and *Copy log*. It opens from the
-  offline banner of a PC's conversation list and from the PC's details.
+- **Checks** (`ConnectionCheckRunner`, `lib/application/services/
+  connection_checks.dart`). Eight fixed checks, in this order: the phone's
+  network (Wi-Fi / Ethernet / mobile data / none); the PC's LAN and Tailscale
+  addresses; the relay; the secure session; the round trip; the bridge's
+  version; notifications. Each is *pending*, *running*, *passed*, *warning*,
+  *failed* or *skipped* with one note from a closed vocabulary — a run updates
+  them in place and never adds one. They run when the screen opens and on
+  *Check again*: network and routes at once, then the session, then what
+  needs it. **No check disturbs a live session:**
+  - a route is tested by opening a socket to each of its stored addresses and
+    closing it again with **no handshake**
+    (`TransportSelector.reach`) — the bridge registers a phone only after the
+    handshake, so nothing is replaced;
+  - the relay is asked `GET /v1/version` over HTTPS (`RelayClient.reach`,
+    `02a` §5.10.1): it must name itself `uxnan-relay` and speak this app's
+    control protocol; no room is joined;
+  - the session is opened only when the phone holds no other PC's session —
+    the way *Connect* does, or by running now the retry that is waiting; an
+    attempt already under way is waited for, never doubled;
+  - the round trip is the timed `bridge/status` the app already uses to verify
+    a connection; the bridge's version and the push registration come from
+    their owners (`bridge/status`, the push registrar).
+  A direct route that does not answer is a *failure* only while no session is
+  held (otherwise the phone is simply away from that network: a *warning*).
+  What the route probes find is kept in memory as log-shaped evidence and read
+  by the diagnosis with the log; it is never written to the log.
+- **Screens.** *Connection details* shows the cause and its next step, the
+  checks and a link to the log; on an expanded window or pane the cause sits
+  beside the checks. *Connection log* lists the log newest first, filters it
+  to the failures and by route, and copies or shares the whole redacted report
+  (with the latest checks, in the same fixed codes) whatever the filters show.
+  Both open from the offline banner of a PC's conversation list and from the
+  PC's details.
 
-No contract changes: the log is phone-only and nothing about it crosses the
-wire.
+No contract changes: the log and the checks are phone-only; the only new read
+is the relay's public `GET /v1/version`, which already existed for the
+bridge.
 
 ---
 

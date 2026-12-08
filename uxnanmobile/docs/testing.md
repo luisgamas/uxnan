@@ -191,8 +191,18 @@ the transport throws → reason), the *connection log* group of
 `transport_selector_test` (each dial, sighting, handshake, relay answer and
 *no route*, and that no address, routing id or error text is ever stored),
 `connection_log_test` (capacity, persistence, the recorder's reading of the
-session's streams, the copied report), `connection_diagnosis_test` (one test
-per cause) and `connection_details_screen_test`.
+session's streams, the copied report with and without checks),
+`connection_diagnosis_test` (one test per cause), `connection_check_test` (a
+run always holds the same eight checks), `connection_checks_test` (the runner
+over fake probes: every outcome of every check, the order they run in, a held
+session never opened again, another PC's session never ended, cancelling),
+`session_connection_check_probes_test` (the real probes over a mocked
+coordinator: waiting for an attempt under way instead of starting a second),
+the selector's *reach* group (a knock closes its socket and never handshakes),
+`relay_client_test`'s *reach* group, `connection_details_screen_test` (eight
+rows updating in place, the log only as a link, the wide layout, 320 dp in
+Spanish) and `connection_log_screen_test` (newest first, filters, the whole
+redacted copy).
 
 ## Measuring how a reply renders while it streams
 

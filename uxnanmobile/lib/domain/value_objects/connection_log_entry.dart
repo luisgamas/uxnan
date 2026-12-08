@@ -39,9 +39,6 @@ enum ConnectionLogKind {
 
   /// The reconnection attempts ran out; only the person can start another.
   gaveUp,
-
-  /// A round trip to the bridge over the live session (a manual test).
-  probe,
 }
 
 /// Why, in a closed vocabulary — never an exception's own text, which can

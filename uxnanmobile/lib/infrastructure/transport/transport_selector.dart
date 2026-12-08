@@ -91,6 +91,20 @@ abstract class TransportSelector {
     TrustedDevice device, {
     required TransportSecurer<S> secure,
   });
+
+  /// Whether [device]'s stored direct addresses on [route] answer: each one
+  /// is dialed at once, exactly as a connection dials it, and its socket is
+  /// closed again the moment it opens — **no handshake**, so the bridge never
+  /// registers it and a live session (over this route or another) is never
+  /// replaced. Returns one [ConnectionLogKind.dial] entry per address, in the
+  /// order they were stored; empty when the PC has no address on [route].
+  ///
+  /// [ConnectionRoute.relay] has no direct address: always empty. Nothing is
+  /// written to the connection log — this is a check, not the connection.
+  Future<List<ConnectionLogEntry>> reach(
+    TrustedDevice device,
+    ConnectionRoute route,
+  );
 }
 
 /// Tries the device's direct LAN/Tailscale [TrustedDevice.hosts] (each
@@ -274,6 +288,48 @@ class DirectTransportSelector implements TransportSelector {
       transport: direct.transport,
       secured: direct.secured,
       relayReason: direct.transport == null ? direct.relayReason : null,
+    );
+  }
+
+  @override
+  Future<List<ConnectionLogEntry>> reach(
+    TrustedDevice device,
+    ConnectionRoute route,
+  ) {
+    final urls = [
+      for (final host in device.hosts)
+        if (routeOfEndpoint(_directUrl(host)) == route) _directUrl(host),
+    ];
+    return Future.wait([
+      for (final url in urls) _knock(url, route, device.macDeviceId),
+    ]);
+  }
+
+  /// Opens a socket to [url] and closes it again; the dial entry says how
+  /// that went.
+  Future<ConnectionLogEntry> _knock(
+    String url,
+    ConnectionRoute route,
+    String deviceId,
+  ) async {
+    final transport = _createTransport();
+    final clock = Stopwatch()..start();
+    Object? error;
+    try {
+      await transport.connect(url).timeout(_directTimeout);
+    } on Object catch (e) {
+      error = e;
+    }
+    final elapsed = clock.elapsed;
+    unawaited(transport.disconnect().catchError((_) {}));
+    return ConnectionLogEntry(
+      at: DateTime.now(),
+      kind: ConnectionLogKind.dial,
+      deviceId: deviceId,
+      route: route,
+      ok: error == null,
+      reason: error == null ? null : connectionErrorReason(error),
+      elapsed: elapsed,
     );
   }
 

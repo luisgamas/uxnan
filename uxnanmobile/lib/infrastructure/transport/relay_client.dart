@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:async/async.dart';
@@ -10,6 +11,10 @@ import 'package:uxnan/domain/value_objects/relay_endpoint.dart';
 import 'package:uxnan/infrastructure/crypto/handshake_crypto.dart';
 import 'package:uxnan/infrastructure/transport/relay_protocol.dart';
 import 'package:uxnan/infrastructure/transport/websocket_transport.dart';
+
+/// Reads the JSON a relay answers at [url] (`GET`), within [timeout]. Throws
+/// when nothing answers, or answers with anything but `200`.
+typedef RelayVersionFetch = Future<Object?> Function(Uri url, Duration timeout);
 
 /// Opens a phone's connection through the user's own relay
 /// (architecture/02a §5.10; the server side is `relay/src/room.ts`).
@@ -40,12 +45,14 @@ class RelayClient {
     Duration connectTimeout = const Duration(seconds: 10),
     Duration challengeTimeout = const Duration(seconds: 10),
     Duration readyTimeout = const Duration(seconds: 15),
+    RelayVersionFetch? fetchVersion,
   })  : _createTransport = createTransport,
         _identity = identity,
         _crypto = crypto ?? HandshakeCrypto(),
         _connectTimeout = connectTimeout,
         _challengeTimeout = challengeTimeout,
-        _readyTimeout = readyTimeout;
+        _readyTimeout = readyTimeout,
+        _fetchVersion = fetchVersion ?? _getJson;
 
   final WebSocketTransport Function() _createTransport;
   final Future<PhoneIdentity> Function() _identity;
@@ -53,6 +60,62 @@ class RelayClient {
   final Duration _connectTimeout;
   final Duration _challengeTimeout;
   final Duration _readyTimeout;
+  final RelayVersionFetch _fetchVersion;
+
+  /// Asks the relay behind [endpoint] what it runs (`GET /v1/version`,
+  /// [RelayProtocol.versionUrl]) and returns how long the answer took.
+  ///
+  /// Touches no room: the relay authenticates nobody for it, the bridge
+  /// never hears of it, and a session held through the relay is never
+  /// replaced — which is what lets the connection checks ask it while one
+  /// runs. Throws a [RelayException]: [RelayFailure.unreachable] when nothing
+  /// answers (or not in [_connectTimeout]), [RelayFailure.protocol] when what
+  /// answers is not a relay speaking [RelayProtocol.version] — one its bridge
+  /// has to update.
+  Future<Duration> reach(RelayEndpoint endpoint) async {
+    final clock = Stopwatch()..start();
+    final Object? answer;
+    try {
+      answer = await _fetchVersion(
+        RelayProtocol.versionUrl(endpoint),
+        _connectTimeout,
+      );
+    } on Object catch (error) {
+      throw RelayException(
+        RelayFailure.unreachable,
+        'Relay unreachable: $error',
+        cause: error,
+      );
+    }
+    final elapsed = clock.elapsed;
+    if (answer is! Map ||
+        answer['name'] != RelayProtocol.workerName ||
+        answer['protocol'] != RelayProtocol.version) {
+      throw const RelayException(
+        RelayFailure.protocol,
+        'The relay does not speak control protocol v${RelayProtocol.version}',
+      );
+    }
+    return elapsed;
+  }
+
+  static Future<Object?> _getJson(Uri url, Duration timeout) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final request = await client.getUrl(url).timeout(timeout);
+      final response = await request.close().timeout(timeout);
+      if (response.statusCode != HttpStatus.ok) {
+        await response.drain<void>();
+        throw HttpException('HTTP ${response.statusCode}', uri: url);
+      }
+      final body = await response.transform(utf8.decoder).join().timeout(
+            timeout,
+          );
+      return jsonDecode(body);
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   /// Connects to the bridge behind [endpoint] and returns the open transport,
   /// ready for the E2EE handshake. [ticket] is the pairing QR's one-time

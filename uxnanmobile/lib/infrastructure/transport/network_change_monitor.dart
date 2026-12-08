@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:uxnan/domain/enums/phone_network.dart';
 
 /// Tells the session when the phone moved to another network (joined a Wi-Fi,
 /// left it for mobile data, …), so it can look for a better path to the PC
 /// than the one it holds (`SessionCoordinator.handleNetworkChange`), and says
 /// whether it is on a local network at all — the only kind on which a PC can
-/// be looked for by mDNS (`DirectTransportSelector`).
+/// be looked for by mDNS (`DirectTransportSelector`) — and which kind of
+/// network that is, for the connection checks.
 abstract class NetworkChangeMonitor {
   /// One event per settled change of the phone's networks. Never emits for
   /// the network the phone is on when listening starts, nor for losing every
@@ -19,6 +21,11 @@ abstract class NetworkChangeMonitor {
   /// network a PC could share with it. False on cellular alone (a VPN over
   /// it included), offline, or when the platform cannot say.
   Future<bool> isOnLocalNetwork();
+
+  /// The kind of network the phone is on right now: a local one (Wi-Fi,
+  /// Ethernet) wins over mobile data, which wins over any other link.
+  /// [PhoneNetwork.none] when there is none, or when the platform cannot say.
+  Future<PhoneNetwork> currentNetwork();
 }
 
 /// [NetworkChangeMonitor] over `connectivity_plus`.
@@ -53,15 +60,27 @@ class ConnectivityNetworkChangeMonitor implements NetworkChangeMonitor {
   Stream<void> get changes => _controller.stream;
 
   @override
-  Future<bool> isOnLocalNetwork() async {
+  Future<bool> isOnLocalNetwork() async => (await currentNetwork()).isLocal;
+
+  @override
+  Future<PhoneNetwork> currentNetwork() async {
+    final List<ConnectivityResult> results;
     try {
-      final results = await _current();
-      return results.any(
-        (r) => r == ConnectivityResult.wifi || r == ConnectivityResult.ethernet,
-      );
+      results = await _current();
     } on Object {
-      return false;
+      return PhoneNetwork.none;
     }
+    if (results.contains(ConnectivityResult.wifi)) return PhoneNetwork.wifi;
+    if (results.contains(ConnectivityResult.ethernet)) {
+      return PhoneNetwork.ethernet;
+    }
+    if (results.contains(ConnectivityResult.mobile)) {
+      return PhoneNetwork.cellular;
+    }
+    if (results.every((r) => r == ConnectivityResult.none)) {
+      return PhoneNetwork.none;
+    }
+    return PhoneNetwork.other;
   }
 
   Future<void> _start() async {

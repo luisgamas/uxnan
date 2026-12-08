@@ -24,6 +24,7 @@ import 'package:uxnan/domain/enums/handshake_mode.dart';
 import 'package:uxnan/domain/enums/relay_reason.dart';
 import 'package:uxnan/domain/repositories/i_connection_session_repository.dart';
 import 'package:uxnan/domain/repositories/i_trusted_device_repository.dart';
+import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/domain/value_objects/relay_endpoint.dart';
 import 'package:uxnan/domain/value_objects/rpc_message.dart';
 import 'package:uxnan/domain/value_objects/secure_envelope.dart';
@@ -481,6 +482,14 @@ class _FakeSelector implements TransportSelector {
       );
     }
   }
+
+  // The session never asks: only the connection checks knock on addresses.
+  @override
+  Future<List<ConnectionLogEntry>> reach(
+    TrustedDevice device,
+    ConnectionRoute route,
+  ) async =>
+      const [];
 
   Future<void> dropCurrent() async {
     await phoneSides.last.forceClose();

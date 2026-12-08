@@ -18,8 +18,10 @@ import 'package:uxnan/application/managers/thread_manager.dart';
 import 'package:uxnan/application/managers/turn_outcome_manager.dart';
 import 'package:uxnan/application/managers/workspace_browser.dart';
 import 'package:uxnan/application/processors/incoming_message_processor.dart';
+import 'package:uxnan/application/services/connection_checks.dart';
 import 'package:uxnan/application/services/connection_log.dart';
 import 'package:uxnan/application/services/git_status_bus.dart';
+import 'package:uxnan/application/services/session_connection_check_probes.dart';
 import 'package:uxnan/application/services/session_title_follow_up.dart';
 import 'package:uxnan/application/services/workspace_grouping.dart';
 import 'package:uxnan/core/utils/logger.dart';
@@ -52,6 +54,7 @@ import 'package:uxnan/domain/services/pairing_validator.dart';
 import 'package:uxnan/domain/value_objects/agent_session.dart';
 import 'package:uxnan/domain/value_objects/bridge_update.dart';
 import 'package:uxnan/domain/value_objects/client_presence.dart';
+import 'package:uxnan/domain/value_objects/connection_check.dart';
 import 'package:uxnan/domain/value_objects/connection_log_entry.dart';
 import 'package:uxnan/domain/value_objects/custom_theme.dart';
 import 'package:uxnan/domain/value_objects/git/git_action_progress.dart';
@@ -104,10 +107,7 @@ final secureTransportLayerProvider =
 final transportSelectorProvider = Provider<TransportSelector>(
   (ref) => DirectTransportSelector(
     WebSocketChannelTransport.new,
-    relayClient: RelayClient(
-      createTransport: WebSocketChannelTransport.new,
-      identity: () => ref.read(phoneIdentityStoreProvider).loadOrCreate(),
-    ),
+    relayClient: ref.watch(relayClientProvider),
     lanFinder: MdnsLanBridgeFinder(),
     onLocalNetwork: () =>
         ref.read(networkChangeMonitorProvider).isOnLocalNetwork(),
@@ -115,9 +115,18 @@ final transportSelectorProvider = Provider<TransportSelector>(
   ),
 );
 
+/// Opens the phone's connection through the user's own relay, and asks a
+/// relay what it runs for the connection checks.
+final relayClientProvider = Provider<RelayClient>(
+  (ref) => RelayClient(
+    createTransport: WebSocketChannelTransport.new,
+    identity: () => ref.read(phoneIdentityStoreProvider).loadOrCreate(),
+  ),
+);
+
 /// The phone's redacted connection log: what reaching each PC took, kept
 /// across app runs (`ConnectionLog`). The transport writes its steps here,
-/// [connectionLogRecorderProvider] the session's, and the troubleshooting
+/// [connectionLogRecorderProvider] the session's, and the connection log
 /// screen reads it.
 final connectionLogProvider = Provider<ConnectionLog>((ref) {
   final log = ConnectionLog(
@@ -149,6 +158,82 @@ final connectionLogRecorderProvider = Provider<ConnectionLogRecorder>((ref) {
   ref.onDispose(() => unawaited(recorder.dispose()));
   return recorder;
 });
+
+/// The connection checks' probes over the real session, transport, network,
+/// bridge status and push registration (`SessionConnectionCheckProbes`).
+final connectionCheckProbesProvider = Provider<ConnectionCheckProbes>(
+  (ref) => SessionConnectionCheckProbes(
+    coordinator: ref.watch(sessionCoordinatorProvider),
+    selector: ref.watch(transportSelectorProvider),
+    relayClient: ref.watch(relayClientProvider),
+    networkMonitor: ref.watch(networkChangeMonitorProvider),
+    log: ref.watch(connectionLogProvider),
+    // Read again for the check, which also refreshes every surface that
+    // shows the bridge's status; the freshest word on its update wins.
+    bridge: () async {
+      final status = await ref.refresh(bridgeStatusProvider.future);
+      if (status == null) return null;
+      return ConnectionBridgeFacts(
+        status: status,
+        update: ref.read(bridgeUpdateStreamProvider).value ?? status.update,
+      );
+    },
+    push: () async {
+      final service = ref.read(pushNotificationServiceProvider);
+      final token = service.isAvailable ? await service.getToken() : null;
+      return ConnectionPushFacts(
+        available: service.isAvailable,
+        hasToken: token != null,
+        registered: ref.read(pushRegistrarProvider).isRegistered,
+        offReason: ref.read(backgroundPushOffProvider),
+      );
+    },
+  ),
+);
+
+/// Runs the connection checks ([ConnectionCheckRunner]).
+final connectionCheckRunnerProvider = Provider<ConnectionCheckRunner>(
+  (ref) => ConnectionCheckRunner(ref.watch(connectionCheckProbesProvider)),
+);
+
+/// The connection checks of one PC: every check where it stands, updated in
+/// place while a run goes. [ConnectionChecks.run] starts a run (the
+/// connection details screen does when it opens and on *Check again*);
+/// leaving the screen drops the state and stops a run between steps.
+class ConnectionChecks extends Notifier<ConnectionCheckRun> {
+  /// Creates the checks of the PC [deviceId].
+  ConnectionChecks(this.deviceId);
+
+  /// The `macDeviceId` of the PC.
+  final String deviceId;
+
+  StreamSubscription<ConnectionCheckRun>? _run;
+
+  @override
+  ConnectionCheckRun build() {
+    ref.onDispose(() => _run?.cancel());
+    return ConnectionCheckRun.idle();
+  }
+
+  /// Runs every check again, replacing any run under way. A no-op for a PC
+  /// this phone does not know.
+  void run() {
+    final device = (ref.read(trustedDevicesProvider).value ?? const [])
+        .firstWhereOrNull((d) => d.macDeviceId == deviceId);
+    if (device == null) return;
+    unawaited(_run?.cancel());
+    _run = ref
+        .read(connectionCheckRunnerProvider)
+        .run(device)
+        .listen((next) => state = next);
+  }
+}
+
+/// See [ConnectionChecks].
+final connectionChecksProvider = NotifierProvider.autoDispose
+    .family<ConnectionChecks, ConnectionCheckRun, String>(
+  ConnectionChecks.new,
+);
 
 /// Validates pairing QR payloads.
 final pairingValidatorProvider =

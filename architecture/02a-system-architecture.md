@@ -4852,7 +4852,7 @@ algo que el telefono descarta.
 
 ```
 Worker "uxnan-relay"  (wss://uxnan-relay.<subdominio>.workers.dev, en la cuenta del usuario)
-├── GET /v1/version                          → { name: "uxnan-relay", protocol: 1, version }
+├── GET /v1/version                          → { name: "uxnan-relay", protocol: 1, version }  (lo leen el bridge y las comprobaciones de conexión del teléfono)
 ├── /v1/host/<routingId>                     → socket de control del bridge
 ├── /v1/connect/<routingId>                  → un telefono
 ├── /v1/channel/<routingId>/<channelId>      → el lado del bridge de la tuberia de UN telefono

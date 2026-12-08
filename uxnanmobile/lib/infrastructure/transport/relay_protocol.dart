@@ -24,6 +24,17 @@ class RelayProtocol {
   /// frame and is skipped.
   static const String pong = 'pong';
 
+  /// `RELAY_WORKER_NAME`: the name a relay gives itself in its version
+  /// answer.
+  static const String workerName = 'uxnan-relay';
+
+  /// Where a relay says what it runs, over plain HTTP(S): `GET <url>/v1/version`
+  /// answers `{ name, protocol, version }` to anyone (architecture/02a §5.10).
+  /// The relay's `wss://`/`ws://` base becomes `https://`/`http://`.
+  static Uri versionUrl(RelayEndpoint endpoint) => Uri.parse(
+        '${endpoint.url.replaceFirst(RegExp('^ws'), 'http')}$pathPrefix/version',
+      );
+
   /// The phone route of [endpoint]: `<url>/v1/connect/<routingId>`
   /// (`relayRoutePath('phone', …)`).
   static String phoneUrl(RelayEndpoint endpoint) =>
