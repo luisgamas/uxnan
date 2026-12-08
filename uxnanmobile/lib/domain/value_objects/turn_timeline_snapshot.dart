@@ -20,6 +20,7 @@ class TurnTimelineSnapshot extends Equatable {
     this.hasMore = false,
     this.nextCursor,
     this.streamingTurnId,
+    this.reading = false,
   });
 
   /// The conversation these messages belong to; null for the empty timeline
@@ -40,6 +41,12 @@ class TurnTimelineSnapshot extends Equatable {
   /// The turn currently streaming, or `null` if idle.
   final String? streamingTurnId;
 
+  /// Whether the conversation is still being read and nothing of it is known
+  /// yet: no message is stored on this phone and the bridge has not answered.
+  /// An empty timeline that is [reading] is not an empty conversation — it is
+  /// one whose first page is on its way.
+  final bool reading;
+
   /// Whether a turn is streaming.
   bool get isStreaming => streamingTurnId != null;
 
@@ -58,6 +65,7 @@ class TurnTimelineSnapshot extends Equatable {
     String? nextCursor,
     String? streamingTurnId,
     bool clearStreaming = false,
+    bool? reading,
   }) {
     return TurnTimelineSnapshot(
       threadId: threadId,
@@ -66,6 +74,7 @@ class TurnTimelineSnapshot extends Equatable {
       nextCursor: nextCursor ?? this.nextCursor,
       streamingTurnId:
           clearStreaming ? null : (streamingTurnId ?? this.streamingTurnId),
+      reading: reading ?? this.reading,
     );
   }
 
@@ -95,6 +104,7 @@ class TurnTimelineSnapshot extends Equatable {
       hasMore: hasMore,
       nextCursor: nextCursor,
       streamingTurnId: streamingTurnId,
+      reading: reading,
     );
   }
 
@@ -166,5 +176,5 @@ class TurnTimelineSnapshot extends Equatable {
 
   @override
   List<Object?> get props =>
-      [threadId, messages, hasMore, nextCursor, streamingTurnId];
+      [threadId, messages, hasMore, nextCursor, streamingTurnId, reading];
 }

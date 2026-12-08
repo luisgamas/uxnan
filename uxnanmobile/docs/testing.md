@@ -94,6 +94,23 @@ Convention: every public function gets a test (AGENTS.md, ALPHA rule). Mirror th
 - **Simulated bridge.** Transport/coordinator tests run a persistent in-memory
   "bridge" peer to exercise the handshake, RPC round-trips, notifications and
   reconnect without a network.
+- **Opening a conversation.** `conversation_open_test` pumps the real
+  `ConversationScreen` over a real `ThreadManager` and in-memory store and
+  checks the frames a person sees: the first painted frame of a conversation
+  shown before has its messages, rests at the newest one (offset 0 of the
+  reversed timeline) and built only what fits; it stays there frame after
+  frame; a conversation never read shows the loader — never "No messages
+  yet" — until its page is answered; the rail jumps to a user message far up;
+  "show earlier" leaves what is read in place; jump to latest returns to the
+  newest. Note the navigator builds a pushed route **offstage** for its first
+  frame (hero measurement); the second pump is the first painted frame.
+  `timeline_scroll_controller_test` covers the reversed timeline: opening at
+  the newest laying out only what fits, following while the newest grows,
+  and a reader who scrolled away kept still when the newest grows, a message
+  arrives or the keyboard rises; held offsets and jump to newest.
+  `conversation_message_list_rebuild_test` checks that a message arriving
+  below keeps every bubble's element, and `thread_manager_open_test` the
+  opening windows, the read-ahead and the `reading` state.
 - **Bounded history (plans/046).** Pages, previews and `work` runs are fed in
   the exact `shared/src/models/history.ts` shapes:
   `thread_manager_history_test` (runs with their thoughts stored as served, a

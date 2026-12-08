@@ -1954,6 +1954,32 @@ ConversationScreen
     └── ApprovalRequestOverlay
 ```
 
+**Abrir una conversacion (2026-12).** El primer frame que se pinta ya es la
+conversacion, en su mensaje mas nuevo:
+
+- `ThreadManager` guarda en memoria la ventana de apertura (los 12 mensajes
+  mas nuevos y uno mas que dice si hay anteriores) de las ultimas 8
+  conversaciones mostradas, y **la lee por adelantado** para las 6 abiertas
+  con actividad mas reciente de un PC cada vez que su replica se sincroniza
+  (`sync/changes`, §5.8.17) — es lo que la lista muestra primero, tambien en
+  un arranque en frio. Una conversacion que no se movio desde su lectura no
+  se vuelve a leer. La pantalla abre la conversacion en `initState` (antes de
+  construir su primer frame) y `threadTimelineProvider` lee el timeline del
+  manager directamente mientras el stream aun no lo entrega. La lectura del
+  almacen y la pagina mas nueva del bridge siguen ocurriendo igual y
+  reemplazan esa ventana un momento despues; las burbujas que no cambiaron no
+  se reconstruyen. Como el timeline se dispone desde el mensaje mas nuevo
+  (§5.6.3), ese primer frame solo construye los mensajes que caben en
+  pantalla.
+- Una conversacion sin nada guardado en el telefono esta **"leyendose"**, no
+  vacia (`TurnTimelineSnapshot.reading`): muestra el indicador de carga hasta
+  que el bridge contesta su pagina mas nueva (o falla), y solo entonces, si no
+  tiene mensajes, "Aun no hay mensajes".
+- El composer no espera a `turn/list` para saber si un turno esta en marcha:
+  el conjunto `live` de `sync/changes` lo dice para cada conversacion de ese
+  PC en esta conexion (§5.8.17), asi que "Enviar" no se ofrece como "En cola"
+  mientras llega la pagina.
+
 El `AutocompleteOverlay` presenta `/` y `@` como superficies auxiliares
 hermanas 8 dp por encima del composer. Comparten superficie tonal elevada,
 geometria, ancho y una cabecera con el trigger y el titulo. `/` usa filas
@@ -2015,8 +2041,19 @@ Reglas de streaming:
 
 > ✅ **Implementación actual:** `ConversationScreen` usa una política explícita
 > de auto-follow. Cualquier drag manual se impone inmediatamente a los eventos
-> de streaming; los saltos post-layout se agrupan por frame y vuelven a validar
-> la intención antes de mover el `ScrollController`. El seguimiento se reactiva
+> de streaming. El timeline se dispone **desde el mensaje más nuevo**
+> (`CustomScrollView(reverse: true)`, el más nuevo en el índice 0): el offset 0
+> es el final de la conversación sobre el composer, así que abre ahí por
+> construcción y el primer frame dispone sólo lo que cabe abajo — sin estimar
+> el largo de la conversación ni saltar a su final. Una respuesta que se
+> transmite crece hacia arriba desde esa posición, y el lector que sigue el
+> final la ve sin ninguna corrección. Para el lector que subió, la posición de
+> scroll (`TimelineScrollController`) mantiene **quieto lo que está leyendo**
+> (el mensaje más alto en pantalla, `TimelineAnchor`) cuando algo debajo cambia
+> de tamaño — la respuesta que crece, las tarjetas de un turno, el composer, un
+> mensaje nuevo, el teclado —, corrigiendo el offset dentro del layout. Cargar
+> mensajes anteriores los pone arriba sin mover nada. Una posición guardada es
+> la distancia al mensaje más nuevo. El seguimiento se reactiva
 > al volver cerca del fondo, usar "jump to latest" o enviar con la preferencia
 > correspondiente activa. "Jump to latest" es un comando explícito que **siempre**
 > desciende al contenido más reciente, superando cualquier inercia/arrastre en
@@ -3941,7 +3978,11 @@ la carpeta de un turno.
 que escribe lo que el bridge posee: guarda por PC un cursor `{ storeId, rev,
 home }` (tabla `replica_cursors`), llama `sync/changes` al conectar, al volver
 la app y al detectar un salto de `rev`, y aplica cada notificacion solo si es
-posterior a lo aplicado (una tardia nunca deshace un estado nuevo). Los hilos
+posterior a lo aplicado (una tardia nunca deshace un estado nuevo). El `live`
+de cada respuesta deja **conocido** para esta conexion si cada conversacion de
+ese PC tiene un turno en marcha (el composer no duda entre "Enviar" y "En cola"
+al abrirla), y cada sincronizacion lee por adelantado la ventana de apertura de
+sus conversaciones mas recientes (§5.6.1, *Abrir una conversacion*). Los hilos
 entran por `ThreadManager.applyReplicaThreads`; los proyectos, por PC, en la
 tabla `projects`. La lista agrupa por proyecto y muestra tambien los proyectos
 sin conversaciones; en cada uno, las abiertas (y una cerrada mientras necesita

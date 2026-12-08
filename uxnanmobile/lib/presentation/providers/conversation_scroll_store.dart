@@ -11,8 +11,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 class ConversationScrollStore {
   final Map<String, ({double offset, bool atBottom})> _positions = {};
 
-  /// The saved position for [threadId] (the pixel `offset` and whether it was
-  /// pinned to the bottom), or `null` when none has been recorded.
+  /// The saved position for [threadId] (the pixel `offset` — its distance
+  /// from the newest message, the timeline being laid out from there — and
+  /// whether it was pinned to the bottom), or `null` when none has been
+  /// recorded.
   ({double offset, bool atBottom})? positionFor(String threadId) =>
       _positions[threadId];
 

@@ -706,7 +706,41 @@ and composed in `application_providers.dart`. The important ones:
    it mounts and again only if its text or style sheet changes
    (`flutter_markdown_plus`), which is why `uxnanMarkdownStyleSheet` must give
    equal sheets for an equal theme (`markdown_style_sheet_stability_test`).
-8. Assistant prose sends explicit Markdown links, detected bare local paths and
+8. **Opening a conversation draws it in the first frame, at its newest
+   message.** `ConversationScreen` opens its conversation in `initState`, and
+   `threadTimelineProvider` reads `ThreadManager.timeline` directly until the
+   stream catches up, so the screen's first build already has it.
+   `ThreadManager` keeps the opening window (newest 12 messages + 1) of the
+   last 8 conversations shown in memory and, each time a PC's replica syncs,
+   reads it ahead for that PC's 6 most recently active open conversations
+   (`warmRecentWindows`; one not moved since its last read is skipped). The
+   store's watch and the newest page then replace it as before. A
+   conversation with nothing stored is `reading` (loader) until its newest page
+   is answered — never "No messages yet" in between. **The timeline is laid
+   out from its newest message**: `CustomScrollView(reverse: true)` with the
+   slivers listed bottom-up (composer spacer, continuations, messages, "show
+   earlier", transfer card, top-bar spacer) and `ConversationMessageList`
+   newest-first (index 0 = newest; `findChildIndexCallback` keeps each
+   message's element when one arrives below it). Offset 0 is the newest
+   message, so the first frame lays out only what fits at the bottom and a
+   streaming reply grows upward in view. `TimelineScrollController` keeps a
+   reader who scrolled away still: each message is a `TimelineAnchor`, and
+   after every layout pass the controller checks that the topmost message on
+   screen is where the offset alone would put it; if something below it
+   changed size (reply, turn cards, composer, a new message, the keyboard) it
+   corrects the offset in that same layout (at most 4 corrections a frame).
+   Positions are read from layout data (the list's `layoutOffset`, its
+   `precedingScrollExtent`, the height the anchor cached), never from sizes
+   or transforms, which may not be read mid-layout. While the reader follows,
+   it rests at offset 0; a saved position is the distance from the newest
+   message (`holdAt`); "show earlier" adds older messages above without
+   moving anything; the rail jumps by measuring the bubble against the top
+   bar. The replica's `live` set marks
+   every thread of the PC as turn-state-known, so the composer does not hedge
+   with *Queue* while the page loads. Guarded by `conversation_open_test`,
+   `conversation_message_list_rebuild_test`,
+   `timeline_scroll_controller_test` and `thread_manager_open_test`.
+9. Assistant prose sends explicit Markdown links, detected bare local paths and
    inline-code paths through one callback. `FileBrowserManager` asks the bridge
    to resolve the citation on the PC, then opens `FileViewerScreen` with the
    returned `cwd + path`. A relative citation stays rooted at the conversation;

@@ -179,6 +179,38 @@ class ThreadManager {
   /// composed with any [_LiveTurn] overlay to build the active timeline.
   List<Message> _activePersisted = const [];
 
+  /// Whether the active conversation's newest page has been asked of the
+  /// bridge and answered (or the asking failed) since it was opened. Until
+  /// then a conversation with nothing stored is being read, not empty.
+  bool _activeNewestRead = false;
+
+  /// Bumped whenever the active window is re-subscribed, so a reading of an
+  /// earlier subscription that lands late is not applied over a newer one.
+  int _watchGeneration = 0;
+
+  /// The newest stored messages of the last few conversations shown or
+  /// warmed ([warmRecentWindows]), most recently used last: what opening one
+  /// of them draws in its very first frame, before the store has answered.
+  /// The store's own reading replaces it a moment later, so a window that went
+  /// stale while it waited here is shown for no longer than that.
+  final LinkedHashMap<String, List<Message>> _openingWindows =
+      LinkedHashMap<String, List<Message>>();
+
+  /// The `lastActivity` each warmed window was read at, so a conversation
+  /// that has not moved since is not read again.
+  final Map<String, DateTime?> _openingWindowStamps = {};
+
+  /// How many conversations keep an opening window.
+  static const int _openingWindowCount = 8;
+
+  /// How many of a PC's most recently active open conversations are warmed
+  /// when its list is synced.
+  static const int _warmedConversations = 6;
+
+  /// A warm-up is running; another request waits for it and runs once after.
+  Future<void>? _warming;
+  String? _warmAgainFor;
+
   /// One page of timeline history (messages rendered per local window step).
   static const int _historyPageSize = 40;
 
@@ -363,6 +395,9 @@ class ThreadManager {
       }
     }
     if (live != null) await _adoptLiveState(deviceId, live);
+    // The list of that PC has just been brought up to date: read ahead what
+    // opening its likeliest conversations will show.
+    unawaited(warmRecentWindows(deviceId));
   }
 
   /// Makes this phone's live state for [deviceId]'s threads what the bridge
@@ -409,6 +444,14 @@ class ThreadManager {
     }
     _activity.add(activity);
     _awaitingInput.add(waiting);
+    // The live set is every thread of that PC with a turn in flight, as of
+    // this connection: for each of its threads, whether one is running is
+    // now known — a conversation opened after this needs no `turn/list` before
+    // its composer can promise an immediate send.
+    final known = {..._turnStateKnown.value, ...mine};
+    if (known.length != _turnStateKnown.value.length) {
+      _turnStateKnown.add(known);
+    }
   }
 
   /// Asks the bridge which folders are worktrees of the repository at [cwd].
@@ -539,6 +582,8 @@ class ThreadManager {
   Future<void> _forgetThread(String threadId) async {
     await _threadRepository.deleteThread(threadId);
     _live.remove(threadId);
+    _openingWindows.remove(threadId);
+    _openingWindowStamps.remove(threadId);
     _setActivity(threadId, ThreadActivity.idle);
     if (_activeThreadId == threadId) {
       await _messagesSub?.cancel();
@@ -1148,11 +1193,15 @@ class ThreadManager {
     // copy yet: fetch it, so it stays in the list after leaving the screen.
     unawaited(_ensureThreadKnown(threadId));
     markRead(threadId); // opening the conversation clears its unread flag
-    _activePersisted = const [];
     _renderLimit = _openingWindow; // reset the window for the new thread
     _remoteOldestOffset = 0; // reset remote paging state for the new thread
     _loadingOlder = false;
-    _timeline.add(TurnTimelineSnapshot(threadId: threadId));
+    _activeNewestRead = false;
+    // Drawn at once from what was last read of it, when there is anything:
+    // the timeline the screen builds its first frame with is already this
+    // conversation's, not an empty one waiting for the store.
+    _activePersisted = _touchOpeningWindow(threadId) ?? const [];
+    _rebuildActiveTimeline();
     unawaited(_watchActive(threadId));
     // The bridge is the source of truth: pull its record so an answer that
     // completed while the app was away (and was never persisted locally) shows
@@ -1166,18 +1215,102 @@ class ThreadManager {
   /// thread's — and each row decodes its contents, so watching a whole long
   /// thread re-decoded all of it on every message saved anywhere. Completes
   /// once the window has been read.
-  Future<void> _watchActive(String threadId) async {
-    await _messagesSub?.cancel();
+  ///
+  /// The new reading starts before the previous one is let go: waiting for a
+  /// cancellation first put the store's round trip for it in front of the
+  /// first reading of a conversation being opened.
+  Future<void> _watchActive(String threadId) {
+    final previous = _messagesSub;
+    final generation = ++_watchGeneration;
     final read = Completer<void>();
     _messagesSub = _messageRepository
         .watchMessages(threadId, limit: _renderLimit + 1)
         .listen((messages) {
-      if (threadId != _activeThreadId) return;
+      if (threadId != _activeThreadId || generation != _watchGeneration) {
+        return;
+      }
       _activePersisted = messages;
+      _keepOpeningWindow(threadId, messages);
       _rebuildActiveTimeline();
       if (!read.isCompleted) read.complete();
     });
+    unawaited(previous?.cancel());
     return read.future;
+  }
+
+  /// The opening window kept for [threadId], marked most recently used.
+  List<Message>? _touchOpeningWindow(String threadId) {
+    final window = _openingWindows.remove(threadId);
+    if (window != null) _openingWindows[threadId] = window;
+    return window;
+  }
+
+  /// Keeps the newest [_openingWindow] (+1, which says whether there is more)
+  /// of [messages] as [threadId]'s opening window, dropping the least
+  /// recently used beyond [_openingWindowCount].
+  void _keepOpeningWindow(String threadId, List<Message> messages) {
+    const keep = _openingWindow + 1;
+    _openingWindows
+      ..remove(threadId)
+      ..[threadId] = messages.length > keep
+          ? List<Message>.unmodifiable(
+              messages.sublist(messages.length - keep),
+            )
+          : messages;
+    while (_openingWindows.length > _openingWindowCount) {
+      final oldest = _openingWindows.keys.first;
+      _openingWindows.remove(oldest);
+      _openingWindowStamps.remove(oldest);
+    }
+  }
+
+  /// Reads ahead the opening window of [deviceId]'s most recently active open
+  /// conversations — the ones its list shows first — so opening one draws it
+  /// from memory in the first frame, on a cold start too. A conversation
+  /// whose `lastActivity` has not moved since its window was read is not read
+  /// again, and the one on screen is left to its own reading. Runs one warm-up
+  /// at a time; a request that arrives meanwhile runs once after it.
+  Future<void> warmRecentWindows(String deviceId) {
+    if (_warming != null) {
+      _warmAgainFor = deviceId;
+      return _warming!;
+    }
+    final run = _warmRecent(deviceId).whenComplete(() {
+      _warming = null;
+      final again = _warmAgainFor;
+      _warmAgainFor = null;
+      if (again != null && !_disposed) unawaited(warmRecentWindows(again));
+    });
+    return _warming = run;
+  }
+
+  Future<void> _warmRecent(String deviceId) async {
+    final threads = [
+      for (final thread in await _threadRepository.getThreads())
+        if (thread.deviceId == deviceId && thread.status == ThreadStatus.active)
+          thread,
+    ]..sort(
+        (a, b) => (b.lastActivity ?? DateTime(0))
+            .compareTo(a.lastActivity ?? DateTime(0)),
+      );
+    for (final thread in threads.take(_warmedConversations)) {
+      if (_disposed) return;
+      final id = thread.id;
+      if (id == _activeThreadId) continue;
+      if (_openingWindows.containsKey(id) &&
+          _openingWindowStamps[id] == thread.lastActivity) {
+        continue;
+      }
+      final window = await _messageRepository.getMessages(
+        id,
+        limit: _openingWindow + 1,
+      );
+      // Opened while it was being read: its own reading is the newer one.
+      // Nothing stored adds nothing to an opening, and is read again later.
+      if (id == _activeThreadId || _disposed || window.isEmpty) continue;
+      _keepOpeningWindow(id, window);
+      _openingWindowStamps[id] = thread.lastActivity;
+    }
   }
 
   /// Re-pulls the active thread's newest turns from the bridge — call when the
@@ -1276,6 +1409,33 @@ class ThreadManager {
   }
 
   Future<void> _performResyncThread(String threadId) async {
+    try {
+      await _readNewestPage(threadId);
+    } finally {
+      await _settleNewestRead(threadId);
+    }
+  }
+
+  /// The active conversation's newest page has been answered (or could not
+  /// be): whatever it stored is now in the timeline, and a conversation that
+  /// still shows nothing is empty rather than being read.
+  Future<void> _settleNewestRead(String threadId) async {
+    if (_disposed || threadId != _activeThreadId || _activeNewestRead) return;
+    // The store's watch reports what the page saved a moment later; read it
+    // now so the timeline never shows "no messages" in between.
+    if (_activePersisted.isEmpty) {
+      final stored = await _messageRepository.getMessages(
+        threadId,
+        limit: _renderLimit + 1,
+      );
+      if (_disposed || threadId != _activeThreadId) return;
+      if (_activePersisted.isEmpty) _activePersisted = stored;
+    }
+    _activeNewestRead = true;
+    _rebuildActiveTimeline();
+  }
+
+  Future<void> _readNewestPage(String threadId) async {
     // The turns this phone held before asking: only those can be leftovers. A
     // turn created while the request is in flight is not among them, whatever
     // either clock says.
@@ -2774,6 +2934,11 @@ class ThreadManager {
     var snapshot =
         TurnTimelineSnapshot(threadId: threadId).reconcile(settled).copyWith(
               hasMore: hasMore,
+              // Nothing stored and nothing streaming: until the bridge has
+              // answered, the conversation is being read, not empty.
+              reading: windowed.isEmpty &&
+                  _live[threadId] == null &&
+                  !_activeNewestRead,
             );
     var nextOrder = _maxOrder(settled) + 1;
     final live = _live[threadId];

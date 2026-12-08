@@ -3,10 +3,18 @@ import 'package:uxnan/domain/entities/message.dart';
 import 'package:uxnan/domain/enums/message_role.dart';
 import 'package:uxnan/domain/value_objects/turn_timeline_snapshot.dart';
 import 'package:uxnan/presentation/screens/conversation/messages/message_bubble.dart';
+import 'package:uxnan/presentation/screens/conversation/messages/timeline_scroll_controller.dart';
 import 'package:uxnan/presentation/widgets/ne_enter_transition.dart';
 
 /// The messages of a conversation's timeline as one lazy sliver: only the
 /// bubbles on screen are built.
+///
+/// **Newest first.** The timeline is a scroll view laid out from its newest
+/// message (`reverse: true`), so index 0 is the newest message and the list
+/// grows up the screen. Each message keeps its element when one arrives
+/// below it — its key is found again at its new index — and is marked as a
+/// [TimelineAnchor] so the scroll position can keep a reader who scrolled
+/// away where they were.
 ///
 /// **Only what changed is built again.** A streamed reply emits a new
 /// timeline many times a second, and every emission rebuilt every bubble on
@@ -24,6 +32,7 @@ class ConversationMessageList extends StatefulWidget {
     required this.snapshot,
     required this.keyFor,
     required this.arrived,
+    required this.anchors,
     this.onTapLink,
     this.afterAnswer,
     this.padding = EdgeInsets.zero,
@@ -40,6 +49,9 @@ class ConversationMessageList extends StatefulWidget {
   /// Whether [message] arrived while the conversation was open, so it fades
   /// and lifts into place instead of just being there.
   final bool Function(Message message) arrived;
+
+  /// The timeline's scroll controller, told where each message is laid out.
+  final TimelineScrollController anchors;
 
   /// Handles links in assistant prose.
   final ValueChanged<String>? onTapLink;
@@ -124,46 +136,70 @@ class _ConversationMessageListState extends State<ConversationMessageList> {
     final shown = {for (final m in snapshot.messages) m.id};
     _kept.removeWhere((id, _) => !shown.contains(id));
     _keptAfter.removeWhere((id, _) => !shown.contains(id));
-    final afterAnswer = widget.afterAnswer;
-    final newestTurnId =
-        snapshot.messages.isEmpty ? null : snapshot.messages.last.turnId;
+    final messages = snapshot.messages;
+    final count = messages.length;
+    final newestTurnId = messages.isEmpty ? null : messages.last.turnId;
+    // Where each message sits, newest first, so a message keeps its element
+    // when one arrives below it and every index shifts by one.
+    final indexOf = <String, int>{
+      for (var i = 0; i < count; i++) messages[i].id: count - 1 - i,
+    };
     return SliverPadding(
       padding: widget.padding,
       sliver: SliverList.builder(
-        itemCount: snapshot.messages.length,
+        itemCount: count,
+        findChildIndexCallback: (key) =>
+            key is ValueKey<String> ? indexOf[key.value] : null,
         itemBuilder: (context, index) {
-          final message = snapshot.messages[index];
-          final bubble = _bubbleFor(
-            message,
-            running: message.turnId == snapshot.streamingTurnId,
-            steered: message.role == MessageRole.user &&
-                steeredTurnIds.contains(message.turnId),
-          );
-          if (afterAnswer == null || message.role != MessageRole.assistant) {
-            return bubble;
-          }
-          // An answer keeps one shape while it streams and after it settles
-          // (the bubble's element survives); what its turn did is added under
-          // it once the turn is over.
-          final settled = message.turnId.isNotEmpty &&
-              message.turnId != snapshot.streamingTurnId;
-          Widget? after;
-          if (settled) {
-            final latest = message.turnId == newestTurnId;
-            final kept = _keptAfter[message.id];
-            if (kept != null && kept.latest == latest) {
-              after = kept.widget;
-            } else {
-              after = afterAnswer(message, latest: latest);
-              _keptAfter[message.id] = (latest: latest, widget: after);
-            }
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [bubble, if (after != null) after],
+          final message = messages[count - 1 - index];
+          return TimelineAnchor(
+            key: ValueKey<String>(message.id),
+            id: message.id,
+            controller: widget.anchors,
+            child: _itemFor(message, snapshot, newestTurnId, steeredTurnIds),
           );
         },
       ),
+    );
+  }
+
+  /// [message]'s row: its bubble and, under a settled answer, what its turn
+  /// did.
+  Widget _itemFor(
+    Message message,
+    TurnTimelineSnapshot snapshot,
+    String? newestTurnId,
+    Set<String> steeredTurnIds,
+  ) {
+    final afterAnswer = widget.afterAnswer;
+    final bubble = _bubbleFor(
+      message,
+      running: message.turnId == snapshot.streamingTurnId,
+      steered: message.role == MessageRole.user &&
+          steeredTurnIds.contains(message.turnId),
+    );
+    if (afterAnswer == null || message.role != MessageRole.assistant) {
+      return bubble;
+    }
+    // An answer keeps one shape while it streams and after it settles (the
+    // bubble's element survives); what its turn did is added under it once
+    // the turn is over.
+    final settled =
+        message.turnId.isNotEmpty && message.turnId != snapshot.streamingTurnId;
+    Widget? after;
+    if (settled) {
+      final latest = message.turnId == newestTurnId;
+      final kept = _keptAfter[message.id];
+      if (kept != null && kept.latest == latest) {
+        after = kept.widget;
+      } else {
+        after = afterAnswer(message, latest: latest);
+        _keptAfter[message.id] = (latest: latest, widget: after);
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [bubble, if (after != null) after],
     );
   }
 }
