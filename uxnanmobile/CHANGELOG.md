@@ -6,6 +6,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A second PC now gets this phone's notifications.** The push registration was
+  remembered across connections, so after switching PCs (or reconnecting to one
+  that had lost it) the phone never registered again and that PC could not push
+  to it. It now registers once per connection.
+
 ### Changed
 
 - **Connection details test the connection instead of listing its history.**
