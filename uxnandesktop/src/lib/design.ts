@@ -399,6 +399,14 @@ export const stateHue = {
 export const chat = {
   /** The reading column every chat surface centers on. */
   column: "mx-auto w-full max-w-3xl px-5",
+  /** The timeline's scroller: the container its column measures against. */
+  timeline: "@container/timeline",
+  /** The column's right lane for the scroll rail (`ChatScrollRail`: a 32 px
+   *  strip 4 px off the pane's edge). Where the pane is too narrow for the
+   *  centered column to clear it (below 51rem: a 48rem column, its 1.25rem
+   *  padding and the rail's 2.25rem), the column keeps 2.5rem free on its
+   *  right, so the rail never sits over a row's state or arrow. */
+  railGutter: "@max-[51rem]/timeline:pr-10",
   /** A new chat's question, centered over its composer. */
   hero: "font-title text-xl font-medium tracking-tight text-foreground",
   /** The agent's prose: its settled Markdown chunks stacked at paragraph rhythm,

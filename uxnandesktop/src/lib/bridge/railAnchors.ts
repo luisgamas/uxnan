@@ -17,6 +17,12 @@ export interface RailAnchor {
   reply?: string;
 }
 
+/** Whether the rail is drawn for [anchors]: one message has nowhere to jump.
+ *  The timeline keeps the rail's lane free only while it is (`chat.railGutter`). */
+export function railShown(anchors: readonly RailAnchor[]): boolean {
+  return anchors.length >= 2;
+}
+
 /** How much of each text the preview keeps. */
 const PREVIEW_LENGTH = 90;
 const REPLY_LENGTH = 180;

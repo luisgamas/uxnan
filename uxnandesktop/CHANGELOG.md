@@ -22,6 +22,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
   336 px instead of 952 px. Outside a git repository the card now shows the
   turn's total +/− as well.
 
+### Fixed
+
+- **The chat's scroll rail no longer covers the timeline in a narrow pane.**
+  Below 51rem the rail sat 16 px over the right end of every row — a work
+  group's arrow, a step's exit code. The column now keeps the rail's lane
+  free while the rail shows.
+
 ## [0.0.92] - 20261207
 ### Fixed
 

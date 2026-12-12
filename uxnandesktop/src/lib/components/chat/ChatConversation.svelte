@@ -68,7 +68,7 @@
   import { i18n } from "$lib/i18n";
   import { cn } from "$lib/utils";
   import { chat as chatTokens, icon, pane, text } from "$lib/design";
-  import { railAnchors } from "$lib/bridge/railAnchors";
+  import { railAnchors, railShown } from "$lib/bridge/railAnchors";
   import ChatScrollRail from "./ChatScrollRail.svelte";
   import FindBar, { type FindCount, type FindOption } from "$lib/components/FindBar.svelte";
   import { MAX_CHAT_MATCHES, clearMatches, findInElement, findPattern, firstBelow, markMatches } from "./chatFind";
@@ -771,8 +771,8 @@
           />
         </div>
       {/if}
-      <div bind:this={scroller} onscroll={onScroll} class="uxnan-scroll h-full overflow-y-auto">
-        <div class={cn(chatTokens.column, "flex flex-col gap-5 py-5")}>
+      <div bind:this={scroller} onscroll={onScroll} class={cn(chatTokens.timeline, "uxnan-scroll h-full overflow-y-auto")}>
+        <div class={cn(chatTokens.column, railShown(anchors) && chatTokens.railGutter, "flex flex-col gap-5 py-5")}>
           {#if conversation.loadingOlder}
             <div class="flex justify-center">
               <Spinner class={cn(icon.decorative, "text-muted-foreground")} />

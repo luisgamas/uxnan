@@ -8,7 +8,7 @@
   //
   // A pure input control: it owns no scroll position and reports the chosen
   // anchor through `onselect`; the conversation does the scrolling.
-  import type { RailAnchor } from "$lib/bridge/railAnchors";
+  import { railShown, type RailAnchor } from "$lib/bridge/railAnchors";
   import { i18n } from "$lib/i18n";
   import { cn } from "$lib/utils";
   import { focus, overlay, text } from "$lib/design";
@@ -83,7 +83,7 @@
   const shown = $derived(active === null ? undefined : anchors[active]);
 </script>
 
-{#if anchors.length >= 2}
+{#if railShown(anchors)}
   <div
     class="pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center"
   >
