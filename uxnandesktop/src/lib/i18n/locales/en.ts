@@ -3224,6 +3224,8 @@ export const en = {
   "chat.moreSteps": "Show {n} more steps",
   "chat.earlierStepsOne": "Show {n} earlier step",
   "chat.earlierSteps": "Show {n} earlier steps",
+  "chat.showAllSteps": "Show all {n} steps",
+  "chat.showAllFiles": "Show all {n} files",
   "chat.showFullOutput": "Show the full output",
   "chat.showFullCommand": "Show the full command",
   "chat.showFullThinking": "Show all of it",

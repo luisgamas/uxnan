@@ -3224,6 +3224,8 @@ export const es: Record<MessageKey, string> = {
   "chat.moreSteps": "Mostrar {n} pasos más",
   "chat.earlierStepsOne": "Mostrar {n} paso anterior",
   "chat.earlierSteps": "Mostrar {n} pasos anteriores",
+  "chat.showAllSteps": "Mostrar los {n} pasos",
+  "chat.showAllFiles": "Mostrar los {n} archivos",
   "chat.showFullOutput": "Mostrar la salida completa",
   "chat.showFullCommand": "Mostrar el comando completo",
   "chat.showFullThinking": "Mostrar todo",

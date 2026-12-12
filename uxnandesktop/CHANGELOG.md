@@ -4,6 +4,30 @@ All notable changes to the Uxnan Desktop ADE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+
+- **A chat's work stays compact, however many commands the agent runs.** An
+  open work group now shows its latest three steps, any step still running and
+  its two latest failures, under *Show all N steps* (and *Show less* to go
+  back). A live turn of 60 commands and 20 edits used to grow to 2 400 px of
+  rows while it ran; it now stays at 328 px and keeps its height as steps
+  arrive. Opening a settled group is compact too (2 072 px shorter for the
+  same turn), and reads a summarized run's steps from the bridge only when
+  you ask for all of them. The group's header says how many steps failed
+  while it is still running, not only after.
+- **The files a turn changed fold too.** The card at the end of a turn lists
+  the first three files under its "N files changed +a −d" line, with *Show all
+  N files* for the rest (Review and Undo unchanged). A turn that changed 20
+  files ends on a 181 px card instead of 797 px; the test turn settles at
+  336 px instead of 952 px. Outside a git repository the card now shows the
+  turn's total +/− as well.
+
+### Fixed
+
+- **The chat's scroll rail no longer covers the timeline in a narrow pane.**
+  Below 51rem the rail sat 16 px over the right end of every row — a work
+  group's arrow, a step's exit code. The column now keeps the rail's lane
+  free while the rail shows.
 
 ## [0.0.92] - 20261207
 ### Fixed

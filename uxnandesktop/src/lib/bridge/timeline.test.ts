@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkRunSegment } from "$shared/models/history";
 import {
   changedFiles,
+  compactWork,
   formatElapsed,
   groupParts,
   isActivity,
@@ -12,6 +13,8 @@ import {
   splitAnswer,
   summarizeWork,
   textOf,
+  WORK_PINNED_FAILURES,
+  WORK_TAIL,
 } from "./timeline";
 
 const cmd = (command: string, extra: Record<string, unknown> = {}) => ({
@@ -191,6 +194,59 @@ describe("summarizeWork", () => {
       running: 1,
     });
     expect(runSize(settled)).toBe(370);
+  });
+});
+
+describe("compactWork", () => {
+  const steps = (n: number) => Array.from({ length: n }, (_, i) => cmd(`step ${i}`));
+  const shownAt = (parts: Parameters<typeof compactWork>[0]) => compactWork(parts).shown.map((s) => s.at);
+
+  it("shows a short group whole", () => {
+    const parts = steps(WORK_TAIL);
+    expect(compactWork(parts)).toEqual({ shown: parts.map((step, at) => ({ at, step })), hidden: 0 });
+  });
+
+  it("keeps the latest steps of a long group, the rest counted as hidden", () => {
+    const parts = steps(80);
+    expect(shownAt(parts)).toEqual([77, 78, 79]);
+    expect(compactWork(parts).hidden).toBe(77);
+  });
+
+  it("keeps the latest failures in view after newer steps pushed them out", () => {
+    const parts = steps(60);
+    for (const at of [5, 20, 40]) parts[at] = cmd(`fail ${at}`, { exitCode: 1 });
+    // The oldest failure past the pinned ones is counted, not shown.
+    expect(WORK_PINNED_FAILURES).toBe(2);
+    expect(shownAt(parts)).toEqual([20, 40, 57, 58, 59]);
+    expect(compactWork(parts).hidden).toBe(55);
+  });
+
+  it("keeps every step still running, wherever it is", () => {
+    const parts: Record<string, unknown>[] = steps(30);
+    parts[2] = cmd("npm run dev", { status: "running" });
+    parts[12] = { type: "tool", toolName: "Read", status: "in_progress" };
+    expect(shownAt(parts)).toEqual([2, 12, 27, 28, 29]);
+  });
+
+  it("shows a summarized run as its last step, its other steps hidden", () => {
+    const failedRun = run(0, 49, { failed: 1, last: { type: "command_execution", index: 49, command: "make", exitCode: 2 } });
+    const parts = [failedRun, ...steps(4)];
+    const compact = compactWork(parts);
+    expect(compact.shown.map((s) => s.at)).toEqual([0, 2, 3, 4]);
+    expect(compact.shown[0].step).toBe(failedRun.last);
+    // 54 steps in all, 4 in view.
+    expect(compact.hidden).toBe(50);
+  });
+
+  it("keeps its height while a live group grows", () => {
+    const parts: ReturnType<typeof cmd>[] = [];
+    const sizes: number[] = [];
+    for (let i = 0; i < 40; i += 1) {
+      parts.push(cmd(`step ${i}`));
+      sizes.push(compactWork(parts).shown.length);
+    }
+    expect(Math.max(...sizes)).toBe(WORK_TAIL);
+    expect(sizes.slice(WORK_TAIL - 1).every((n) => n === WORK_TAIL)).toBe(true);
   });
 });
 

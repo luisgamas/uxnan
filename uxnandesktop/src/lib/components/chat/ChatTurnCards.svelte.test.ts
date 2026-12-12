@@ -8,6 +8,7 @@ import { mountWithProviders as mount } from "../../../test/render";
 import { chat } from "$lib/bridge/chat.svelte";
 import { chatActionUi } from "$lib/bridge/chatActions.svelte";
 import ChatTurnChanges from "./ChatTurnChanges.svelte";
+import ChatFilesCard, { FILES_PREVIEW } from "./ChatFilesCard.svelte";
 import ChatUsageLimit from "./ChatUsageLimit.svelte";
 import ChatReviewNotes from "./ChatReviewNotes.svelte";
 
@@ -59,6 +60,73 @@ describe("ChatTurnChanges", () => {
     expect(screen.getByText("Changes undone")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+  });
+});
+
+describe("ChatFilesCard", () => {
+  /** [n] changed files, `src/file-1.ts`…, one line added to each. */
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ path: `src/file-${i + 1}.ts`, additions: 1, deletions: 0 }));
+  const listed = (root: HTMLElement) =>
+    [...root.querySelectorAll("button[title]")].map((b) => b.getAttribute("title"));
+
+  it("lists the first few files of many, and all of them on demand", async () => {
+    const opened: string[] = [];
+    const { screen, user } = mount(ChatFilesCard, {
+      props: { files: many(20), additions: 20, deletions: 0, onopen: (p: string) => opened.push(p) },
+    });
+    expect(FILES_PREVIEW).toBe(3);
+    // The summary keeps the whole turn's measure.
+    expect(screen.getByText("20 files changed")).toBeTruthy();
+    expect(screen.getByText("+20")).toBeTruthy();
+    expect(listed(screen.container)).toEqual(["src/file-1.ts", "src/file-2.ts", "src/file-3.ts"]);
+
+    const toggle = screen.getByRole("button", { name: "Show all 20 files" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await user.click(toggle);
+    expect(listed(screen.container)).toHaveLength(20);
+    await user.click(screen.getByText("src/file-17.ts"));
+    expect(opened).toEqual(["src/file-17.ts"]);
+    await user.click(screen.getByRole("button", { name: "Show less" }));
+    expect(listed(screen.container)).toHaveLength(3);
+  });
+
+  it("lists a few files whole, with no toggle", () => {
+    const { screen } = mount(ChatFilesCard, {
+      props: { files: many(3), additions: 3, deletions: 0, onopen: () => {} },
+    });
+    expect(listed(screen.container)).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+  });
+
+  it("says how many files the bridge's list left out once it is all shown", async () => {
+    const { screen, user } = mount(ChatFilesCard, {
+      props: { files: many(5), count: 9, additions: 9, deletions: 0, onopen: () => {} },
+    });
+    expect(screen.getByText("9 files changed")).toBeTruthy();
+    expect(screen.queryByText("and 4 more")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all 5 files" }));
+    expect(screen.getByText("and 4 more")).toBeTruthy();
+  });
+});
+
+describe("ChatTurnChanges folds a long list", () => {
+  it("keeps Review and Undo over the first few files", async () => {
+    const files = Array.from({ length: 12 }, (_, i) => ({
+      path: `src/m${i}.ts`,
+      status: "modified" as const,
+      additions: 2,
+      deletions: 1,
+    }));
+    const { screen, user } = mount(ChatTurnChanges, {
+      props: { changes: { fileCount: 12, additions: 24, deletions: 12, files }, threadId: "t1", turnId: "u1", folder: "/w" },
+    });
+    expect(screen.getByRole("button", { name: "Review" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Undo/ })).toBeTruthy();
+    expect(screen.getByText("src/m2.ts")).toBeTruthy();
+    expect(screen.queryByText("src/m3.ts")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all 12 files" }));
+    expect(screen.getByText("src/m11.ts")).toBeTruthy();
   });
 });
 

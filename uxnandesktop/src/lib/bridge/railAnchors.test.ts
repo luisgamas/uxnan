@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Turn } from "$shared/models/thread";
-import { railAnchors } from "./railAnchors";
+import { railAnchors, railShown } from "./railAnchors";
 
 function turn(id: string, user: string, reply = "", attachments?: Turn["messages"][number]["attachments"]): Turn {
   return {
@@ -44,5 +44,14 @@ describe("railAnchors", () => {
     const [anchor] = railAnchors([turn("l", "word ".repeat(60))], "Image");
     expect(anchor.preview.length).toBeLessThanOrEqual(90);
     expect(anchor.preview.endsWith("…")).toBe(true);
+  });
+});
+
+describe("railShown", () => {
+  it("draws the rail once there are two messages to jump between", () => {
+    const anchor = { turnId: "a", preview: "hi" };
+    expect(railShown([])).toBe(false);
+    expect(railShown([anchor])).toBe(false);
+    expect(railShown([anchor, { ...anchor, turnId: "b" }])).toBe(true);
   });
 });

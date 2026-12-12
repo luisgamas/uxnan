@@ -9,10 +9,11 @@
   //    under it.
   //  - Once it settles, the work that led to the answer folds behind one line
   //    ("Worked for 1m 3s"). The closing answer stays open, and the files the
-  //    turn changed are gathered into one card at its end: the bridge's own
-  //    measure of them when it has one (`Turn.changes` — with the turn's diff
-  //    and Undo, `ChatTurnChanges`), else the files its edit steps name (a
-  //    folder that is not a git repository).
+  //    turn changed are gathered into one card at its end (`ChatFilesCard`:
+  //    the first few, the rest on demand): the bridge's own measure of them
+  //    when it has one (`Turn.changes` — with the turn's diff and Undo,
+  //    `ChatTurnChanges`), else the files its edit steps name (a folder that
+  //    is not a git repository).
   //  - A turn that ended on the agent's usage limit ends with a card that
   //    continues elsewhere or when the limit resets (`ChatUsageLimit`).
   //
@@ -25,7 +26,6 @@
   import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
   import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
   import CornerDownRightIcon from "@hugeicons/core-free-icons/CornerDownRightIcon";
-  import FileEditIcon from "@hugeicons/core-free-icons/FileEditIcon";
   import type { Turn } from "$shared/models/thread";
   import MarkdownView from "$lib/components/MarkdownView.svelte";
   import ChatUserText from "./ChatUserText.svelte";
@@ -33,6 +33,7 @@
   import ChatMessageMeta from "./ChatMessageMeta.svelte";
   import ChatWorkGroup from "./ChatWorkGroup.svelte";
   import ChatTurnChanges from "./ChatTurnChanges.svelte";
+  import ChatFilesCard from "./ChatFilesCard.svelte";
   import ChatUsageLimit from "./ChatUsageLimit.svelte";
   import { useChat } from "$lib/bridge/chat.svelte";
   import {
@@ -55,7 +56,7 @@
   import { terminals } from "$lib/state/terminals.svelte";
   import { i18n } from "$lib/i18n";
   import { cn } from "$lib/utils";
-  import { chat, focus, icon, row, text } from "$lib/design";
+  import { chat, focus, icon, text } from "$lib/design";
   import ChatWorkingGlyph from "./ChatWorkingGlyph.svelte";
   import ShimmerText from "../ShimmerText.svelte";
 
@@ -243,25 +244,12 @@
         {#if turn.changes}
           <ChatTurnChanges changes={turn.changes} {threadId} turnId={turn.id} folder={cwd} />
         {:else if files.length > 0}
-          <div class={cn(chat.card, "mt-1 flex flex-col gap-0.5 p-1.5")}>
-            <span class={cn(text.menuLabel, "px-1.5 pb-1 pt-0.5")}>
-              {i18n.plural(files.length, "chat.filesChangedOne", "chat.filesChanged")}
-            </span>
-            {#each files as file (file.filename)}
-              <button type="button" class={cn(row.list, row.listInactive)} onclick={() => openFile(file.filename)}>
-                <Icon icon={FileEditIcon} class={cn(icon.decorative, "shrink-0 opacity-70")} />
-                <span class="min-w-0 flex-1 truncate text-left font-mono text-[11px] text-foreground/90">
-                  {file.filename}
-                </span>
-                <span class={cn(text.indicator, "shrink-0 font-mono text-emerald-600 dark:text-emerald-400")}>
-                  +{file.additions}
-                </span>
-                <span class={cn(text.indicator, "shrink-0 font-mono text-red-600 dark:text-red-400")}>
-                  −{file.deletions}
-                </span>
-              </button>
-            {/each}
-          </div>
+          <ChatFilesCard
+            files={files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions }))}
+            additions={files.reduce((sum, f) => sum + f.additions, 0)}
+            deletions={files.reduce((sum, f) => sum + f.deletions, 0)}
+            onopen={openFile}
+          />
         {/if}
 
         {#if limit}
