@@ -438,7 +438,18 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   one **work group**: a compact
   row per step (icon, verb, detail; while it runs its verb carries a soft
   sweep of light and the working spinner sits where the state goes, red when it
-  failed), each one opening to its output or diff. A *Working for 12s* line —
+  failed), each one opening to its output or diff. An open group is
+  **compact**, so a turn of a hundred commands takes the room of a handful: it
+  shows its latest three steps, every step still running and its two latest
+  failures (a failure stays in view after newer steps pass it), under
+  *Show all N steps*, which draws every step in place (*Show less* goes back).
+  A live group therefore stops growing once it holds a few steps, and keeps
+  its height as new ones arrive; its header counts what it holds (*Ran 60
+  commands · 20 edits*), how many failed — while it runs too — and the
+  spinner (`compactWork` in `timeline.ts`). The phone keeps the same groups
+  (consecutive steps, split by the agent's prose) as one closed *Work log*
+  line with its latest step; each client groups on its own, by the same
+  rule. A *Working for 12s* line —
   the same spinner and sweep — sits under the turn. The spinner is the app's
   one "working" mark, in the same hue as in the sidebar and on the project
   cards (`ChatWorkingGlyph`, `stateHue.working`). Both move on the compositor
@@ -482,12 +493,15 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   when the agent answered in several responses (Codex's commentary before its
   final answer), its earlier responses — folds behind one line — *Worked for 1m 3s* (or *Stopped after …* / *Failed after
   …*) — which opens back to it, each work group then closed to its summary
-  (*Ran 3 commands · 2 edits*, and how many failed). The closing answer stays
+  (*Ran 3 commands · 2 edits*, and how many failed), which opens compact. The closing answer stays
   open — with any notice the bridge added after it (a background task cut
   short) — followed by a card of the **files the turn changed**. In a git
   repository it is the bridge's own measure (`Turn.changes`, from snapshots it
   takes before and after every turn, for every agent — `architecture/02a`
-  §5.8.7): "3 files changed +12 −4", each file with its +/−, **Review** (the
+  §5.8.7): "3 files changed +12 −4" over the first three files, each with its
+  +/− (a turn that changed more lists the rest under *Show all N files*, in
+  place, with *Show less* to go back — as the phone folds its list;
+  `ChatFilesCard.svelte`), **Review** (the
   turn's whole diff in a dialog: the files on one side, the chosen file's
   diff on the other, unified or side by side; `TurnChangesDialog.svelte`,
   `turn/changes`) and **Undo** (after a confirmation, `turn/undoChanges`: the
@@ -495,8 +509,8 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   bridge refuses, and the dialog names the files, when one changed after the
   turn, or while an agent works in the same folder). An undo made anywhere
   shows as *Changes undone* (`stream/turn/updated`). Outside a git repository
-  the card lists the files the turn's edit steps name, and a click opens one
-  (`ChatTurnChanges.svelte`). Scrolling to the top loads older
+  the same card lists the files the turn's edit steps name, and a click opens
+  one (`ChatTurnChanges.svelte`). Scrolling to the top loads older
   turns.
 - **A turn that ended on the agent's usage limit** ends with a card that says
   so, when the limit resets (counted down on this machine's clock from the
@@ -537,7 +551,8 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   of steps as one summary — its counts, how many failed, the files it changed
   and its last step — so a
   turn of hundreds of steps costs about what its prose does. Opening a work
-  group reads its steps (`turn/steps`, in pages the bridge fits to 256 KiB)
+  group shows such a run by its last step and reads nothing; *Show all N
+  steps* reads its steps (`turn/steps`, in pages the bridge fits to 256 KiB)
   and draws 100 at a time, with *Show 100 more steps* for the rest (the next
   page is read when the drawn ones run out). A step is its preview: a
   command's first 400 characters and its output's last 1 200 — opening it
@@ -546,7 +561,8 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   its diff when it opens, since no preview carries one. A live step arrives as a preview with its
   place in the turn (`index`): one that settles replaces itself, and a run the
   agent began before the chat was read (a page's summary) and goes on live is
-  one group — its latest step in view, *Show N earlier steps* for the rest.
+  one group — its latest step in view, and under *Show all*, *Show N earlier
+  steps* for the rest.
   What was read is kept while the conversation lives and goes with it
   (`chat.release`). A failure — an answer too large for the connection
   (`ResponseTooLarge`) included — says why, with *Retry*; nothing is asked
@@ -732,7 +748,10 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   longer mark. Pointing at the strip grows the nearest mark and its two
   neighbours and shows that message with the last paragraph of its reply; a
   click, or ↑ ↓ then Enter once it has the focus, scrolls to it. It needs at
-  least two messages.
+  least two messages (`railShown`). While it shows, a pane too narrow for the
+  centered column to clear it (below 51rem) keeps a lane free on the
+  column's right (`chat.railGutter`), so the rail never sits over a row's
+  state or arrow.
   Images are scaled to 2048 px on the long edge (JPEG 85 % when larger, as on
   the phone), up to 10 per message (the phone's limit — past it a toast says
   so), and go as images only to an agent that takes them

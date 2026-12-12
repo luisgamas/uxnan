@@ -1,20 +1,30 @@
 <script lang="ts">
   // A run of consecutive steps (commands, edits, tool calls, thoughts) as one
-  // unit, under a one-line summary ("Ran 3 commands · 2 edits · 4 thoughts"). While the turn runs the
-  // group stays open, so the step in flight is in view, and a pulsing dot marks
-  // it; once the turn settles it closes to the summary, which opens back to the
-  // steps. A single step needs no group and renders as its own row.
+  // unit, under a one-line summary ("Ran 3 commands · 2 edits · 4 thoughts").
+  // While the turn runs the group stays open, so the step in flight is in view,
+  // and a pulsing dot marks it; once the turn settles it closes to the summary,
+  // which opens back to the steps. A single step needs no group and renders as
+  // its own row.
+  //
+  // An open group is compact: its latest steps, every step still running and
+  // its latest failures (`compactWork`), under *Show all N steps* — so a turn
+  // of a hundred commands takes the room of a handful, and a live group stops
+  // growing once it holds a few. *Show all* draws every step in place, and
+  // *Show less* goes back.
   //
   // The history is bounded (plans/046): a page brings a settled run as ONE
   // summary (`WorkRunSegment`: its counts and its last step), and a live turn
-  // streams each step as a preview. The header adds both up. Opening a settled
-  // group reads its runs' steps (`turn/steps`), and draws them a window at a
-  // time — a run of hundreds of steps opens as fast as one of ten, the rest a
-  // click away (the bridge serves them in pages of its byte budget, read as
-  // they are needed). A live group that began before this window read the
-  // turn shows that run's latest step, with its earlier ones a click away.
+  // streams each step as a preview. The header adds both up, and the compact
+  // view shows a run by its last step, so it reads nothing from the bridge.
+  // Showing every step of a settled group reads its runs' steps
+  // (`turn/steps`), and draws them a window at a time — a run of hundreds of
+  // steps opens as fast as one of ten, the rest a click away (the bridge
+  // serves them in pages of its byte budget, read as they are needed). A live
+  // group that began before this window read the turn shows that run's latest
+  // step, with its earlier ones a click away.
   import { untrack } from "svelte";
   import * as Collapsible from "$lib/components/ui/collapsible";
+  import { Button } from "$lib/components/ui/button";
   import { Icon } from "$lib/components/ui/icon";
   import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
   import Layers01Icon from "@hugeicons/core-free-icons/Layers01Icon";
@@ -22,7 +32,7 @@
   import ChatActivity from "./ChatActivity.svelte";
   import ChatOnDemand from "./ChatOnDemand.svelte";
   import type { Conversation } from "$lib/bridge/conversation.svelte";
-  import { lastStepOf, runSize, summarizeWork, type WorkPart } from "$lib/bridge/timeline";
+  import { compactWork, lastStepOf, runSize, summarizeWork, type WorkPart } from "$lib/bridge/timeline";
   import { i18n } from "$lib/i18n";
   import { cn } from "$lib/utils";
   import { chat, icon } from "$lib/design";
@@ -48,12 +58,19 @@
   } = $props();
 
   let open = $state(untrack(() => live));
-  // Close once the turn settles: what is left to read is the summary.
+  /** Every step drawn, not just the compact few. */
+  let all = $state(false);
+  // Close once the turn settles: what is left to read is the summary — and
+  // it opens back compact.
   $effect(() => {
-    if (!live) open = false;
+    if (!live) {
+      open = false;
+      all = false;
+    }
   });
 
   const summary = $derived(summarizeWork(parts));
+  const compact = $derived(compactWork(parts));
   const runs = $derived(parts.filter(isWorkRunSegment));
   /** The one step of a group of one: a lone step, or a run of one. */
   const only = $derived.by(() => {
@@ -85,10 +102,10 @@
   /** How many of each run's steps are drawn, by the run's first index. */
   let shown = $state<Record<number, number>>({});
 
-  // A settled group the user opens reads its runs' steps. A live one does not
-  // by itself: it is open because it runs, and its earlier steps wait for a click.
+  // A settled group showing every step reads its runs' steps. A live one does
+  // not by itself: its earlier steps wait for a click.
   $effect(() => {
-    if (!open || live) return;
+    if (!open || !all || live) return;
     for (const run of runs) untrack(() => void conversation.loadSteps(turnId, run));
   });
 
@@ -143,12 +160,13 @@
     <Collapsible.Trigger class={chat.activity}>
       <Icon icon={Layers01Icon} class={cn(icon.decorative, "shrink-0 opacity-70")} />
       <span class="min-w-0 flex-1 truncate">{label}</span>
-      {#if inFlight}
-        <ChatWorkingGlyph />
-      {:else if summary.failed > 0}
+      {#if summary.failed > 0}
         <span class="shrink-0 text-destructive">
           {i18n.plural(summary.failed, "chat.workFailedOne", "chat.workFailed")}
         </span>
+      {/if}
+      {#if inFlight}
+        <ChatWorkingGlyph />
       {/if}
       <Icon
         icon={ArrowRight01Icon}
@@ -157,13 +175,32 @@
     </Collapsible.Trigger>
     <Collapsible.Content>
       <div class={chat.activityList}>
-        {#each parts as part, i (i)}
-          {#if isWorkRunSegment(part)}
-            {@render runSteps(part)}
-          {:else}
-            <ChatActivity block={part} {live} writing={writing(part)} {turnId} {conversation} />
-          {/if}
-        {/each}
+        {#if compact.hidden > 0}
+          <Button
+            variant="ghost"
+            size="xs"
+            class="self-start text-muted-foreground"
+            aria-expanded={all}
+            onclick={() => (all = !all)}
+          >
+            {all ? i18n.t("chat.showLess") : i18n.t("chat.showAllSteps", { n: String(summary.steps) })}
+          </Button>
+        {/if}
+        {#if all || compact.hidden === 0}
+          {#each parts as part, i (i)}
+            {#if isWorkRunSegment(part)}
+              {@render runSteps(part)}
+            {:else}
+              <ChatActivity block={part} {live} writing={writing(part)} {turnId} {conversation} />
+            {/if}
+          {/each}
+        {:else}
+          <!-- Keyed by place in the group: a step that settles replaces its
+               row, and the tail moving on drops the oldest row. -->
+          {#each compact.shown as entry (entry.at)}
+            <ChatActivity block={entry.step} {live} writing={writing(entry.step)} {turnId} {conversation} />
+          {/each}
+        {/if}
       </div>
     </Collapsible.Content>
   </Collapsible.Root>

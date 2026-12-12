@@ -47,7 +47,7 @@ in `uxnan-workspace-engine` + 5 in `uxnan-host-protocol` + 39 in `uxnan-host` (2
 integration), of which 63 are ignored probes that need something real to talk to
 (one copies and runs a built bridge runtime, 48 live SSH probes — 3 of them against a **Linux host in a
 container**, `npm run test:ssh:linux` — and 7 supervised live
-GitHub tests and 7 supervised live GitLab tests) + 2,324 frontend Vitest tests across two
+GitHub tests and 7 supervised live GitLab tests) + 2,339 frontend Vitest tests across two
 projects — pure logic and **Svelte
 component tests** — plus a **real E2E suite** (WebdriverIO + tauri-driver: 8
 journeys, 24 tests, green on Windows, plus an opt-in GitHub journey pending its
@@ -74,7 +74,10 @@ finding in a chat (Mod+F over the loaded turns) and quoting a terminal's
 selection into it; a chat that is not on screen applying no streamed text
 until it is shown, settled Markdown and code parsed and highlighted once, the
 block still being written highlighted incrementally, and off-screen turns
-skipped by layout (`docs/chat.md` → *For developers*);
+skipped by layout (`docs/chat.md` → *For developers*); work groups kept
+compact — latest steps, running ones and recent failures, *Show all N steps*
+on demand — so a turn of many commands stops growing (`compactWork`), and its
+changed files folded to the first three (`ChatFilesCard`);
 the desktop's projects and the phone's are **one mirrored registry**; a phone
 is **paired from the Bridge window** (the sidebar's Bridge row, or Settings)
 with the running bridge's own QR, and renamed or unpaired from Settings; and
@@ -2050,7 +2053,7 @@ when an announced state exceeds the evidence. Announced today: **Windows
   (Vitest) + vite build + cargo fmt/clippy/test. CI covers `{ubuntu, windows,
   macos-15}` (via `verify-desktop.yml`'s `os-list` input; one Apple Silicon leg —
   Intel runners are being retired and the code is arch-identical); the release gate
-  keeps the default `{ubuntu, windows}`. 1,260 Rust + 2,324 Vitest tests (both
+  keeps the default `{ubuntu, windows}`. 1,260 Rust + 2,339 Vitest tests (both
   projects: pure logic and components). E2E has its own **dispatch-only** Windows
   workflow (`e2e-desktop.yml`), outside the required gate — and it does not pass
   on a hosted runner at all: E2E is a local layer, for the measured reason in the

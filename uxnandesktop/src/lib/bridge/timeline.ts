@@ -220,6 +220,51 @@ export function summarizeWork(parts: readonly WorkPart[]): WorkSummary {
   return summary;
 }
 
+/** How many of a work group's latest steps its compact view shows. */
+export const WORK_TAIL = 3;
+/** How many of a group's latest failed steps stay in its compact view once
+ *  newer steps pushed them out of the tail. */
+export const WORK_PINNED_FAILURES = 2;
+
+export interface CompactWork {
+  /** The parts in view, in the group's order: each one's place in the group
+   *  and the step it shows (a summarized run shows its last step). */
+  shown: { at: number; step: Record<string, unknown> }[];
+  /** How many of the group's steps the compact view leaves out. */
+  hidden: number;
+}
+
+/**
+ * What an open work group shows until the reader asks for every step, so a
+ * turn of a hundred commands takes the room of a handful: its latest
+ * {@link WORK_TAIL} steps, every step still running, and its latest
+ * {@link WORK_PINNED_FAILURES} failures — a failure never scrolls out of
+ * sight just because the agent kept going. A summarized run is one part and
+ * shows its last step; the rest of its steps count as hidden. The set only
+ * moves forward as steps arrive, so a live group keeps its height.
+ */
+export function compactWork(parts: readonly WorkPart[]): CompactWork {
+  const keep = new Set<number>();
+  for (let i = Math.max(0, parts.length - WORK_TAIL); i < parts.length; i += 1) keep.add(i);
+  let pinned = 0;
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const step = lastStepOf(parts[i]);
+    if (!step) continue;
+    if (stepRunning(step)) {
+      keep.add(i);
+    } else if (!keep.has(i) && pinned < WORK_PINNED_FAILURES && stepFailed(step)) {
+      keep.add(i);
+      pinned += 1;
+    }
+  }
+  const shown: CompactWork["shown"] = [];
+  for (const [at, part] of parts.entries()) {
+    const step = lastStepOf(part);
+    if (keep.has(at) && step) shown.push({ at, step });
+  }
+  return { shown, hidden: summarizeWork(parts).steps - shown.length };
+}
+
 /** The files a turn changed, once each, in first-touched order, with their
  *  line counts summed — from its edits, and from the `files` each summarized
  *  run reports for the edits it folds. */

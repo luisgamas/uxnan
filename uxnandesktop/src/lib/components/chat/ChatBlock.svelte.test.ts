@@ -360,7 +360,12 @@ describe("ChatWorkGroup", () => {
     // Folded, it asks for nothing.
     expect(calls).toEqual([]);
 
+    // Open, it is compact: the run's last step, still without a read.
     await user.click(screen.getByText("Ran 240 commands · 10 edits"));
+    await until(() => !folded(screen.queryByText("step 250")));
+    expect(calls).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Show all 250 steps" }));
     await until(() => screen.queryByText("step 100") !== null);
     expect(calls).toEqual([{ method: "turn/steps", params: { threadId: "t1", turnId: "x", from: 1, to: 250 } }]);
     expect(screen.queryByText("step 101")).toBeNull();
@@ -385,9 +390,78 @@ describe("ChatWorkGroup", () => {
     expect(screen.getByText("step 3")).toBeTruthy();
     expect(screen.getByText("npm test")).toBeTruthy();
     expect(calls).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Show all 4 steps" }));
     await user.click(screen.getByRole("button", { name: "Show 2 earlier steps" }));
     await until(() => screen.queryByText("step 1") !== null);
     expect(screen.getByText("step 2")).toBeTruthy();
+  });
+
+  /** [n] settled commands, `step 1`…`step n`, with failures at [failing]. */
+  const commands = (n: number, failing: number[] = []) =>
+    Array.from({ length: n }, (_, i) =>
+      preview(i + 1, failing.includes(i + 1) ? { status: "error", exitCode: 1 } : {}),
+    );
+  /** The step rows drawn in [root]: each row's command. */
+  const rows = (root: HTMLElement) =>
+    [...root.querySelectorAll(".font-mono")].map((n) => n.textContent ?? "").filter((t) => t.startsWith("step"));
+
+  it("keeps a long live group to its latest steps and its failures, and shows all on demand", async () => {
+    const parts = [...commands(79, [7, 30, 41]), preview(80, { command: "npm test", status: "running" })];
+    const { screen, user } = mount(ChatWorkGroup, {
+      props: { parts, live: true, turnId: "x", conversation: conversation() },
+    });
+    // The two latest failures, then the tail; the running step is the last.
+    expect(rows(screen.container)).toEqual(["step 30", "step 41", "step 78", "step 79"]);
+    expect(screen.getByText("npm test")).toBeTruthy();
+    expect(screen.queryByText("step 7")).toBeNull();
+    expect(screen.getByText("3 failed")).toBeTruthy();
+
+    const toggle = screen.getByRole("button", { name: "Show all 80 steps" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await user.click(toggle);
+    expect(rows(screen.container)).toHaveLength(79);
+    await user.click(screen.getByRole("button", { name: "Show less" }));
+    expect(rows(screen.container)).toEqual(["step 30", "step 41", "step 78", "step 79"]);
+  });
+
+  it("keeps its height while steps stream in", async () => {
+    const parts = commands(4);
+    const { screen } = mount(ChatWorkGroup, {
+      props: { parts, live: true, turnId: "x", conversation: conversation() },
+    });
+    const sizes: number[] = [];
+    for (let n = 5; n <= 40; n += 1) {
+      await screen.rerender({ parts: commands(n), live: true, turnId: "x", conversation: conversation() });
+      sizes.push(rows(screen.container).length);
+    }
+    expect(new Set(sizes)).toEqual(new Set([3]));
+    expect(rows(screen.container)).toEqual(["step 38", "step 39", "step 40"]);
+    expect(screen.getByRole("button", { name: "Show all 40 steps" })).toBeTruthy();
+  });
+
+  it("keeps a step still running in view after newer ones", () => {
+    const parts = commands(20);
+    parts[4] = preview(5, { command: "npm run dev", status: "running" });
+    const { screen } = mount(ChatWorkGroup, {
+      props: { parts, live: true, turnId: "x", conversation: conversation() },
+    });
+    expect(screen.getByText("npm run dev")).toBeTruthy();
+    expect(rows(screen.container)).toEqual(["step 18", "step 19", "step 20"]);
+  });
+
+  it("opens a settled group compact, and settling closes one that showed all", async () => {
+    const { screen, user } = mount(ChatWorkGroup, {
+      props: { parts: commands(30, [3]), live: true, turnId: "x", conversation: conversation() },
+    });
+    await user.click(screen.getByRole("button", { name: "Show all 30 steps" }));
+    expect(rows(screen.container)).toHaveLength(30);
+
+    await screen.rerender({ parts: commands(30, [3]), live: false, turnId: "x", conversation: conversation() });
+    await until(() => folded(screen.queryByText("step 30")));
+    await user.click(screen.getByText("Ran 30 commands"));
+    await until(() => !folded(screen.queryByText("step 30")));
+    expect(rows(screen.container)).toEqual(["step 3", "step 28", "step 29", "step 30"]);
+    expect(screen.getByRole("button", { name: "Show all 30 steps" })).toBeTruthy();
   });
 
   it("says why a run's steps could not be read, and reads them again on Retry", async () => {
@@ -402,6 +476,7 @@ describe("ChatWorkGroup", () => {
       props: { parts: [run(0, 2)], live: false, turnId: "x", conversation: c },
     });
     await user.click(screen.getByText("Ran 2 commands"));
+    await user.click(screen.getByRole("button", { name: "Show all 2 steps" }));
     await until(() => screen.queryByText("This is too large to load here.") !== null);
     fail = false;
     await user.click(screen.getByRole("button", { name: "Retry" }));
@@ -610,7 +685,11 @@ describe("ChatTurnView", () => {
     } as Turn;
     await screen.rerender({ turn: moved, threadId: "t1", cwd: "/repo", conversation: c });
     expect(screen.queryAllByText("Thinking")).toEqual([]);
-    expect(screen.getAllByText("Thought")).toHaveLength(2);
+    // The group is compact now — its three latest steps — and the settled
+    // thought among them reads as one.
+    expect(screen.getAllByText("Thought")).toHaveLength(1);
+    expect(screen.getByText("Now the build script.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show all 4 steps" })).toBeTruthy();
   });
 
   it("folds a settled turn's work behind its duration and keeps the answer and its files", async () => {
