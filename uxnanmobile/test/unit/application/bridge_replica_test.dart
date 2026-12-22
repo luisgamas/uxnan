@@ -282,6 +282,23 @@ void main() {
     expect(replica.desktopLinked, isFalse);
   });
 
+  group("the agents' CLIs updating", () {
+    test('asking updates that agent and re-reads the agent list', () async {
+      final changed = replica.agentsChanged.first;
+      await replica.updateAgent('codex');
+      expect(calls.last.$1, 'agent/update');
+      expect(calls.last.$2, {'agentId': 'codex'});
+      await changed;
+    });
+
+    test('checking now asks the bridge and re-reads the agent list', () async {
+      final changed = replica.agentsChanged.first;
+      await replica.checkAgentUpdates();
+      expect(calls.last.$1, 'agent/checkForUpdates');
+      await changed;
+    });
+  });
+
   group('the bridge updating itself', () {
     test('what the bridge says reaches the phone, and a new link resets it',
         () async {

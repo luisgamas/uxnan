@@ -573,7 +573,8 @@ and composed in `application_providers.dart`. The important ones:
   / `desktopLinkedProvider` (who else is on that bridge) and
   `agentsChangedProvider` (`stream/agents/updated`, re-reads `agent/list`).
 - `agentsProvider` (`agent/list`), `agentModelsProvider(agentId)`
-  (`agent/models`), and `agentCapabilitiesProvider(agentId)` (capabilities with
+  (`agent/models`, read again when `agentVersionProvider` changes: that agent's
+  CLI was updated on the PC), and `agentCapabilitiesProvider(agentId)` (capabilities with
   a permissive default when unknown).
 - `gitActionManagerProvider` + `gitRepoStateProvider` / `gitActiveActionProvider`.
 - `pushRegistrarProvider` (kept alive by `_PushHost` in `app.dart`).

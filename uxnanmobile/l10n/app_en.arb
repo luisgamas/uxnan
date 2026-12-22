@@ -1788,6 +1788,12 @@
   "@bridgeVersionUpdating": {"description": "Subtitle while the bridge updates.", "placeholders": {"version": {"type": "String"}}},
   "bridgeVersionFailed": "{version} · the last update failed",
   "@bridgeVersionFailed": {"description": "Subtitle after a failed update.", "placeholders": {"version": {"type": "String"}}},
+  "agentUpdatesGroup": "Agents on your PC",
+  "@agentUpdatesGroup": {"description": "Header of the Updates section's group of agent CLIs."},
+  "agentUpdatesCheck": "Check for new versions",
+  "@agentUpdatesCheck": {"description": "Row that asks the PC's bridge to look for newer agent CLIs right now."},
+  "agentUpdateOnPc": "{current} · {latest} is available — update it on your PC",
+  "@agentUpdateOnPc": {"description": "Subtitle when a newer agent CLI is out but only its package manager can install it.", "placeholders": {"current": {"type": "String"}, "latest": {"type": "String"}}},
   "bridgeUpdateDismiss": "Dismiss",
   "@bridgeUpdateDismiss": {
     "description": "Accessibility label / tooltip for the button that dismisses the bridge-update banner."

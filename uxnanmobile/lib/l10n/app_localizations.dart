@@ -5498,6 +5498,24 @@ abstract class AppLocalizations {
   /// **'{version} · the last update failed'**
   String bridgeVersionFailed(String version);
 
+  /// Header of the Updates section's group of agent CLIs.
+  ///
+  /// In en, this message translates to:
+  /// **'Agents on your PC'**
+  String get agentUpdatesGroup;
+
+  /// Row that asks the PC's bridge to look for newer agent CLIs right now.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for new versions'**
+  String get agentUpdatesCheck;
+
+  /// Subtitle when a newer agent CLI is out but only its package manager can install it.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} · {latest} is available — update it on your PC'**
+  String agentUpdateOnPc(String current, String latest);
+
   /// Accessibility label / tooltip for the button that dismisses the bridge-update banner.
   ///
   /// In en, this message translates to:

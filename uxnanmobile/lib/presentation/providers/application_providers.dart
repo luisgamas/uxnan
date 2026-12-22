@@ -1589,15 +1589,23 @@ final agentsChangedProvider = StreamProvider<int>((ref) {
   return ref.watch(bridgeReplicaProvider).agentsChanged.map((_) => ++changes);
 });
 
+/// The version of an agent's CLI on the connected PC, or null while unknown.
+final agentVersionProvider = Provider.family<String?, String>((ref, agentId) {
+  final agents = ref.watch(agentsProvider).value ?? const <AgentDescriptor>[];
+  for (final agent in agents) {
+    if (agent.agentId == agentId) return agent.update?.installedVersion;
+  }
+  return null;
+});
+
 /// The models a given agent reports (`agent/models`), for the model picker.
-/// Re-fetched whenever the connected device changes so a model added to the
-/// bridge's list (e.g. a new Claude version) appears after the phone reconnects
-/// to the updated bridge — without a cold app restart. Previously this was a
-/// fetch-once provider whose in-memory cache never refreshed, so bridge-side
-/// model additions never reached the picker.
+/// The list comes from the agent's own CLI, so it is asked again when the
+/// connected device changes and when that CLI changes version on the PC.
 final agentModelsProvider = FutureProvider.family<List<AgentModel>, String>(
   (ref, agentId) {
-    ref.watch(connectedDeviceProvider);
+    ref
+      ..watch(connectedDeviceProvider)
+      ..watch(agentVersionProvider(agentId));
     return ref.watch(threadManagerProvider).loadModels(agentId);
   },
 );
@@ -1605,12 +1613,14 @@ final agentModelsProvider = FutureProvider.family<List<AgentModel>, String>(
 /// The special ("slash") commands a given agent reports (`agent/commands`), for
 /// the composer's `/` palette. Keyed by agent + the thread/project `cwd` so a
 /// project's own custom commands are discovered alongside user-level ones.
-/// Re-fetched whenever the connected device changes so commands added on the
-/// bridge appear after a reconnect — mirroring [agentModelsProvider].
+/// Re-fetched when the connected device or the CLI's version changes —
+/// mirroring [agentModelsProvider].
 final agentCommandsProvider =
     FutureProvider.family<List<AgentCommand>, ({String agentId, String? cwd})>(
   (ref, arg) {
-    ref.watch(connectedDeviceProvider);
+    ref
+      ..watch(connectedDeviceProvider)
+      ..watch(agentVersionProvider(arg.agentId));
     return ref
         .watch(threadManagerProvider)
         .loadCommands(arg.agentId, cwd: arg.cwd);

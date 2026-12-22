@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uxnan/domain/entities/agent_descriptor.dart';
+import 'package:uxnan/domain/enums/agent_id.dart';
 import 'package:uxnan/domain/enums/update_check_interval.dart';
 import 'package:uxnan/domain/value_objects/app_update_status.dart';
 import 'package:uxnan/domain/value_objects/bridge_update.dart';
@@ -10,6 +12,7 @@ import 'package:uxnan/presentation/providers/application_providers.dart';
 import 'package:uxnan/presentation/providers/update_providers.dart';
 import 'package:uxnan/presentation/theme/icons.dart';
 import 'package:uxnan/presentation/theme/spacing.dart';
+import 'package:uxnan/presentation/widgets/agent_logo.dart';
 import 'package:uxnan/presentation/widgets/bridge_update_action.dart';
 import 'package:uxnan/presentation/widgets/expressive_card.dart';
 import 'package:uxnan/presentation/widgets/expressive_progress.dart';
@@ -68,6 +71,7 @@ class UpdatesSectionScreen extends ConsumerWidget {
               const _IntervalSelector(),
               NeSectionHeader(label: l10n.settingsUpdatesBridgeGroup),
               const _BridgeVersionCard(),
+              const _AgentVersions(),
             ]),
           ),
         ),
@@ -190,6 +194,120 @@ class _BridgeVersionCardState extends ConsumerState<_BridgeVersionCard> {
                       )
                     : null,
       ),
+    );
+  }
+}
+
+/// The agent CLIs on the connected PC: each one's version, and a one-tap update
+/// when a newer one is out — the bridge updates it there (`agent/update`).
+/// Nothing is drawn while no PC is connected (the bridge card above says so).
+class _AgentVersions extends ConsumerStatefulWidget {
+  const _AgentVersions();
+
+  @override
+  ConsumerState<_AgentVersions> createState() => _AgentVersionsState();
+}
+
+class _AgentVersionsState extends ConsumerState<_AgentVersions> {
+  bool _checking = false;
+
+  /// Runs [ask] and shows the bridge's refusal as it put it.
+  Future<void> _ask(Future<void> Function() ask) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ask();
+    } on RpcError catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<void> _check() async {
+    setState(() => _checking = true);
+    await _ask(ref.read(bridgeReplicaProvider).checkAgentUpdates);
+    if (mounted) setState(() => _checking = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final connected = ref.watch(connectedDeviceProvider).value != null;
+    // Only the agents whose version the bridge told: an older bridge tells
+    // none, and there is nothing to show for it.
+    final agents = [
+      for (final agent
+          in ref.watch(agentsProvider).value ?? const <AgentDescriptor>[])
+        if (agent.available && agent.update != null) agent,
+    ];
+    if (!connected || agents.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NeSectionHeader(label: l10n.agentUpdatesGroup),
+        ExpressiveCardGroup(
+          count: agents.length + 1,
+          itemBuilder: (context, i, position) => ExpressiveCard(
+            position: position,
+            color: colors.surfaceContainer,
+            padding: EdgeInsets.zero,
+            child: i < agents.length
+                ? _agentTile(l10n, colors, agents[i])
+                : ListTile(
+                    leading: UxIcon(
+                      UxIcons.refresh,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    title: Text(l10n.agentUpdatesCheck),
+                    trailing: _checking ? const PolygonLoader(size: 20) : null,
+                    onTap: _checking ? null : _check,
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _agentTile(
+    AppLocalizations l10n,
+    ColorScheme colors,
+    AgentDescriptor agent,
+  ) {
+    final update = agent.update!;
+    final version = update.installedVersion;
+    final latest = update.latestVersion ?? '';
+    final updating = update.phase == BridgeUpdatePhase.updating;
+    final failure = update.failure;
+    final subtitle = switch (update) {
+      _ when updating => l10n.bridgeVersionUpdating(latest),
+      _ when failure != null =>
+        '${l10n.bridgeVersionFailed(version)}\n${failure.message}',
+      _ when update.available && !update.canApply =>
+        l10n.agentUpdateOnPc(version, latest),
+      _ when update.available => l10n.bridgeVersionAvailable(version, latest),
+      _ when update.latestVersion == null => version,
+      _ => l10n.bridgeVersionUpToDate(version),
+    };
+    return ListTile(
+      leading: AgentLogo(
+        agent: AgentIdParsing.fromWireId(agent.agentId),
+        size: UxnanSize.iconContent,
+        color: colors.onSurfaceVariant,
+      ),
+      title: Text(agent.displayName),
+      subtitle: Text(subtitle),
+      trailing: updating
+          ? const PolygonLoader(size: 20)
+          : update.available && update.canApply
+              ? FilledButton.tonal(
+                  onPressed: () => _ask(
+                    () => ref
+                        .read(bridgeReplicaProvider)
+                        .updateAgent(agent.agentId),
+                  ),
+                  child: Text(l10n.bridgeUpdateAction),
+                )
+              : null,
     );
   }
 }
