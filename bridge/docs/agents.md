@@ -458,12 +458,35 @@ real `.exe`/`.com`). A path configured in `agents.<id>.binaryPath` always wins.
 (`login-path.ts`), because a service or a GUI launch starts with a minimal one.
 Detection is live: `agent/list` re-checks at most every 10 s, an agent
 installed while the bridge runs gets its adapter built where it was found, and
-every client hears it (`stream/agents/updated`). A CLI that *moves* while the
-bridge runs gets its adapter rebuilt at the new path too, so no adapter keeps
-spawning the one that is gone — the agent list did not change, so nothing is
-announced — and never while that agent has a turn running: then nothing is
+every client hears it (`stream/agents/updated`). A CLI that *moves* or *changes
+version* while the bridge runs gets its adapter rebuilt on the current install
+too, and is announced as well, so every client asks for its models again —
+never while that agent has a turn running: then nothing is
 swapped and the next re-check retries. `agent/doctor` lists, per agent, the
 command it runs and every location it checked.
+
+### Keeping the agent CLIs current
+
+`src/agents/agent-updates.ts` reads each CLI's version, looks for a newer one
+every 3 hours (and on `agent/checkForUpdates`) and updates it on `agent/update`.
+Only the long-running daemon does any of it. The state is
+`AgentDescriptor.update`; `uxnan-bridge agents [update <id>]`, both apps'
+Settings → Updates and the desktop's model picker show it.
+
+| Agent | Newest version from | Updated by |
+|---|---|---|
+| Claude Code | its release feed, on the channel in `~/.claude/settings.json` | npm, or its own `update` |
+| Codex, pi | npm | npm, or their own update command |
+| OpenCode | npm (`opencode-ai` for 0.x/1.x, `@opencode/cli` for 2.x) | npm, or its own update command |
+| Antigravity | the manifest its updater reads | its own `update` |
+| Grok | `grok update --check --json` | its own `update` |
+| Zero | npm (`@twigpine/zero`, its current name) | npm; an install of the old `@gitlawb/zero` shows the two commands to run |
+
+An npm install is updated by the npm beside it, into the same prefix. One owned
+by Homebrew or WinGet is never touched: the command is shown. An update counts
+as done when the CLI reports a newer version, whatever its installer's exit
+code. Versions checked live 2026-12-21 on macOS; updates run live for Codex and
+pi (npm, scratch prefixes).
 
 ### MCP servers for every run: the bridge's own and the desktop's
 
@@ -1628,7 +1651,7 @@ folded the same way.
 *Spend*). Spend is read from the transcripts
 (`src/usage/transcript-usage.ts`, architecture `02a` §5.8.10), which record
 tokens per response but cost only per CLI process (`cost-state`), so a new generation still needs an entry there, keyed
-on the model id rather than its family. A model without one is shown as
+on the exact model id (its date suffix aside), never a prefix. A model without one is shown as
 unpriced tokens, never a guess.
 
 ## What a turn changed, and undoing it (turn checkpoints)

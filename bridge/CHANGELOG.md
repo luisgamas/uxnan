@@ -4,6 +4,27 @@ All notable changes to the bridge daemon are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+
+- **The bridge keeps the agent CLIs current.** It reads each one's version,
+  looks for a newer one every 3 hours where that CLI publishes its releases,
+  and updates it on request the way it was installed: npm into the same prefix,
+  a native install through its own update command. One a package manager owns
+  (Homebrew, WinGet), or whose npm package was renamed, shows the command to
+  run instead. No turn starts on an agent while it updates, and an agent that
+  is working is not updated.
+- `uxnan-bridge agents` prints the agents' versions and the updates available;
+  `uxnan-bridge agents update <id>` asks the running bridge to do one.
+- Prices for Opus 5.6 and Sonnet 5.6.
+
+### Fixed
+
+- **An agent CLI updated while the bridge runs is noticed.** Its adapter is
+  rebuilt on the new install and every client is told, so new models appear
+  without restarting anything.
+- A Claude model is priced only by its exact id. The rate used to be found by
+  prefix, so Opus 5.6 was charged as Opus 5 and Sonnet 5.6's cache reads at
+  twice their price; a model without a row now shows as unpriced tokens.
 
 ## [0.0.57-alpha.20261206] - 20261206
 ### Added

@@ -32,6 +32,7 @@ function fakeContext(): BridgeContext {
     sessionHolds: {} as BridgeContext['sessionHolds'],
     sessionTitles: {} as BridgeContext['sessionTitles'],
     agentInstalls: {} as BridgeContext['agentInstalls'],
+    agentUpdates: {} as BridgeContext['agentUpdates'],
     projects: {} as BridgeContext['projects'],
     ledger: {} as BridgeContext['ledger'],
     settings: {} as BridgeContext['settings'],

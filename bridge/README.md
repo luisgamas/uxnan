@@ -205,6 +205,7 @@ uxnan-bridge relay status     # also: use <wss-url> · enable · disable · upda
 uxnan-bridge share create --view <id> | --file <path> [--title <t>] [--expires <days>|never]  # print an encrypted link
 uxnan-bridge share list       # also: update <shareId> · revoke <shareId>
 uxnan-bridge update           # ask the running bridge to update itself
+uxnan-bridge agents           # the agent CLIs' versions; also: update <id>
 uxnan-bridge version          # print the installed version (starts nothing)
 ```
 
@@ -257,7 +258,7 @@ Task-focused guides live in [`docs/`](docs/):
 ## Architecture
 
 - **Contracts.** Consumes [`@uxnan/shared`](../shared/README.md) for JSON-RPC and
-  E2EE types and runtime validators. The bridge exposes **118 JSON-RPC methods +
+  E2EE types and runtime validators. The bridge exposes **120 JSON-RPC methods +
   28 streaming notifications** (see `shared/src/jsonrpc/`); the mobile app keeps
   manually-synced Dart equivalents of the same shapes.
 - **State.** Non-secret JSON under `~/.uxnan/` (atomic writes; a streaming

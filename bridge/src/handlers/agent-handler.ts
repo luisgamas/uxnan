@@ -25,6 +25,13 @@ export function registerAgentHandlers(router: HandlerRouter): void {
     ctx.agentInstalls.refresh(true);
     return { agents: ctx.agentInstalls.diagnose() };
   });
+  router.register('agent/update', (p, ctx: BridgeContext) => ({
+    update: ctx.agentUpdates.apply(requireString(p, 'agentId') as AgentId),
+  }));
+  router.register('agent/checkForUpdates', async (_p, ctx: BridgeContext) => {
+    await ctx.agentUpdates.check();
+    return { agents: ctx.agentManager.listAgents() };
+  });
   router.register(
     'agent/models',
     async (p, ctx: BridgeContext): Promise<AgentModelsResult> => ({

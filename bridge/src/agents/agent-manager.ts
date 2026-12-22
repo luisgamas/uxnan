@@ -26,6 +26,7 @@ import {
   type AgentCommand,
   type AgentCommandInvocation,
   type AgentDescriptor,
+  type AgentUpdate,
   type AgentId,
   type AgentModel,
   type AgentStreamEvent,
@@ -331,6 +332,7 @@ interface PendingText {
 export class AgentManager {
   readonly #adapters = new Map<AgentId, IAgentAdapter>();
   readonly #meta = new Map<AgentId, AgentMeta>();
+  readonly #updates = new Map<AgentId, AgentUpdate>();
   /** The last model list each agent gave, for {@link AgentManager.#withDefaults}. */
   readonly #modelsSeen = new Map<AgentId, { models: AgentModel[]; at: number }>();
   readonly #started = new Set<AgentId>();
@@ -470,6 +472,12 @@ export class AgentManager {
     if (meta && meta.deprecated !== true) meta.available = available;
   }
 
+  /** What `AgentUpdates` knows of an agent's CLI, shown on the agent list. */
+  setUpdate(agentId: AgentId, update: AgentUpdate | undefined): void {
+    if (update) this.#updates.set(agentId, update);
+    else this.#updates.delete(agentId);
+  }
+
   /** Whether a turn of [agentId] is running right now, on any thread. */
   hasActiveWork(agentId: AgentId): boolean {
     for (const threadId of this.#activeTurnByThread.keys()) {
@@ -492,6 +500,7 @@ export class AgentManager {
   listAgents(): AgentDescriptor[] {
     return [...this.#adapters.values()].map((adapter) => {
       const meta = this.#meta.get(adapter.agentId);
+      const update = this.#updates.get(adapter.agentId);
       return {
         agentId: adapter.agentId,
         displayName: meta?.displayName ?? adapter.agentId,
@@ -499,6 +508,7 @@ export class AgentManager {
         capabilities: adapter.capabilities,
         ...(meta?.deprecated === true ? { deprecated: true } : {}),
         ...(meta?.defaultModel !== undefined ? { defaultModel: meta.defaultModel } : {}),
+        ...(update && meta?.available !== false ? { update } : {}),
       };
     });
   }
@@ -737,6 +747,14 @@ export class AgentManager {
       throw new RpcError(
         JsonRpcErrorCode.AgentNotRunning,
         `no adapter registered for agent '${agentId}'`,
+      );
+    }
+    // Its files are being replaced: a CLI started now could be half of each.
+    if (this.#updates.get(agentId)?.phase === 'updating') {
+      throw new RpcError(
+        JsonRpcErrorCode.AgentBusy,
+        `${this.#meta.get(agentId)?.displayName ?? agentId} is being updated; send it again in a moment.`,
+        { reason: 'updating' },
       );
     }
 

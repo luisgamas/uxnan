@@ -120,6 +120,11 @@ push validation (FOR-HUMAN).
   `view-check.test.ts`) and measured live with Claude Code, Codex, OpenCode, pi
   and Grok (`docs/agents.md` → *Agent views*).
 
+- **The agent CLIs are kept current** (architecture/02a §5.8.17,
+  `agents/agent-updates.ts`): versions, newer releases and one-request updates
+  for the seven wired agents, on every client. Run for real on macOS against
+  Codex and pi in scratch npm prefixes, and through an isolated bridge with
+  `uxnan-bridge agents update codex` (0.172.0 → 0.179.0).
 - **The bridge updates itself** (architecture/02a §5.8.18, `self-update.ts`):
   it checks the registry hourly while it runs, tells every client
   (`stream/bridge/updated`, `bridge/status` → `update`), and on `bridge/update`
@@ -695,6 +700,12 @@ stdio) or `opencode-adapter.ts` (HTTP/SSE over `opencode serve`).
       ideally from the *Smoke — platforms* workflow. Marker: `inspectProcess`.
 - [ ] **Log size-rotation + retention** — `createFileLogger` does daily rotation +
       secret redaction; add size-based rotation + pruning of old log files.
+- [ ] **Agent updates: the paths not run live** (`agents/agent-updates.ts`).
+      The CLIs' own update commands (Claude Code, Codex, OpenCode, pi,
+      Antigravity, Grok native installs), any install on Windows or Linux, and
+      the Homebrew / WinGet detection are covered by unit tests only: running
+      them would have changed the maintainer's own CLIs. Unblocked by a scratch
+      machine or the next real release of each CLI.
 - [ ] **The self-update's last live paths.** Run live on every platform by the
       *Smoke — platforms* workflow (2026-09-27): systemd `--user` on Linux, Task
       Scheduler on Windows and launchd on macOS each update to the newest
@@ -812,7 +823,7 @@ measured and did **not** finish. Each is open work, not a defect of what shipped
 
 - [ ] **Claude fast mode is not priced (a 2x under-estimate).** Anthropic bills
       fast mode at double — $16/$80 on Fable 5.2 and Mythos 5.2, $8/$40 on Opus
-      5.5, $10/$50 on Opus 5 (Opus 4.8 no longer has it, read 2026-12-05) — and
+      5.6 and 5.5, $10/$50 on Opus 5 (Opus 4.8 no longer has it, read 2026-12-05) — and
       Claude Code's `initialize` reports `supportsFastMode` on those.
       `CLAUDE_PRICES` in `src/usage/usage-prices.ts` does not carry the 2x, so a
       turn run in fast mode is estimated at half. The session-level
