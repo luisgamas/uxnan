@@ -83,6 +83,7 @@
   import ResourceSettings from "./ResourceSettings.svelte";
   import ResourceModeSection from "./ResourceModeSection.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+  import AgentUpdatesSection from "./AgentUpdatesSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import AgentSettingsRow from "./AgentSettingsRow.svelte";
   import { TERMINAL_SCROLLBACK_PRESETS } from "$lib/terminal/scrollback";
@@ -1428,6 +1429,7 @@
             <AgentHooksPanel />
           </SettingsSection>
         {:else if app.settingsSection === "updates"}
+          <div class="flex flex-col gap-6">
           <SettingsSection title={i18n.t("settings.updates")} description={i18n.t("settings.updatesDesc")}>
             <div class="divide-y divide-border/60">
               <!-- Current version + manual check (a plain row, not a boxed card). -->
@@ -1594,6 +1596,8 @@
               </SettingsRow>
             </div>
           </SettingsSection>
+          <AgentUpdatesSection />
+          </div>
         {:else if app.settingsSection === "browser"}
           <SettingsSection bare title={i18n.t("settings.browser")} description={i18n.t("settings.browserDesc")}>
             <div class="space-y-6">

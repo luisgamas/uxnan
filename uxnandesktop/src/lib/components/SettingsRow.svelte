@@ -64,9 +64,9 @@
     </div>
   {/if}
   {#if control}
-    <div class="md:justify-self-end">{@render control()}</div>
+    <div class="min-w-0 md:justify-self-end">{@render control()}</div>
   {/if}
   {#if children}
-    <div class="md:col-span-2">{@render children()}</div>
+    <div class="min-w-0 md:col-span-2">{@render children()}</div>
   {/if}
 </div>

@@ -226,6 +226,8 @@ export interface AppSettings {
   agentShellProfileId?: string | null;
   /** Notify when an agent goes idle while you're in another space. Default on. */
   agentNotifications?: boolean;
+  /** Say once when a newer version of an agent's CLI is out. Default on. */
+  agentUpdateNotices?: boolean;
   /** Name each agent session at launch for the CLIs that accept a caller-chosen
    *  id, so a tab is resumable from the moment the agent starts rather than only
    *  once a hook has reported one (see `agentSessionId.ts`). Default on. */
@@ -1981,6 +1983,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultAgentId: null,
   agentShellProfileId: null,
   agentNotifications: true,
+  agentUpdateNotices: true,
   pinAgentSessions: true,
   autoInstallHooks: true,
   language: "system",

@@ -46,6 +46,7 @@
   import type { AgentCommandInvocation } from "$shared/agents/agent-capabilities";
   import type { TurnAttachment } from "$shared/models/workspace";
   import { useChat } from "$lib/bridge/chat.svelte";
+  import { pickerUpdate, requestAgentUpdate } from "$lib/bridge/agentUpdates";
   import { bridgeAgentForCommand, bridgeAgentLogo, startingAgent } from "$lib/bridge/agents";
   import { app } from "$lib/state/app.svelte";
   import { terminals, type ChatTab } from "$lib/state/terminals.svelte";
@@ -108,14 +109,16 @@
       logo: bridgeAgentLogo(a.agentId),
       available: a.available,
       ...(a.available ? {} : { note: i18n.t("chat.notInstalled") }),
+      ...pickerUpdate(a),
     })),
   );
-  // Another agent's models, asked for when the picker shows them.
+  // The models the picker shows, asked again each time: what is loaded stays
+  // in view meanwhile, and an account or a CLI that changed is caught up with.
   const browsing = new SvelteSet<string>();
   function browseAgent(id: string) {
-    if (chat.cachedModels(id).length > 0 || browsing.has(id)) return;
+    if (browsing.has(id)) return;
     browsing.add(id);
-    void chat.modelsFor(id).finally(() => browsing.delete(id));
+    void chat.modelsFor(id, { fresh: true }).finally(() => browsing.delete(id));
   }
   const models = $derived(chat.cachedModels(agentId));
   const caps = $derived(chat.agent(agentId)?.capabilities);
@@ -358,6 +361,7 @@
               modelsOf={(id) => chat.cachedModels(id)}
               loadingOf={(id) => browsing.has(id)}
               onBrowse={browseAgent}
+              onUpdate={(id) => void requestAgentUpdate(chat, id)}
               disabled={!agentId}
               onSelect={pickModel}
             />

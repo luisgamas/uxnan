@@ -574,6 +574,10 @@ pub struct AppSettings {
     /// looking at another space. Default on.
     #[serde(default = "default_true")]
     pub agent_notifications: bool,
+    /// Whether to say, once per version, that an agent's CLI can be updated.
+    /// Default on.
+    #[serde(default = "default_true")]
+    pub agent_update_notices: bool,
     /// Name each agent session at launch, for the CLIs that accept a
     /// caller-chosen id (`claude`/`grok`/`pi --session-id`; not `agy --conversation`,
     /// which since agy 1.2 only resumes an id agy itself created).
@@ -1479,6 +1483,7 @@ impl Default for AppSettings {
             default_agent_id: None,
             agent_shell_profile_id: None,
             agent_notifications: true,
+            agent_update_notices: true,
             pin_agent_sessions: true,
             auto_install_hooks: true,
             language: default_language(),

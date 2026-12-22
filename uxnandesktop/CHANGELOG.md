@@ -4,6 +4,27 @@ All notable changes to the Uxnan Desktop ADE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+
+- **Update your agents with one click.** Settings → Updates lists the agents on
+  this PC with their version and an *Update* button when a newer one is out
+  (*Update all* for several), or the command to run when only a package manager
+  can do it. The model picker offers the update of the agent you are looking
+  at, and a notice says once per version that there is one (it can be turned
+  off).
+
+### Fixed
+
+- **A chat opens at its newest message.** Its turns took their real height a
+  frame after the view was put at the end, and that was read as you having
+  scrolled up: the chat stayed near the top, and the wrong place was kept for
+  the next time. Now only moving up leaves the end, and reopening a chat always
+  lands at the end; a tab left open keeps the place you scrolled to.
+- **New models appear without restarting the app.** The list is asked again
+  when an agent's CLI changes version and each time the model picker opens; it
+  was only read again after reconnecting to the bridge.
+- A long command in a settings row scrolls inside its box in a narrow window
+  instead of widening the page.
 
 ## [0.0.93] - 20261212
 ### Changed

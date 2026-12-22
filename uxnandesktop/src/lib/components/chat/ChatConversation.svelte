@@ -41,6 +41,7 @@
   import ChatRequest from "./ChatRequest.svelte";
   import ChatTurnView from "./ChatTurnView.svelte";
   import { sessionKey, useChat } from "$lib/bridge/chat.svelte";
+  import { pickerUpdate, requestAgentUpdate } from "$lib/bridge/agentUpdates";
   import { terminalSessionsFor } from "$lib/state/terminalSessions.svelte";
   import ChatTransferBanner from "./ChatTransferBanner.svelte";
   import { usage } from "$lib/state/usage.svelte";
@@ -259,7 +260,7 @@
   const pickerAgents = $derived.by<PickerAgent[]>(() => {
     const id = thread?.agentId;
     if (!id) return [];
-    return [{ id, label: agent?.displayName ?? id, logo: bridgeAgentLogo(id), available: true }];
+    return [{ id, label: agent?.displayName ?? id, logo: bridgeAgentLogo(id), available: true, ...pickerUpdate(agent) }];
   });
 
   // Where the agent's plan stands, for the context ring: the plan is read
@@ -1071,6 +1072,8 @@
             value={thread?.model ?? ""}
             loading={modelsLoading}
             allowDefault={false}
+            onBrowse={(id) => void chat.modelsFor(id, { fresh: true })}
+            onUpdate={(id) => void requestAgentUpdate(chat, id)}
             onSelect={(id) => void setModel(id)}
           />
           <RunOptionsPicker options={model?.options ?? []} bind:values={optionValues} />

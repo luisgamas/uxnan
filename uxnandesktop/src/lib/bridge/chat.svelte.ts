@@ -29,6 +29,7 @@ import type {
   AgentCommand,
   AgentCommandInvocation,
   AgentDescriptor,
+  AgentUpdate,
   AgentModel,
 } from '$shared/agents/agent-capabilities';
 import type { TurnAttachment } from '$shared/models/workspace';
@@ -484,6 +485,36 @@ export class ChatStore {
     }
   }
 
+  /** An agent's CLI changed version (or came back) while the app was open:
+   *  what the old one listed — its models, its commands — is asked again. The
+   *  models shown stay until the new ones answer. */
+  #forgetOldInstall(before: AgentDescriptor | undefined, now: AgentDescriptor): void {
+    const from = before?.update?.installedVersion;
+    const updated = from !== undefined && from !== now.update?.installedVersion;
+    const appeared = before !== undefined && !before.available;
+    if (!now.available || !(updated || appeared)) return;
+    for (const key of [...this.#commands.keys()]) {
+      if (key.startsWith(`${now.agentId}\n`)) this.#commands.delete(key);
+    }
+    if (this.#models.has(now.agentId)) void this.modelsFor(now.agentId, { fresh: true });
+  }
+
+  /** Update an agent's CLI (`agent/update`): the bridge does it, and tells how
+   *  it went on the agent list. Throws with the bridge's reason when it will
+   *  not (a turn running, an install its package manager owns). */
+  async updateAgent(agentId: string): Promise<void> {
+    const { update } = await this.#client.call<{ update: AgentUpdate }>('agent/update', { agentId });
+    this.agents = this.agents.map((a) => (a.agentId === agentId ? { ...a, update } : a));
+  }
+
+  /** Look for newer agent CLIs now (`agent/checkForUpdates`). */
+  async checkAgentUpdates(): Promise<void> {
+    const result = await this.#client.call<{ agents: AgentDescriptor[] }>('agent/checkForUpdates');
+    this.agents = (result?.agents ?? []).filter(
+      (a) => !a.deprecated && isUserFacingAgent(a.agentId),
+    );
+  }
+
   /** Loads every available agent's models in the background, one agent at a
    *  time, so a model menu opens on a full list instead of a spinner. Cheap to
    *  call again: cached agents are skipped. */
@@ -790,7 +821,9 @@ export class ChatStore {
       case 'stream/agents/updated': {
         const agents = (notification.params as AgentsUpdatedParams | undefined)?.agents;
         if (Array.isArray(agents)) {
+          const before = new Map(this.agents.map((a) => [a.agentId, a]));
           this.agents = agents.filter((a) => !a.deprecated && isUserFacingAgent(a.agentId));
+          for (const agent of this.agents) this.#forgetOldInstall(before.get(agent.agentId), agent);
         }
         return;
       }

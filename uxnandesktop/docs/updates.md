@@ -266,3 +266,13 @@ installers by downloading them from the GitHub Release manually.
   keys fail verification.
 - **Stale staged download** — if a newer release appears between download and
   install, `updater_install` refuses the stale bytes and asks to download again.
+
+## The agents' own versions
+
+Settings → Updates also lists the agent CLIs on this PC. The bridge owns that
+part (architecture/02a §5.8.17): it knows each version, updates the CLI the way
+it was installed and says how it went on the agent list. The app only shows it
+and asks: `AgentUpdatesSection.svelte`, the line under the model picker's list,
+and one notice per new version (`src/lib/bridge/agentUpdates.ts`, setting
+`agentUpdateNotices`, on by default). Without a bridge there is nothing to show.
+A host's agents are offered in that host's chats, by its own bridge.

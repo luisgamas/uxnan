@@ -17,7 +17,7 @@ which tracks assets only a human can provide.)
 standalone app** (three-panel shell, PTY terminals + splits, git worktrees, git
 status/diff/stage/commit/history, agent monitoring with the axum hook server +
 OSC/process layers, settings/themes/i18n, multi-agent orchestration,
-**in-app auto-updater**, **a control surface for agents and shells (MCP tools + `uxnan-cli`, `docs/control-api.md`)**, **orchestration run
+**in-app auto-updater**, **one-click agent CLI updates** (through the bridge, `docs/updates.md`), **a control surface for agents and shells (MCP tools + `uxnan-cli`, `docs/control-api.md`)**, **orchestration run
 engine**, **user quick commands**, **GitHub integration (`gh`-backed, its read
 side validated against captured real GitHub data — `docs/github-validation.md`)**,
 **"Open with" external editors/IDEs**, **automations**, **pets**, **a reproducible

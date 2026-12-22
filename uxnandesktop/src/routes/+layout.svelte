@@ -3,6 +3,7 @@
   import "../app.css";
   import { onMount, untrack } from "svelte";
   import { bridge, bridges } from "$lib/bridge/client.svelte";
+  import { takeUntold } from "$lib/bridge/agentUpdates";
   import { chat, onChatStore } from "$lib/bridge/chat.svelte";
   import { startChatAlerts } from "$lib/state/chatAlerts";
   import { terminals } from "$lib/state/terminals.svelte";
@@ -105,6 +106,28 @@
       notify: (title, body) => void notify(title, body),
       t: (key, params) => i18n.t(key, params),
     });
+    // A newer version of an agent's CLI: said once per version, with the way
+    // to it (Settings → Updates).
+    const stopAgentNotices = $effect.root(() => {
+      $effect(() => {
+        if (app.settings.agentUpdateNotices === false) return;
+        const untold = takeUntold(chat.agents);
+        if (untold.length === 0) return;
+        const [first] = untold;
+        toast.info(
+          untold.length === 1
+            ? i18n.t("agentUpdates.noticeOne", {
+                name: first.displayName,
+                version: first.update?.latestVersion ?? "",
+              })
+            : i18n.t("agentUpdates.noticeMany", { names: untold.map((a) => a.displayName).join(", ") }),
+          {
+            duration: 12_000,
+            action: { label: i18n.t("agentUpdates.view"), onClick: () => app.openSettings("updates") },
+          },
+        );
+      });
+    });
     // The own bridge of each connected host that runs one (`02g` §5.18): one
     // store and one replica per host, fed by the hosts' events.
     void bridges.start();
@@ -150,6 +173,7 @@
     return () => {
       unmounted = true;
       stopChatAlerts();
+      stopAgentNotices();
       unlistenDrops?.();
       window.removeEventListener("focus", onFocus);
       uninstallPointerLockGuard();
