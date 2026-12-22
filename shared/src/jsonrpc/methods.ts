@@ -93,6 +93,7 @@ import type {
   AgentCommandInvocation,
   AgentDescriptor,
   AgentDiagnosis,
+  AgentUpdate,
   AgentId,
   AgentModel,
 } from '../agents/agent-capabilities.js';
@@ -834,6 +835,15 @@ export interface JsonRpcMethodRegistry {
   'agent/handoffAnswer': { params: AgentSessionHandoffAnswerParams; result: void };
   // Where the bridge looked for each agent's CLI and what it found
   'agent/doctor': { params: void; result: { agents: AgentDiagnosis[] } };
+  /**
+   * Update one agent's CLI to its newest version. Answers with the state it
+   * entered (`updating`); the outcome arrives with `stream/agents/updated`.
+   * Refused (`AgentBusy`) while the agent has a turn running, and for an
+   * install only its package manager can update (`data.command`).
+   */
+  'agent/update': { params: { agentId: AgentId }; result: { update: AgentUpdate } };
+  /** Look for newer agent CLIs now, past the periodic check. */
+  'agent/checkForUpdates': { params: void; result: AgentListResult };
 
   // Metrics (bridge-owned, survivable profile stats + tamper-proof backup)
   'metrics/get': { params: void; result: MetricsSnapshot };

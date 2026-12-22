@@ -29,6 +29,11 @@ export interface AgentLocation {
    * carry it.
    */
   npmEntries?: string[];
+  /**
+   * The file that names the installed version, for a CLI whose launcher stays
+   * the same when it updates: it is what tells that install changed.
+   */
+  versionFile?: string;
 }
 
 export interface AgentLocationTable {

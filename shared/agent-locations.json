@@ -59,6 +59,7 @@
         "posix": ["~/.pi/agent/bin/pi"],
         "win32": []
       },
+      "versionFile": "~/.pi/agent/install/current-version",
       "npmEntries": [
         "@earendil-works/pi-coding-agent/dist/bundle/cli.js",
         "@earendil-works/pi-coding-agent/dist/cli.js"
