@@ -39,7 +39,7 @@ interface PriceBand {
 
 /** A cache hit at Anthropic's standard rate: a tenth of the input price. */
 const CACHE_READ_STANDARD = 0.1;
-/** …and at the reduced rate Opus 5.5 and Sonnet 5.5 publish. */
+/** …and at the reduced rate Opus 5.6 / 5.5 and Sonnet 5.6 / 5.5 publish. */
 const CACHE_READ_HALF = 0.05;
 /** …and at the one Fable 5.2, Fable 5.1 and Mythos 5.2 / 5.1 publish. */
 const CACHE_READ_QUARTER = 0.025;
@@ -62,25 +62,27 @@ const flat = (input: number, output: number, cacheReadMult?: number): PriceBand[
 ];
 
 /**
- * Claude models, most specific first (a model id is matched by prefix, so a
- * generation that prices differently needs its own entry ahead of its family's
- * — Fable 5.1 reads its cache at a quarter of the input price and Fable 5 at a
- * tenth, which one `claude-fable` prefix cannot hold for both).
+ * Claude models, one row per model id. An id is matched whole (without its
+ * snapshot date), never by prefix: a new generation's id starts like the one
+ * before it (`claude-opus-5-6`, `claude-opus-5`), so a prefix would charge it
+ * at the older model's price instead of leaving it unpriced until its row is
+ * here.
  *
  * Only **Haiku 5.5** is priced by prompt length: over 100 000 tokens every rate
  * is five times the one below. Every other model is 1M-token at standard prices
  * for its whole window, so one unbounded band each. The rates themselves are
  * pinned by `test/usage/transcript-usage.test.ts`.
  */
-const CLAUDE_PRICES: readonly (readonly [string, readonly PriceBand[]])[] = [
+const CLAUDE_PRICES: ReadonlyMap<string, readonly PriceBand[]> = new Map([
   ['claude-fable-5-2', flat(8, 40, CACHE_READ_QUARTER)],
   ['claude-mythos-5-2', flat(8, 40, CACHE_READ_QUARTER)],
   ['claude-fable-5-1', flat(10, 50, CACHE_READ_QUARTER)],
   ['claude-mythos-5-1', flat(10, 50, CACHE_READ_QUARTER)],
   ['claude-fable-5', flat(10, 50)],
   ['claude-mythos-5', flat(10, 50)],
+  ['claude-opus-5-6', flat(4, 20, CACHE_READ_HALF)],
   ['claude-opus-5-5', flat(4, 20, CACHE_READ_HALF)],
-  // FOR-DEV: fast mode costs 2x on Fable 5.2, Mythos 5.2, Opus 5.5 and Opus 5
+  // FOR-DEV: fast mode costs 2x on Fable 5.2, Mythos 5.2, Opus 5.6, Opus 5.5 and Opus 5
   // (Opus 4.8 no longer has it) and is not priced. `initialize` reports
   // `supportsFastMode`, but `fast_mode_state` is per session rather than per
   // response — these are a deliberate under-estimate until a transcript names
@@ -90,11 +92,15 @@ const CLAUDE_PRICES: readonly (readonly [string, readonly PriceBand[]])[] = [
   ['claude-opus-4-6', flat(5, 25)],
   ['claude-opus-4-7', flat(5, 25)],
   ['claude-opus-4-8', flat(5, 25)],
+  ['claude-opus-4-1', flat(15, 75)],
   ['claude-opus-4', flat(15, 75)],
+  ['claude-sonnet-5-6', flat(2, 10, CACHE_READ_HALF)],
   // Sonnet 5.5 reads its cache at 0.05x ($0.10): the table and its footnote
   // agree since the 2026-10-31 read (an earlier read had the table at $0.20).
   ['claude-sonnet-5-5', flat(2, 10, CACHE_READ_HALF)],
   ['claude-sonnet-5', flat(2, 10)],
+  ['claude-sonnet-4-6', flat(3, 15)],
+  ['claude-sonnet-4-5', flat(3, 15)],
   ['claude-sonnet-4', flat(3, 15)],
   [
     'claude-haiku-5-5',
@@ -104,11 +110,14 @@ const CLAUDE_PRICES: readonly (readonly [string, readonly PriceBand[]])[] = [
     ],
   ],
   ['claude-haiku-4-5', flat(1, 5)],
-];
+]);
 
 function claudeBands(model: string): readonly PriceBand[] | undefined {
-  const id = model.toLowerCase().replace(/\[.*\]$/, '');
-  return CLAUDE_PRICES.find(([prefix]) => id.startsWith(prefix))?.[1];
+  const id = model
+    .toLowerCase()
+    .replace(/\[.*\]$/, '')
+    .replace(/-\d{8}$/, '');
+  return CLAUDE_PRICES.get(id);
 }
 
 /**

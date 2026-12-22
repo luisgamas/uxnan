@@ -27,6 +27,7 @@ import type { BridgeSettingsStore } from './settings/bridge-settings.js';
 import type { PresenceRegistry } from './presence/presence-registry.js';
 import type { BridgeHost, PairingCode, PairingPayload } from '@uxnan/shared';
 import type { AgentInstalls } from './agents/agent-installs.js';
+import type { AgentUpdates } from './agents/agent-updates.js';
 import type { ViewStore } from './views/view-store.js';
 import type { ThreadSearch } from './conversation/thread-search.js';
 import type { CheckpointService } from './workspace/checkpoint-service.js';
@@ -77,6 +78,8 @@ export interface BridgeContext {
   readonly sessionTitles: SessionTitles;
   /** Which agent CLIs are installed, kept true while the bridge runs. */
   readonly agentInstalls: AgentInstalls;
+  /** The agents' versions and updates (`agent/update`). */
+  readonly agentUpdates: AgentUpdates;
   /** The registry of projects every client mirrors (§5.8.17). */
   readonly projects: ProjectRegistry;
   /** The global sync revision counter behind `sync/changes`. */

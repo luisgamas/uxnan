@@ -40,7 +40,7 @@
 > dated decision of its own (latest wins, an offline one travels with its age),
 > and neither touches an archived conversation. A person's message to a closed
 > conversation reopens it; `stream/thread/updated` carries every change.
-> **118 methods**, 28 notifications.
+> **118 methods** then, 28 notifications.
 >
 > **Executive summary (1.10.0):** the E2EE handshake's `ready` gains
 > `bridgeInstanceId`, `gap` and `outboundSeq`, and `clientHello.resumeState`
@@ -370,7 +370,7 @@ Toda la comunicacion entre la app movil y el bridge usa **JSON-RPC 2.0** sobre W
 ### 1.2 Metodos JSON-RPC completos
 
 > **Lista canonica:** la fuente de verdad en TypeScript es
-> `../../shared/src/jsonrpc/method-registry.ts` (`METHOD_NAMES`, 118 entradas).
+> `../../shared/src/jsonrpc/method-registry.ts` (`METHOD_NAMES`, 120 entradas).
 > El telefono mantiene una copia Dart sincronizada a mano
 > (`uxnanmobile/lib/domain/value_objects/...`); el bridge consume el paquete
 > compartido directamente y el relay empaqueta solo su subpath
@@ -378,7 +378,7 @@ Toda la comunicacion entre la app movil y el bridge usa **JSON-RPC 2.0** sobre W
 > `domain/action` (lowercase) en singular para acciones discretas
 > (`git/commit`) y plural para lecturas (`git/branches`).
 >
-> **Total: 118 metodos request/response** + 28 notificaciones de streaming
+> **Total: 120 metodos request/response** + 28 notificaciones de streaming
 > (ver §1.4). El bridge tambien expone el endpoint HTTP local
 > `GET /pair/resolve?code=<code>` para manual-code pairing (ver
 > `02a` §5.5.3) — fuera del canal JSON-RPC, vive en su `http.Server`.
@@ -536,9 +536,11 @@ device/describe         -> DeviceDescribeParams { name, nameAgeMs?, model?, plat
 device/rename           -> { deviceId, name, ageMs? } -> TrustedDevice. Cualquier cliente nombra un telefono; vacio vuelve al nombre del telefono. Gana la decision mas reciente
 ```
 
-**Agentes (5):**
+**Agentes (7):**
 ```
-agent/list              -> agentes registrados (IAgentAdapter.agentId, displayName, capabilities, available)
+agent/list              -> agentes registrados (IAgentAdapter.agentId, displayName, capabilities, available, update?: AgentUpdate)
+agent/update            -> actualiza el CLI de un agente (`02a` §5.8.17). Params { agentId }. Result { update: AgentUpdate { installedVersion, latestVersion?, available, canApply, command?, phase: idle|updating|failed, failure? } }; el desenlace llega por stream/agents/updated. AgentBusy si ese agente trabaja; BridgeError { command? } si solo su gestor de paquetes puede
+agent/checkForUpdates   -> busca ahora versiones mas nuevas de los CLIs. Result: el de agent/list
 agent/models            -> modelos disponibles del agente activo (AgentModel[] estructurado: id, displayName, description?, version?, isDefault?, options?, contextWindow?, isLatestAlias?, isLegacy?)
 agent/commands          -> comandos especiales ("slash") del agente (AgentCommand[]: name, description?, argumentHint?, source: 'acp'|'builtin'|'custom'|'skill', headlessSupported?). Params { agentId, cwd? } (cwd: la carpeta del hilo). El bridge se los **pregunta al agente** en esa carpeta, por la superficie que maneja: Claude (`initialize` por stream-json), Codex (`skills/list` del app-server + `compact` nativo + prompts de `~/.codex/prompts`), OpenCode (su servidor, v1 y v2), pi (`get_commands`), Antigravity (sus skills, `agy -p /skills`), Grok (ACP `available_commands_update`; para una carpeta sin sesión, una sesión corta sin prompt), Zero (sus propias skills, `zero skills list --json`, solo las que su herramienta de skills puede cargar). Invocacion via `turn/send` `command`, nativa salvo los prompts de Codex y las skills de Zero (el bridge los expande a un prompt). Para cualquier agente `deprecated`, devuelve `[]`. Detalle: `bridge/docs/agents.md` → *Agent commands*.
 agent/doctor            -> { agents: AgentDiagnosis[] } — por agente: `available`, el comando que se ejecuta y cada ubicacion revisada (tabla compartida `shared/agent-locations.json` + PATH del shell de login)

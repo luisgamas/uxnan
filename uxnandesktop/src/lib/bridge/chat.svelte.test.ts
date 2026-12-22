@@ -501,6 +501,51 @@ describe('ChatStore', () => {
     await store.resync();
     expect(store.cachedModels('claude-code').map((m) => m.id)).toEqual(['opus']);
   });
+
+  it('asks for the models again when an agent’s CLI changes version, and only then', async () => {
+    let answer = { models: [{ id: 'opus', displayName: 'Opus 5.5' }] };
+    const { store, calls } = harness({ 'agent/models': () => answer });
+    const agents = (installedVersion: string, phase = 'idle') => ({
+      jsonrpc: '2.0' as const,
+      method: 'stream/agents/updated',
+      params: {
+        agents: [
+          {
+            agentId: 'claude-code',
+            displayName: 'Claude Code',
+            available: true,
+            capabilities: {},
+            update: { installedVersion, available: false, canApply: true, phase },
+          },
+        ],
+      },
+    });
+    const asked = () => calls.filter((c) => c.method === 'agent/models').length;
+    store.apply(agents('2.1.345') as never);
+    await store.modelsFor('claude-code');
+    store.apply(agents('2.1.345', 'updating') as never);
+    expect(asked()).toBe(1);
+    answer = { models: [{ id: 'opus', displayName: 'Opus 5.6' }] };
+    store.apply(agents('2.1.354') as never);
+    expect(store.cachedModels('claude-code')[0]?.displayName).toBe('Opus 5.5');
+    await store.modelsFor('claude-code', { fresh: true });
+    expect(asked()).toBe(2);
+    expect(store.cachedModels('claude-code')[0]?.displayName).toBe('Opus 5.6');
+  });
+
+  it('updates an agent through the bridge and shows the state it entered', async () => {
+    const update = { installedVersion: '1.0.0', available: true, canApply: true, phase: 'updating' };
+    const { store, calls } = harness({
+      'agent/list': {
+        agents: [{ agentId: 'codex', displayName: 'Codex', available: true, capabilities: {} }],
+      },
+      'agent/update': { update },
+    });
+    await store.loadAgents();
+    await store.updateAgent('codex');
+    expect(calls.at(-1)).toMatchObject({ method: 'agent/update', params: { agentId: 'codex' } });
+    expect(store.agent('codex')?.update?.phase).toBe('updating');
+  });
 });
 
 describe('agent sessions (architecture/02a §5.8.19)', () => {

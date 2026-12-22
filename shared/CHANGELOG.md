@@ -4,6 +4,15 @@ All notable changes to the shared contracts package are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+
+- **`agent/update { agentId }`** and **`agent/checkForUpdates`**: the bridge
+  updates an agent's CLI, or looks for newer ones now. `AgentDescriptor.update`
+  (`AgentUpdate`: installed and newest version, whether the bridge can update
+  that install, the command to run when it cannot, phase and failure) tells
+  every client, on `agent/list` and `stream/agents/updated`. 120 methods.
+- `agent-locations.json` may name the file a CLI's installer keeps its version
+  in (`versionFile`, used by pi).
 
 ## [0.0.38-alpha.20261206] - 20261206
 ### Added

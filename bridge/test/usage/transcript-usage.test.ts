@@ -232,6 +232,8 @@ const RATES_PER_MTOK: readonly (readonly [string, [number, number, number, numbe
   ['claude-mythos-5-1', [10, 50, 0.25, 12.5, 20]],
   ['claude-fable-5', [10, 50, 1, 12.5, 20]],
   ['claude-mythos-5', [10, 50, 1, 12.5, 20]],
+  ['claude-opus-5-6', [4, 20, 0.2, 5, 8]],
+  ['claude-sonnet-5-6', [2, 10, 0.1, 2.5, 4]],
   ['claude-opus-5-5', [4, 20, 0.2, 5, 8]],
   ['claude-opus-5', [5, 25, 0.5, 6.25, 10]],
   ['claude-opus-4-8', [5, 25, 0.5, 6.25, 10]],
@@ -320,6 +322,13 @@ test('every priced model has an unbounded last band, however long the prompt', (
       `${model} is still priced at a 900M-token prompt`,
     );
   }
+});
+
+test('a generation with no row yet is unpriced, never charged as the one before it', () => {
+  for (const id of ['claude-opus-5-7', 'claude-sonnet-5-9', 'claude-opus-6', 'claude-haiku-5-6']) {
+    assert.equal(estimateCost(record(id, { inputTokens: 1e6 })), undefined, id);
+  }
+  assert.ok(estimateCost(record('claude-haiku-4-5-20251001', { inputTokens: 1e6 })) !== undefined);
 });
 
 test('a model outside the table is left unpriced rather than guessed', () => {

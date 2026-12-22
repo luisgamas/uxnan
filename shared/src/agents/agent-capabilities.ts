@@ -4,6 +4,7 @@
  * Source: architecture/02a-system-architecture.md §5.8.2 (adapters).
  */
 
+import type { BridgeUpdateFailure, BridgeUpdatePhase } from '../models/session.js';
 import type { AccessMode } from '../models/thread.js';
 
 export type AgentId =
@@ -99,6 +100,35 @@ export interface AgentDescriptor {
   capabilities: AgentCapabilities;
   /** Default model the bridge will use when the phone does not pick one. */
   defaultModel?: string;
+  /**
+   * The CLI's version and whether a newer one is out ({@link AgentUpdate}).
+   * Absent until the bridge has read the version, for an agent that is not
+   * installed, and from a bridge older than the field.
+   */
+  update?: AgentUpdate;
+}
+
+/**
+ * An agent CLI's own update, owned by the bridge: it reads the installed
+ * version, asks where that CLI publishes its releases, and updates it
+ * (`agent/update`) the way it was installed. Every client reads it on the
+ * agent list (`agent/list`, `stream/agents/updated`); none asks a registry or
+ * runs an updater itself.
+ */
+export interface AgentUpdate {
+  installedVersion: string;
+  /** The newest version published for this install, once known. */
+  latestVersion?: string;
+  /** {@link latestVersion} is strictly newer than {@link installedVersion}. */
+  available: boolean;
+  /** The bridge can update it. False when a package manager owns the install
+   *  and must do it: {@link command} is what the person runs. */
+  canApply: boolean;
+  /** The command that updates it by hand, when {@link canApply} is false. */
+  command?: string;
+  phase: BridgeUpdatePhase;
+  /** Why the last attempt failed, while {@link phase} is `failed`. */
+  failure?: BridgeUpdateFailure;
 }
 
 /**

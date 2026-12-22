@@ -31,12 +31,15 @@ import {
   isShareLifetimeDays,
   locateAgent,
   type AccessMode,
+  type AgentListResult,
+  type AgentUpdate,
   type BridgeSettings,
   type BridgeUpdate,
   type RelayStatus,
   type ShareLifetimeDays,
   type ShareRecord,
 } from '@uxnan/shared';
+import { agentVersionLine } from './agents/agent-updates.js';
 import { startBridge } from './bridge.js';
 import { parseSecretKey, SealedSecretsError } from './sealed-file-secret-store.js';
 import { renderPairingQr } from './qr.js';
@@ -115,6 +118,8 @@ Commands:
                              Republish the source's current content under the same link
   share revoke <shareId>     Take a shared link down
   update             Ask the running bridge to update itself to the published version
+  agents             Print the agent CLIs' versions and the updates available
+  agents update <id> Ask the running bridge to update one agent's CLI
   version            Print the installed version (no daemon is started)
   help               Show this help
 `;
@@ -262,6 +267,7 @@ async function cmdStart(): Promise<void> {
       manageGlobalEntries: true,
       recordChildProcesses: true,
       keepAwake: true,
+      checkAgentUpdates: true,
     });
   } catch (err) {
     if (err instanceof SealedSecretsError) {
@@ -443,6 +449,48 @@ async function cmdUpdate(): Promise<void> {
   } else {
     process.stdout.write(`The bridge is up to date (${update.version}).\n`);
   }
+}
+
+/** How long to wait for one agent's update: a large CLI on a slow uplink. */
+const AGENT_UPDATE_WAIT_MS = 10 * 60_000;
+
+/**
+ * `uxnan-bridge agents [update <id>]`: the agent CLIs' versions, and updating
+ * one — asked of the RUNNING bridge, like both apps do.
+ */
+async function cmdAgents(args: string[]): Promise<void> {
+  const [action, agentId] = args;
+  if (action !== undefined && (action !== 'update' || !agentId)) {
+    throw new Error('usage: uxnan-bridge agents [update <id>]');
+  }
+  const state = new DaemonState();
+  const ask = async <T>(method: string, params?: unknown): Promise<T> => {
+    const live = await callRunningBridge(state, method, params, { timeoutMs: 60_000 });
+    if (!live) throw new Error("the bridge is not running; start it first ('uxnan-bridge start')");
+    return live.result as T;
+  };
+  if (action === undefined) {
+    const { agents } = await ask<AgentListResult>('agent/checkForUpdates');
+    for (const agent of agents) {
+      if (agent.available && agent.update) process.stdout.write(`${agentVersionLine(agent)}\n`);
+    }
+    return;
+  }
+  const { update } = await ask<{ update: AgentUpdate }>('agent/update', { agentId });
+  if (update.phase === 'updating') process.stdout.write(`Updating ${agentId}…\n`);
+  const deadline = Date.now() + AGENT_UPDATE_WAIT_MS;
+  while (Date.now() < deadline) {
+    const { agents } = await ask<AgentListResult>('agent/list');
+    const agent = agents.find((a) => a.agentId === agentId);
+    if (agent?.update?.phase === 'updating') {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      continue;
+    }
+    if (agent?.update?.failure) throw new Error(agent.update.failure.message);
+    if (agent) process.stdout.write(`${agentVersionLine(agent)}\n`);
+    return;
+  }
+  throw new Error(`${agentId} is still updating; see 'uxnan-bridge agents'`);
 }
 
 /**
@@ -888,6 +936,9 @@ async function main(): Promise<number> {
       return 0;
     case 'update':
       await cmdUpdate();
+      return 0;
+    case 'agents':
+      await cmdAgents(process.argv.slice(3));
       return 0;
     case 'self-update':
       await cmdSelfUpdate(process.argv.slice(3));

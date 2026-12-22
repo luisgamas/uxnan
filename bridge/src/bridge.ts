@@ -111,6 +111,11 @@ import { ZeroAdapter } from './adapters/zero-adapter.js';
 import { GrokAdapter } from './adapters/grok-adapter.js';
 import { ProjectRegistry } from './projects/project-registry.js';
 import { AgentInstalls } from './agents/agent-installs.js';
+import {
+  AGENT_INSTALL_CHECK_MS,
+  AGENT_UPDATE_CHECK_MS,
+  AgentUpdates,
+} from './agents/agent-updates.js';
 import { ensureGlobalEntry, type GlobalEntryAgent } from './agents/global-mcp-entry.js';
 import { SyncLedger } from './sync/sync-ledger.js';
 import { BridgeSettingsStore } from './settings/bridge-settings.js';
@@ -178,6 +183,13 @@ export interface StartBridgeOptions {
    * daemon sets it: a test or a short command never holds the machine awake.
    */
   keepAwake?: boolean;
+  /**
+   * Keep the agent CLIs' versions current: notice one that changed on disk and
+   * look for newer releases (agents/agent-updates.ts). Only the long-running
+   * daemon sets it: a test or a short command never runs the user's CLIs or
+   * asks a registry.
+   */
+  checkAgentUpdates?: boolean;
   /** Starts the keep-awake helper (tests: a recorder, never a real inhibitor). */
   keepAwakeSpawn?: KeepAwakeSpawner;
   /** Process inspection / signalling for the reap (tests). */
@@ -611,11 +623,19 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     };
   };
   const agentInstalls = new AgentInstalls(agentManager, { now });
-  agentInstalls.onChange(() =>
+  const announceAgents = (): void =>
     broadcast(StreamNotification.AgentsUpdated, {
       agents: agentManager.listAgents(),
-    } satisfies AgentsUpdatedParams),
-  );
+    } satisfies AgentsUpdatedParams);
+  const agentUpdates = new AgentUpdates({
+    installs: agentInstalls,
+    manager: agentManager,
+    onChange: announceAgents,
+  });
+  agentInstalls.onChange(() => {
+    announceAgents();
+    if (options.checkAgentUpdates) void agentUpdates.rescan();
+  });
   const openCodeSettings = config.agents.opencode ?? {};
   // Swapped when OpenCode is installed while the bridge runs; the history
   // reader below always asks the current one.
@@ -822,7 +842,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       launchedBy: host.launchedBy,
       installKind: install,
       layout: resolveUpdateLayout(cliPath, process.platform),
-      activeTurns: () => agentManager.activeTurnCount(),
+      activeTurns: () => agentManager.activeTurnCount() + agentUpdates.running,
       now,
       onChange: (update) =>
         broadcast(StreamNotification.BridgeUpdated, { update } satisfies BridgeUpdatedParams),
@@ -887,6 +907,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
     sessionHolds,
     sessionTitles,
     agentInstalls,
+    agentUpdates,
     projects,
     ledger,
     settings,
@@ -931,6 +952,17 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
   void updater.refresh();
   const updateTimer = setInterval(() => void updater.refresh(), DAEMON_UPDATE_CHECK_MS);
   updateTimer.unref?.();
+  // The agents' CLIs: what changed on disk every minute (no process runs for
+  // it), newer releases on boot and every few hours.
+  const agentTimers: NodeJS.Timeout[] = [];
+  if (options.checkAgentUpdates) {
+    void agentUpdates.check();
+    agentTimers.push(
+      setInterval(() => agentInstalls.refresh(), AGENT_INSTALL_CHECK_MS),
+      setInterval(() => void agentUpdates.check(), AGENT_UPDATE_CHECK_MS),
+    );
+    for (const timer of agentTimers) timer.unref();
+  }
 
   // The user's own relay (architecture/02a §5.10): one owner deploys, connects
   // and reports it. Its phone channels run the same secure session as the LAN,
@@ -1170,6 +1202,7 @@ export async function startBridge(options: StartBridgeOptions = {}): Promise<Bri
       await historyWatcher.stop();
       await viewMcp.close();
       clearInterval(updateTimer);
+      for (const timer of agentTimers) clearInterval(timer);
       limitContinuations.stop();
       await agentManager.stopAll();
       keepAwake.stop();

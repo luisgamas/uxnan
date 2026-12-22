@@ -2,10 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LocatedAgent } from '@uxnan/shared';
 import { StreamNotification } from '@uxnan/shared';
-import { AgentInstalls, REFRESH_TTL_MS } from '../../src/agents/agent-installs.js';
+import {
+  AgentInstalls,
+  installStamp,
+  npmPackageOf,
+  REFRESH_TTL_MS,
+} from '../../src/agents/agent-installs.js';
 import { AgentManager } from '../../src/agents/agent-manager.js';
 import { EchoAgentAdapter, ThreadStore, DaemonState, createLogger } from '../../src/index.js';
 import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rmrf } from '../helpers/fs.js';
@@ -79,7 +85,7 @@ test('availability is re-checked while running, and a newly installed agent gets
 // A CLI that moves (npm global → `~/.local/bin`) must not leave an adapter
 // spawning the path that is gone.
 
-test('a CLI that moved is rebuilt where it is now, announced only if availability changed', () => {
+test('a CLI that moved is rebuilt where it is now, and announced', () => {
   let now = 0;
   let path = '/usr/local/bin/echo';
   const located = (): LocatedAgent => ({
@@ -118,7 +124,7 @@ test('a CLI that moved is rebuilt where it is now, announced only if availabilit
 
   path = '/Users/me/.local/bin/echo';
   now += REFRESH_TTL_MS;
-  assert.equal(installs.refresh(), false, 'a move is not an availability change');
+  assert.equal(installs.refresh(), true, 'a move is another install');
   assert.equal(built.length, 2, 'the adapter was built again where the CLI is');
   assert.equal(built[1]?.binaryPath, path);
   assert.equal(
@@ -127,7 +133,7 @@ test('a CLI that moved is rebuilt where it is now, announced only if availabilit
     'what is recorded is what the registered adapter was built with',
   );
   assert.equal(manager.isAvailable('echo'), true);
-  assert.equal(changes, 0, 'the agent list did not change, so nothing is announced');
+  assert.equal(changes, 1, 'clients ask again for what they learned from the old one');
   assert.deepEqual(stopped, [1], 'the replaced adapter let go of what it held');
 });
 
@@ -171,7 +177,7 @@ test('a move waits for a running turn, and the next refresh applies it', async (
 
   path = '/Users/me/.local/bin/echo';
   now += REFRESH_TTL_MS;
-  assert.equal(installs.refresh(), false, 'a move is never an availability change');
+  assert.equal(installs.refresh(), false, 'not while a turn runs on it');
   assert.equal(built.length, 1, 'the adapter running a turn is never swapped');
   assert.equal(
     installs.located('echo')?.binaryPath,
@@ -183,10 +189,76 @@ test('a move waits for a running turn, and the next refresh applies it', async (
   await manager.respondApproval(thread.id, `appr-${turnId}`, 'approve');
   await waitFor(async () => (await store.getTurn(turnId)).status === 'completed');
   now += REFRESH_TTL_MS;
-  assert.equal(installs.refresh(), false);
+  assert.equal(changes, 0);
+  assert.equal(installs.refresh(), true);
   assert.equal(built.length, 2, 'rebuilt once the turn was done');
   assert.equal(built[1]?.binaryPath, path);
   assert.equal(installs.located('echo')?.binaryPath, path);
-  assert.equal(changes, 0, 'no availability changed, so nothing was ever announced');
+  assert.equal(changes, 1);
   await rmrf(baseDir);
+});
+
+// A CLI updated in place keeps its path: its models must not be the old
+// version's until the bridge restarts.
+
+test('a CLI updated where it is gets a fresh adapter, and clients are told', () => {
+  let now = 0;
+  let stamp = '1.0.0';
+  const manager = new AgentManager({
+    store: new ThreadStore(new DaemonState(join(tmpdir(), 'uxnan-installs-updated'))),
+    notify: () => undefined,
+    now: () => now,
+    logger: createLogger('test', 'error'),
+    defaultAgent: 'echo',
+  });
+  const installs = new AgentInstalls(manager, {
+    locate: () => ({ binaryPath: '/bin/echo', prependArgs: [], available: true, checked: [] }),
+    stamp: () => stamp,
+    now: () => now,
+  });
+  let built = 0;
+  let changes = 0;
+  installs.onChange(() => changes++);
+  installs.register({
+    agentId: 'echo',
+    displayName: 'Echo',
+    create: () => {
+      built++;
+      return new EchoAgentAdapter();
+    },
+  });
+  now += REFRESH_TTL_MS;
+  assert.equal(installs.refresh(), false, 'the same install');
+  assert.equal(built, 1);
+  stamp = '1.1.0';
+  now += REFRESH_TTL_MS;
+  assert.equal(installs.refresh(), true);
+  assert.equal(built, 2);
+  assert.equal(changes, 1);
+});
+
+test('the install stamp follows a link to a new version and an npm package version', async () => {
+  const dir = join(tmpdir(), `uxnan-stamp-${randomUUID()}`);
+  const pkg = join(dir, 'node_modules', '@scope', 'cli');
+  await mkdir(join(pkg, 'bin'), { recursive: true });
+  const entry = join(pkg, 'bin', 'cli.js');
+  await writeFile(entry, '//');
+  await writeFile(join(pkg, 'package.json'), '{"version":"1.0.0"}');
+  const located: LocatedAgent = {
+    binaryPath: process.execPath,
+    prependArgs: [entry],
+    available: true,
+    checked: [],
+  };
+  const before = installStamp('zero', located);
+  assert.equal(installStamp('zero', located), before);
+  await writeFile(join(pkg, 'package.json'), '{"version":"1.1.0"}');
+  assert.notEqual(installStamp('zero', located), before);
+  assert.deepEqual(npmPackageOf(entry), {
+    name: '@scope/cli',
+    root: pkg,
+    modules: join(dir, 'node_modules'),
+  });
+  assert.equal(npmPackageOf(join(dir, 'bin', 'cli')), undefined);
+  await rmrf(dir);
 });

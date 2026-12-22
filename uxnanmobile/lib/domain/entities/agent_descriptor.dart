@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:uxnan/domain/enums/approval_mode.dart';
+import 'package:uxnan/domain/value_objects/agent_update.dart';
 
 /// Capabilities a bridge agent advertises (`agent/list`).
 class AgentCapabilities extends Equatable {
@@ -118,8 +119,8 @@ class AgentCapabilities extends Equatable {
 /// A coding agent exposed by the bridge (`agent/list`).
 ///
 /// Mirrors the bridge contract `AgentDescriptor = { agentId, displayName,
-/// available, capabilities, defaultModel? }`. The parser is tolerant so the app
-/// degrades gracefully against newer bridges.
+/// available, capabilities, defaultModel?, update? }`. The parser is tolerant
+/// so the app degrades gracefully against newer bridges.
 class AgentDescriptor extends Equatable {
   /// Creates an [AgentDescriptor].
   const AgentDescriptor({
@@ -129,6 +130,7 @@ class AgentDescriptor extends Equatable {
     this.capabilities = const AgentCapabilities(),
     this.defaultModel,
     this.deprecated = false,
+    this.update,
   });
 
   /// Reconstructs an [AgentDescriptor] from an `agent/list` entry.
@@ -144,6 +146,7 @@ class AgentDescriptor extends Equatable {
           : const AgentCapabilities(),
       defaultModel: json['defaultModel'] as String?,
       deprecated: json['deprecated'] == true,
+      update: AgentUpdate.fromJson(json['update']),
     );
   }
 
@@ -165,6 +168,9 @@ class AgentDescriptor extends Equatable {
   /// Whether the bridge retained this adapter only for legacy installations.
   final bool deprecated;
 
+  /// Its CLI's version and update; null until the bridge has read it.
+  final AgentUpdate? update;
+
   @override
   List<Object?> get props => [
         agentId,
@@ -173,5 +179,6 @@ class AgentDescriptor extends Equatable {
         capabilities,
         defaultModel,
         deprecated,
+        update,
       ];
 }

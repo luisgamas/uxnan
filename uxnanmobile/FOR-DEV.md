@@ -136,6 +136,10 @@ pass.
   `preview_text` column (schema v13). Device verification is open — see
   *App+bridge seams*.
 
+- **Updating the PC's agents** (architecture/02a §5.8.17). Settings → Updates →
+  *Agents on your PC* shows each agent CLI's version and asks the bridge to
+  update it. Covered by `bridge_replica_test` and `updates_section_agents_test`.
+  **Not yet device-verified.**
 - **Updating the PC's bridge** (architecture/02a §5.8.18). `BridgeReplica`
   mirrors the bridge's own update (`stream/bridge/updated`, the answer to
   `bridge/update`); the notice atop the conversations and Settings → Updates →

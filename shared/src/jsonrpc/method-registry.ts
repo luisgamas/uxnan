@@ -100,6 +100,8 @@ export const METHOD_NAMES = [
   'agent/requestHandoff',
   'agent/handoffAnswer',
   'agent/doctor',
+  'agent/update',
+  'agent/checkForUpdates',
   // Metrics (bridge-owned, survivable profile stats + tamper-proof backup)
   'metrics/get',
   'metrics/export',

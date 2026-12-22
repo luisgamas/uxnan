@@ -3141,6 +3141,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get agentUpdatesGroup => 'Agents on your PC';
+
+  @override
+  String get agentUpdatesCheck => 'Check for new versions';
+
+  @override
+  String agentUpdateOnPc(String current, String latest) {
+    return '$current · $latest is available — update it on your PC';
+  }
+
+  @override
   String get bridgeUpdateDismiss => 'Dismiss';
 
   @override

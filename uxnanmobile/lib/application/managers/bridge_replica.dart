@@ -153,6 +153,26 @@ class BridgeReplica {
     return update;
   }
 
+  /// Asks the bridge to update an agent's CLI on the PC (`agent/update`). How
+  /// it goes arrives with the agent list ([agentsChanged]). Throws the
+  /// bridge's [RpcError] when it refuses: that agent is working, or only its
+  /// package manager can update it.
+  Future<void> updateAgent(String agentId) async {
+    final response = await _sendRequest('agent/update', {'agentId': agentId});
+    final error = response.error;
+    if (error != null) throw error;
+    _agentsChanged.add(null);
+  }
+
+  /// Asks the bridge to look for newer agent CLIs right now
+  /// (`agent/checkForUpdates`). Throws the bridge's [RpcError].
+  Future<void> checkAgentUpdates() async {
+    final response = await _sendRequest('agent/checkForUpdates', null);
+    final error = response.error;
+    if (error != null) throw error;
+    _agentsChanged.add(null);
+  }
+
   /// The agent sessions the PC's desktop terminals hold right now, by
   /// `agentId:sessionId` (architecture/02a §5.8.19). Live, not revisioned:
   /// reloaded on every connection, then followed.

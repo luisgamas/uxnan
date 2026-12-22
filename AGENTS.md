@@ -492,8 +492,8 @@ Three audiences, three homes — keep them separate so none of them rots:
   record tokens but no cost, both in `bridge/src/usage/usage-prices.ts` and
   pinned to the provider's published rates by
   `test/usage/transcript-usage.test.ts`: `CLAUDE_PRICES` (Anthropic; keyed on
-  the model id, not its family — Haiku 5.5 prices by prompt length; Opus 5.5,
-  Sonnet 5.5 and Fable 5.1 read the cache at their own rates) and
+  the exact model id, never a prefix or a family — Haiku 5.5 prices by prompt
+  length; several models read the cache at their own rates) and
   `CODEX_PRICES` (OpenAI; one row per exact model id and service tier, with its
   long-context prices past 272K input tokens). A new generation needs its row
   there; one without it shows as unpriced tokens, never a guess. Re-read the

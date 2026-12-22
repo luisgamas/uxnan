@@ -1,10 +1,18 @@
 # Uxnan — Arquitectura del Sistema y Modulos
 
-> **Version:** 1.16.0
-> **Fecha:** 2026-12-06
+> **Version:** 1.17.0
+> **Fecha:** 2026-12-21
 > **Estado:** Definicion inicial — documento de arquitectura tecnica, sincronizado con codigo ALPHA
 > **Plataformas objetivo:** Android (principal), iOS (principal)
 > **Stack:** Flutter / Dart, Clean Architecture, Riverpod
+
+> **Executive summary (1.17.0):** the bridge owns the agent CLIs' versions too
+> (§5.8.17, *Agentes: sus versiones*): it reads the installed one, looks for a
+> newer one where that CLI publishes it, updates it on request the way it was
+> installed (`agent/update`) and tells every client on the agent list
+> (`AgentDescriptor.update`). A CLI that changes version gets its adapter
+> rebuilt and announced, so its new models appear everywhere. Two additive
+> methods.
 
 > **Executive summary (1.16.0):** one setting chooses how much new agent work
 > may do, on every surface (§5.8.17): `BridgeSettings.accessMode`
@@ -3967,11 +3975,27 @@ donde se instala cada CLI; el bridge (`locateAgent`) y el desktop (Rust,
 PATH del shell de login del usuario (`$SHELL -ilc`, `bridge/src/login-path.ts`)
 — un servicio o una app grafica solo tienen `/usr/bin:/bin` — y re-detecta en
 vivo (`agent/list`, a lo sumo cada 10 s): un agente instalado despues aparece
-sin reiniciar y se avisa con `stream/agents/updated`; uno cuya CLI se movio se
-reconstruye donde esta ahora (sin aviso: la lista no cambio), nunca con un turno
-en curso; `agent/doctor` explica donde busco y que encontro. Cada adapter trabaja
+sin reiniciar y se avisa con `stream/agents/updated`; uno cuya CLI se movio o
+cambio de version se reconstruye sobre la instalacion actual y tambien se avisa,
+para que los clientes vuelvan a pedir sus modelos, nunca con un turno en curso; `agent/doctor` explica donde busco y que encontro. Cada adapter trabaja
 lo que no es de un turno (catalogos de modelos) en el home del usuario, nunca en
 la carpeta de un turno.
+
+**Agentes: sus versiones.** El bridge es tambien el dueño de mantener al dia los
+CLIs que maneja (`bridge/src/agents/agent-updates.ts`, modelo `AgentUpdate`).
+Solo el demonio lo hace, nunca un test ni un comando corto. Lee la version
+instalada con `--version`, otra vez solo si la instalacion cambio en disco
+(mirada cada 60 s), y busca la mas nueva cada 3 h en la fuente que sigue el
+actualizador de ese CLI (su feed de versiones o npm), o al pedirlo un cliente
+(`agent/checkForUpdates`). `agent/update` la instala **como se instalo**: npm
+sobre el mismo prefijo, o el comando de actualizacion propio de una instalacion
+nativa; la de un gestor de paquetes (Homebrew, WinGet) o un paquete npm
+renombrado no la toca y da el comando (`canApply: false`, `command`). Mientras
+actualiza, ese agente no acepta turnos (`AgentBusy`), y uno que trabaja no se
+actualiza. Termina bien solo si el CLI dice una version mas nueva, no porque el
+instalador saliera sin error. Todo viaja en `AgentDescriptor.update`
+(`agent/list`, `stream/agents/updated`): el desktop, el telefono y
+`uxnan-bridge agents` lo muestran y lo piden; ninguno consulta un registro.
 
 **Replicas en los clientes.** En el telefono, `BridgeReplica`
 (`uxnanmobile/lib/application/managers/bridge_replica.dart`) es la unica capa

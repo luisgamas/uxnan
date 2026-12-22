@@ -166,7 +166,7 @@ export interface BridgeUpdaterOptions {
   installKind?: BridgeInstallKind;
   /** Where the bridge lives, or why it cannot replace itself. */
   layout: UpdateLayout | { reason: string };
-  /** Threads with a turn in flight right now. */
+  /** Work a restart would cut: turns in flight and agent CLIs being updated. */
   activeTurns: () => number;
   now: () => number;
   /** Told of every change; the bridge broadcasts `stream/bridge/updated`. */
@@ -302,7 +302,7 @@ export class BridgeUpdater {
     if (this.#o.activeTurns() > 0) {
       throw new RpcError(
         JsonRpcErrorCode.AgentBusy,
-        'A turn is running; the bridge updates once no turn runs on any client.',
+        'A turn or an agent update is running; the bridge updates once nothing runs on any client.',
         { reason: 'busy' },
       );
     }

@@ -108,6 +108,10 @@ locked.
 From a terminal, `uxnan-bridge update` asks the running bridge the same way
 (one more client of the same owner; it never installs anything itself).
 
+`uxnan-bridge agents` lists the agent CLIs' versions and the updates available;
+`uxnan-bridge agents update <id>` asks the running bridge to update one
+([agents → keeping them current](./agents.md#keeping-the-agent-clis-current)).
+
 A bridge you started in a terminal, or one run from a source checkout, cannot
 replace itself (`update.canApply: false` says why): update it with
 `npm install -g uxnan-bridge@latest` (or `git pull` + `npm install`).

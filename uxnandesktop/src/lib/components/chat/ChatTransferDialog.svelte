@@ -50,9 +50,9 @@
   });
   const browsing = new SvelteSet<string>();
   function browseAgent(id: string) {
-    if (chat.cachedModels(id).length > 0 || browsing.has(id)) return;
+    if (browsing.has(id)) return;
     browsing.add(id);
-    void chat.modelsFor(id).finally(() => browsing.delete(id));
+    void chat.modelsFor(id, { fresh: true }).finally(() => browsing.delete(id));
   }
   const pickerAgents = $derived<PickerAgent[]>(
     chat.agents.map((a) => ({
