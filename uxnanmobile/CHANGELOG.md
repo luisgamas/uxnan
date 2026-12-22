@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.0.51-alpha.20261222+20261222] - 20261222
 ### Added
 
 - **Update the agents on your PC from the phone.** Settings → Updates lists each
