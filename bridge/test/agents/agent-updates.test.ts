@@ -48,7 +48,7 @@ test('a global npm install is updated by the npm beside it, into the same prefix
     kind: 'run',
     command: '/node',
     args: [
-      '/usr/local/lib/node_modules/npm/bin/npm-cli.js',
+      join('/usr/local/lib/node_modules', 'npm', 'bin', 'npm-cli.js'),
       'install',
       '-g',
       '--prefix',
