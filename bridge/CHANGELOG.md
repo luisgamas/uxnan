@@ -4,6 +4,8 @@ All notable changes to the bridge daemon are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.0.58-alpha.20261222] - 20261222
 ### Added
 
 - **The bridge keeps the agent CLIs current.** It reads each one's version,
