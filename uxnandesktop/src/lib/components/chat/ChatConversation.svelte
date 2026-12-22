@@ -47,8 +47,7 @@
   import { usage } from "$lib/state/usage.svelte";
   import { usageProviderForAgent } from "$lib/usageCatalog";
   import { pressingWindow } from "$lib/usagePace";
-  import { readingPosition, saveReadingPosition } from "$lib/bridge/readingPosition";
-  import { settleScroll } from "./chatScroll";
+  import { followsEnd, settleScroll } from "./chatScroll";
   import { chatActionUi, chatActionsFor } from "$lib/bridge/chatActions.svelte";
   import { bridgeAgentLogo } from "$lib/bridge/agents";
   import { userAttachments, userText, type PendingSend } from "$lib/bridge/conversation.svelte";
@@ -379,21 +378,22 @@
 
   // --- scrolling -----------------------------------------------------------
   let scroller = $state<HTMLDivElement | null>(null);
-  // Returning to a conversation read this session opens where it was left;
-  // otherwise (or when it was left at its end) at the end.
-  const saved = readingPosition(untrack(() => threadId));
-  let following = $state(saved?.atEnd ?? true);
-  /** A place still to be put back (the saved one, or the one kept while the
-   *  chat was hidden); `null` once the reader is where they belong. */
-  let pending: number | null = saved && !saved.atEnd ? saved.top : null;
+  // A conversation opens at its end, where its newest message is, as it does
+  // on the phone. A reader who scrolled up keeps their place while the tab is
+  // open, also behind other tabs.
+  let following = $state(true);
+  /** A place still to be put back (the one kept while the chat was hidden);
+   *  `null` once the reader is where they belong. */
+  let pending: number | null = null;
   let lastTop = 0;
+  /** The content's height when `lastTop` was read (see `followsEnd`). */
+  let lastHeight = 0;
 
   // --- the rendered window (see chatWindow) ----------------------------------
   // `null`: the newest turns, following new ones as they arrive. A number: the
   // `seq` the timeline starts at, held while the reader is in history so what
-  // they are reading never moves. A place kept from earlier is an offset into
-  // the whole page, so that reader gets everything.
-  let windowStart = $state<number | null>(saved && !saved.atEnd ? EVERYTHING : null);
+  // they are reading never moves.
+  let windowStart = $state<number | null>(null);
   const start = $derived(windowStart ?? newestWindowStart(shown));
   const rendered = $derived(windowed(shown, start));
   const olderHere = $derived(hiddenAbove(shown, start));
@@ -543,7 +543,11 @@
     if (!scroller) return;
     const next = settleScroll(scroller, { following, pending, lastTop }, conversation.turns.length > 0);
     pending = next.pending;
-    if (next.top !== null) scroller.scrollTop = next.top;
+    if (next.top !== null) {
+      scroller.scrollTop = next.top;
+      lastTop = scroller.scrollTop;
+      lastHeight = scroller.scrollHeight;
+    }
     // A window too short to scroll could never be scrolled back from: widen it
     // until it fills the pane (or the loaded history runs out).
     if (scroller.clientHeight > 0 && olderHere > 0 && scroller.scrollHeight <= scroller.clientHeight + 120) {
@@ -603,6 +607,9 @@
       await tick();
     }
     const el = scroller?.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(id)}"]`);
+    // The reader chose a place: a reply growing meanwhile must not pull them
+    // back (the last message puts them at the end again on arrival).
+    following = false;
     el?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
@@ -610,13 +617,12 @@
     // A hidden pane has no height: nothing it reports says where the reader is.
     if (!scroller || scroller.clientHeight === 0 || pending !== null) return;
     measureRail();
-    const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-    following = distance < 80;
+    following = followsEnd(scroller, { following, top: lastTop, height: lastHeight });
     // In history: hold the window where it is, so newer turns arriving never
     // pull what the reader is looking at out of it.
     if (!following && windowStart === null) windowStart = start;
     lastTop = scroller.scrollTop;
-    saveReadingPosition(threadId, { top: scroller.scrollTop, atEnd: following });
+    lastHeight = scroller.scrollHeight;
     if (scroller.scrollTop < 40) void revealOlder();
   }
 

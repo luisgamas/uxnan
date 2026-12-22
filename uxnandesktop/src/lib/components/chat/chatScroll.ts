@@ -43,3 +43,30 @@ export function settleScroll(box: ScrollBox, hold: ScrollHold, hasContent: boole
   }
   return { top: hold.following ? box.scrollHeight : null, pending: null };
 }
+
+/** What a scroll event is read against: the last place the view was known at. */
+export interface ScrollFrom {
+  following: boolean;
+  /** The offset then. */
+  top: number;
+  /** The content's height then. */
+  height: number;
+}
+
+/** Within this much of the end, the reader is at the end. */
+const END_SLACK = 80;
+
+/**
+ * Whether the reader still follows the end after a scroll event.
+ *
+ * Being far from the end is not enough to say they left it: when a chat opens,
+ * its turns take their real height a frame after the view was put at the end,
+ * and the event for *that* move arrives with thousands of pixels newly below
+ * it. Only moving up leaves the end — and not when the content shrank, where
+ * the browser is the one that moved.
+ */
+export function followsEnd(box: ScrollBox & { scrollTop: number }, from: ScrollFrom): boolean {
+  if (box.scrollHeight - box.scrollTop - box.clientHeight < END_SLACK) return true;
+  if (!from.following) return false;
+  return box.scrollTop >= from.top || box.scrollHeight < from.height;
+}

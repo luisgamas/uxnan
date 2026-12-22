@@ -567,10 +567,11 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   (`chat.release`). A failure — an answer too large for the connection
   (`ResponseTooLarge`) included — says why, with *Retry*; nothing is asked
   again by itself (`ChatOnDemand.svelte`, `chatError.ts`).
-- **Where you were**: coming back to a conversation read earlier in the session
-  (another tab, another chat) opens it where you left it; one left at its end,
-  or not read yet, opens at the end (`src/lib/bridge/readingPosition.ts`,
-  in memory — a restart opens every conversation at its end, as on the phone).
+- **Where you were**: a conversation opens at its end, as on the phone. A reader
+  who scrolled up keeps their place while its tab stays open, also behind other
+  tabs. Only moving up leaves the end (`followsEnd`): when a chat opens, its
+  turns take their real height a frame after the view was put at the end, and
+  being far from it then says nothing about the reader.
   The place is settled whenever the timeline changes size
   (`src/lib/components/chat/chatScroll.ts`): a chat tab or workspace that is
   not on screen is hidden and has no height, so one that loaded there reaches

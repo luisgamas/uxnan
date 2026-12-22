@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { settleScroll } from "./chatScroll";
+import { followsEnd, settleScroll } from "./chatScroll";
 
 const shown = { clientHeight: 600, scrollHeight: 3000 };
 const hidden = { clientHeight: 0, scrollHeight: 0 };
@@ -57,5 +57,29 @@ describe("settleScroll", () => {
       top: null,
       pending: 1200,
     });
+  });
+});
+
+describe("followsEnd", () => {
+  const at = (scrollTop: number, scrollHeight: number) => ({ clientHeight: 600, scrollHeight, scrollTop });
+
+  it("keeps following when the turns take their real height as the chat opens", () => {
+    // Measured in WebKit: put at the end of the estimated page (6 680), and the
+    // event for it arrives once the page is 10 840 tall.
+    expect(followsEnd(at(6080, 10840), { following: true, top: 6080, height: 6680 })).toBe(true);
+  });
+
+  it("stops following once the reader moves up, also while a reply grows", () => {
+    expect(followsEnd(at(5900, 6680), { following: true, top: 6080, height: 6680 })).toBe(false);
+    expect(followsEnd(at(5900, 7000), { following: true, top: 6080, height: 6680 })).toBe(false);
+  });
+
+  it("does not take the browser's own move for the reader's when content shrinks", () => {
+    expect(followsEnd(at(3000, 4000), { following: true, top: 6080, height: 6680 })).toBe(true);
+  });
+
+  it("follows again when the reader comes back to the end, and not before", () => {
+    expect(followsEnd(at(5000, 6680), { following: false, top: 4000, height: 6680 })).toBe(false);
+    expect(followsEnd(at(6040, 6680), { following: false, top: 5000, height: 6680 })).toBe(true);
   });
 });
