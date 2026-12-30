@@ -1266,6 +1266,8 @@ test('an OpenCode 2 turn that leaves a command running waits for the wake-up tha
     false,
     'held for the command',
   );
+  // The model is free meanwhile, and a message can go in.
+  assert.ok(events.some((e) => e.type === 'turn_waiting'));
 
   server.emitV2('shell.exited', { id: 'sh_1', exit: 0, status: 'exited' });
   server.emitV2('session.execution.started', { sessionID: 'ses_1' });

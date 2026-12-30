@@ -608,7 +608,7 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
       // idle that follows ends the turn. Refused: the idle already seen does —
       // unless it left background commands running, which hold it.
       if (!accepted) {
-        if (run.liveShells.size > 0) run.held = true;
+        if (run.liveShells.size > 0) this.#hold(run, true);
         else this.#complete(run);
       }
     }
@@ -793,7 +793,7 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
     if (run.held && MODEL_OUTPUT.has(event.kind)) {
       // The wake-up has begun: a reply of its own, set apart from the one
       // before it, and its own `idle` decides whether the turn is over.
-      run.held = false;
+      this.#hold(run, false);
       if (run.wakeTimer !== undefined) clearTimeout(run.wakeTimer);
       delete run.wakeTimer;
       this.emit({
@@ -889,7 +889,7 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
           this.#log(
             `turn ${run.turnId} idle with ${run.liveShells.size} background command(s): held`,
           );
-          run.held = true;
+          this.#hold(run, true);
           return;
         }
         return this.#complete(run);
@@ -915,6 +915,18 @@ export class OpenCodeAdapter extends BaseAgentAdapter {
       `for OpenCode's own prompt and tools, so its automatic compaction had nothing left ` +
       `to shrink. Choose a model with a larger context window.`
     );
+  }
+
+  /** Hold [run] for the background commands it left running, or take it up
+   *  again. The model is free while held: a message can go in. */
+  #hold(run: ActiveRun, waiting: boolean): void {
+    run.held = waiting;
+    this.emit({
+      type: 'turn_waiting',
+      threadId: run.threadId,
+      turnId: run.turnId,
+      data: { waiting },
+    });
   }
 
   /** The turn ended: flush the plan and complete with its reply and usage. */

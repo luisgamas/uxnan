@@ -3340,7 +3340,8 @@ bloquea.
 //   adapter.capabilities.steering && adapter.steerTurn
 //   + turno en vuelo, del mismo agente
 //   + el agente ya NO esta dentro de ningun paso (el ultimo acaba de terminar):
-//     lo lee antes de seguir
+//     lo lee antes de seguir — o termino su respuesta y espera trabajo que
+//     dejo en segundo plano (`turn_waiting`, §5.8.14): entonces, al momento
 //   + cola NO pausada, sin aprobacion/pregunta pendiente, sin otra entrega,
 //     sin un "Enviar ahora" deteniendo el turno
 //   entregando -> sigue en queuedTurnIds, marcado deliveringTurnId (ya no se
@@ -3512,7 +3513,7 @@ Un adaptador decide cuando el agente termino, siempre por un evento del protocol
 
 | Termina por | Adaptadores | ¿La CLI puede emitir despues? |
 |---|---|---|
-| **Evento de protocolo** | Claude (`result`), Codex (`turn/completed`), OpenCode (`session.idle` en 1.x, `session.execution.succeeded` en 2.x), Pi (`agent_settled` — **no** `agent_end`, que cierra una *corrida*: pi reintenta tras un error reintentable del proveedor, `willRetry: true`, y un prompt enviado entre medias se rechaza), Grok / Zero (respuesta ACP a `session/prompt`), Antigravity (`result` del proceso residente) | **Si** — el proceso sigue vivo cuando llega el evento |
+| **Evento de protocolo** | Claude (`session_state_changed` `idle` — **no** `result`, que cierra una *respuesta*), Codex (`turn/completed`), OpenCode (`session.idle` en 1.x, `session.execution.succeeded` en 2.x), Pi (`agent_settled` — **no** `agent_end`, que cierra una *corrida*: pi reintenta tras un error reintentable del proveedor, `willRetry: true`, y un prompt enviado entre medias se rechaza), Grok / Zero (respuesta ACP a `session/prompt`), Antigravity (`result` del proceso residente) | **Si** — el proceso sigue vivo cuando llega el evento |
 
 Que el proceso siga vivo es lo peligroso, y **Claude Code lo demuestra**: cuando el modelo
 lanza una tarea en segundo plano (`Bash` con `run_in_background`) y termina su
@@ -3553,8 +3554,15 @@ cambia):
    retiene la finalizacion hasta que un turno de seguimiento termine sin
    trabajo vivo — tantos despertares como hagan falta — o la CLI salga. Tampoco lo cierra mientras quede un mensaje escrito que la CLI aun no
    leyo: cada mensaje lleva un `uuid` y la CLI lo devuelve al leerlo
-   (`--replay-user-messages`); un `result` sin mensajes pendientes es el unico
-   que termina el turno. Se emite **un solo** `turn_completed`, con **todas** las respuestas: el
+   (`--replay-user-messages`). **Y sin trabajo vivo, `result` tampoco es el
+   fin**: una tarea que acaba mientras el modelo aun escribe ya no cuenta como
+   viva al llegar el `result`, pero su aviso espera en la cola de la CLI, que
+   despierta al modelo justo despues (medido en 2.1.357). El turno termina con el
+   `idle` que la propia CLI emite cuando no le queda nada por correr
+   (`CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` → `system` /
+   `session_state_changed`), sin tareas vivas ni mensajes sin leer. Cerrarlo en
+   el `result` dejaba al agente trabajando sobre un turno terminado, y el
+   siguiente mensaje arrancaba un segundo proceso en la misma sesion. Se emite **un solo** `turn_completed`, con **todas** las respuestas: el
    `result` de la CLI solo lleva el texto del ultimo turno.
 1b. **OpenCode 2 tambien vuelve, y se retiene igual.** Su herramienta de shell
    acepta `background: true`, le dice al modelo que *sera notificado*, y cuando
@@ -3570,7 +3578,10 @@ cambia):
 2. **El trabajo que la CLI mata se informa**, con un bloque `warning`
    (`SystemContent kind:'warning'`, forma que el telefono ya renderiza), en vez
    de presentar un turno limpio sobre trabajo perdido.
-3. **Un turno terminado permanece terminado** (`ThreadStore`): `appendDelta`,
+   Mientras el agente espera ese trabajo, el adaptador emite `turn_waiting` y un
+   mensaje en cola se le entrega **de inmediato** (§5.8.13), sin detenerlo.
+3. **Un turno terminado permanece terminado** (`ThreadStore`; y `AgentManager`
+   no envia a ningun cliente la salida que llegue despues): `appendDelta`,
    `appendThinking`, `appendBlock` y `completeTurn` ignoran un turno en estado
    terminal. Una segunda finalizacion llegaba a **sobrescribir la respuesta que
    el usuario ya habia leido**.

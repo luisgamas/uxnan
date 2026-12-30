@@ -401,6 +401,12 @@ export class AgentManager {
    * one runs, so it stays editable however long a step takes.
    */
   readonly #runningStepsOfRun = new Map<string, Set<string>>();
+  /**
+   * Runs whose agent finished its reply and waits for work it left running
+   * (`turn_waiting`): it is inside no step and may not enter one for hours, so
+   * a queued message goes to it at once instead of waiting for a step to end.
+   */
+  readonly #waitingRuns = new Set<string>();
   /** Deliveries waiting for a run's running steps to settle (or its end). */
   readonly #stepWaiters = new Map<string, Array<() => void>>();
   /** The queued turn being handed to the running agent now, per thread. */
@@ -963,8 +969,13 @@ export class AgentManager {
     this.#notifyQueue(threadId);
     // The turn it was queued behind may have ended while this message was
     // being stored and offered to it — its end found the queue empty. Nothing
-    // else would ever start it.
-    if (!this.#activeTurnByThread.has(threadId)) void this.#drainQueue(threadId);
+    // else would ever start it. And an agent waiting for work it left running
+    // ends no step this message could go in at: it goes now.
+    const activeTurnId = this.#activeTurnByThread.get(threadId);
+    if (activeTurnId === undefined) void this.#drainQueue(threadId);
+    else if (this.#waitingRuns.has(this.#runOfTurn.get(activeTurnId) ?? activeTurnId)) {
+      void this.#deliverAtPause(threadId);
+    }
     return { turnId: queued.turnId, queued: true, queuePosition: queue.length };
   }
 
@@ -974,7 +985,9 @@ export class AgentManager {
    * command, a tool, a subagent) ends and none is left running, it reads the
    * message before it goes on. Until that moment the message is an ordinary
    * queued one — editable, cancellable, sendable now — however long the step
-   * takes, even if it hangs. From the hand-off until the agent takes it, it
+   * takes, even if it hangs. An agent that finished its reply and waits for
+   * work it left running is at a pause too ({@link #waitingRuns}). From the
+   * hand-off until the agent takes it, it
    * stays in the queue marked as being delivered, no longer cancellable; then
    * it is placed where it was taken and the run goes on under it
    * ({@link #handOff}).
@@ -996,7 +1009,7 @@ export class AgentManager {
     const activeTurnId = this.#activeTurnByThread.get(threadId);
     if (activeTurnId === undefined) return;
     const runId = this.#runOfTurn.get(activeTurnId) ?? activeTurnId;
-    if ((this.#runningStepsOfRun.get(runId)?.size ?? 0) > 0) return;
+    if (this.#insideStep(runId)) return;
     const entry = this.#queueByThread.get(threadId)?.[0];
     if (!entry) return;
     const agentId = entry.options.agentId ?? this.#options.defaultAgent;
@@ -1035,6 +1048,12 @@ export class AgentManager {
     if ((steps?.size ?? 0) === 0) this.#wakeStepWaiters(runId);
   }
 
+  /** Whether the agent itself is inside a step of run [runId]. One waiting for
+   *  a subagent it left in the background is not, though the subagent is. */
+  #insideStep(runId: string): boolean {
+    return !this.#waitingRuns.has(runId) && (this.#runningStepsOfRun.get(runId)?.size ?? 0) > 0;
+  }
+
   #wakeStepWaiters(runId: string): void {
     const waiters = this.#stepWaiters.get(runId);
     this.#stepWaiters.delete(runId);
@@ -1043,7 +1062,7 @@ export class AgentManager {
 
   /** Resolves once run [runId] is inside no step — or its end arrived. */
   #stepsSettled(runId: string): Promise<void> {
-    if ((this.#runningStepsOfRun.get(runId)?.size ?? 0) === 0) return Promise.resolve();
+    if (!this.#insideStep(runId)) return Promise.resolve();
     return new Promise((resolve) => {
       const waiters = this.#stepWaiters.get(runId) ?? [];
       waiters.push(resolve);
@@ -1124,6 +1143,7 @@ export class AgentManager {
     if (this.#deliveringByThread.get(threadId) === entry.turnId) {
       this.#deliveringByThread.delete(threadId);
     }
+    this.#waitingRuns.delete(runId); // it answers this message now
     await this.#handOff(threadId, runId, entry);
     this.#notifyQueue(threadId);
     return true;
@@ -2066,6 +2086,10 @@ export class AgentManager {
     const turnId = this.#turnOfRun.get(runId) ?? runId;
     const messageId = this.#assistantByTurn.get(turnId) ?? '';
     const now = this.#options.now();
+    // An ended turn takes no more output. The store already refuses it; told to
+    // the clients all the same, it showed as text growing in an answer that was
+    // over, gone again at the next reload.
+    if (!ending && event.type !== 'turn_started' && !this.#assistantByTurn.has(turnId)) return;
     // Anything that is not more prose closes the open batch first, so the
     // stream the phone sees is in the order the agent produced it.
     if (event.type !== 'delta') this.#flushText(turnId);
@@ -2085,6 +2109,14 @@ export class AgentManager {
           }
           break;
         }
+        case 'turn_waiting':
+          if (!(event.data as { waiting: boolean }).waiting) {
+            this.#waitingRuns.delete(runId);
+            break;
+          }
+          this.#waitingRuns.add(runId);
+          await this.#deliverAtPause(threadId);
+          break;
         case 'delta': {
           const delta = readText(event.data);
           // Buffered BEFORE the store write, and both are synchronous up to
@@ -2384,6 +2416,7 @@ export class AgentManager {
     this.#runOfTurn.delete(turnId);
     this.#stepsOfRun.delete(runId);
     this.#runningStepsOfRun.delete(runId);
+    this.#waitingRuns.delete(runId);
     this.#wakeStepWaiters(runId);
     this.#textOfTurn.delete(turnId);
   }

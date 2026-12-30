@@ -129,6 +129,10 @@ class SteerableAdapter extends BaseAgentAdapter {
       status: 'completed',
     });
   }
+  /** The agent finished its reply and waits for work it left running — or goes on. */
+  wait(threadId: string, turnId: string, waiting = true): void {
+    this.emit({ type: 'turn_waiting', threadId, turnId, data: { waiting } });
+  }
   complete(threadId: string, turnId: string, text = 'ok'): void {
     this.emit({ type: 'turn_completed', threadId, turnId, data: { text } });
   }
@@ -791,6 +795,77 @@ test('a stopped turn keeps the session it opened', async () => {
     await waitFor(
       async () => (await h.store.getHistorySource(h.threadId)).agentSessionId === 'sess-1',
     );
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('a message goes at once to an agent waiting for work it left running', async () => {
+  const h = await harness();
+  try {
+    const first = await h.manager.sendTurn(h.threadId, 'start the build');
+    h.adapter.say(h.threadId, first.turnId, 'Building; I will report back.');
+    // A subagent it left in the background is inside a step; the agent is not.
+    h.adapter.startStep(h.threadId, first.turnId, 'subagent-step');
+    h.adapter.wait(h.threadId, first.turnId);
+    await tick();
+    // Sent while it waits: no step will end for as long as the build takes.
+    const second = await h.manager.sendTurn(h.threadId, 'what is left?');
+    await waitFor(() => h.manager.activeTurnId(h.threadId) === second.turnId);
+    assert.deepEqual(
+      h.adapter.steered.map((s) => s.text),
+      ['what is left?'],
+    );
+    assert.deepEqual(h.adapter.cancelled, [], 'the waiting run was not stopped for it');
+
+    h.adapter.endStep(h.threadId, first.turnId, 'subagent-step');
+    // It answers, inside no step: the next message waits for a pause again…
+    h.adapter.say(h.threadId, first.turnId, 'Only the tests.');
+    const third = await h.manager.sendTurn(h.threadId, 'thanks');
+    await tick();
+    assert.deepEqual(h.manager.queueState(h.threadId).queuedTurnIds, [third.turnId]);
+    // …which is when it goes back to waiting.
+    h.adapter.wait(h.threadId, first.turnId);
+    await waitFor(() => h.manager.activeTurnId(h.threadId) === third.turnId);
+
+    // Woken, it goes straight into a step: a message waits for that step again.
+    h.adapter.wait(h.threadId, first.turnId);
+    h.adapter.wait(h.threadId, first.turnId, false);
+    h.adapter.startStep(h.threadId, first.turnId, 'woken');
+    const fourth = await h.manager.sendTurn(h.threadId, 'and now?');
+    await tick();
+    assert.deepEqual(h.manager.queueState(h.threadId), {
+      queuedTurnIds: [fourth.turnId],
+      paused: false,
+    });
+    h.adapter.endStep(h.threadId, first.turnId, 'woken');
+    await waitFor(() => h.manager.activeTurnId(h.threadId) === fourth.turnId);
+
+    h.adapter.complete(h.threadId, first.turnId);
+    await waitFor(async () => (await h.store.getTurn(fourth.turnId)).status === 'completed');
+    assert.deepEqual(
+      h.adapter.ran.map((r) => r.text),
+      ['start the build'],
+      'one run carried them all',
+    );
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('output that arrives after a turn ended reaches no client', async () => {
+  const h = await harness();
+  try {
+    const first = await h.manager.sendTurn(h.threadId, 'first');
+    h.adapter.say(h.threadId, first.turnId, 'Done.');
+    h.adapter.complete(h.threadId, first.turnId, 'Done.');
+    await waitFor(() => h.methods().includes(StreamNotification.TurnCompleted));
+    await tick();
+    const before = h.notifications.length;
+    h.adapter.say(h.threadId, first.turnId, 'one more thing');
+    h.adapter.startStep(h.threadId, first.turnId);
+    await tick(150);
+    assert.deepEqual(h.notifications.slice(before), []);
   } finally {
     await h.cleanup();
   }

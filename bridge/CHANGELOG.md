@@ -4,6 +4,20 @@ All notable changes to the bridge daemon are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+
+- **A Claude turn no longer ends while the agent still has work to do.** When
+  something it left in the background finished while it was still writing, the
+  turn was closed at that reply — and Claude went on to handle the notice,
+  unseen, on a turn that was over: its text showed up in a finished answer and
+  was gone after a reload, and the next message started a second agent on the
+  same session. The turn now ends when Claude Code itself says it has nothing
+  left to run (`session_state_changed`), so everything it does after waking up
+  is in the same turn.
+- **A message sent while the agent waits for background work reaches it at
+  once** (Claude Code and OpenCode 2), without stopping that work. It used to
+  wait in the queue until the work ended.
+- Output that arrives after a turn ended is no longer sent to the clients.
 
 ## [0.0.58-alpha.20261222] - 20261222
 ### Added
