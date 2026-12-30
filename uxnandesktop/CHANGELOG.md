@@ -4,6 +4,14 @@ All notable changes to the Uxnan Desktop ADE are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+
+- **A chat no longer stays behind while the agent goes on.** WebKit could give
+  back the end's offset a pixel lower than it was set, and that pixel was read
+  as you having scrolled up: the chat stopped following from the moment it
+  opened. Now only your own scrolling — wheel, trackpad, keys, touch, the
+  scrollbar — leaves the end, as on the phone, and the view is not pulled back
+  while you scroll.
 
 ## [0.0.94] - 20261222
 ### Added

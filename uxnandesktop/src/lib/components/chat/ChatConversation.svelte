@@ -47,7 +47,7 @@
   import { usage } from "$lib/state/usage.svelte";
   import { usageProviderForAgent } from "$lib/usageCatalog";
   import { pressingWindow } from "$lib/usagePace";
-  import { followsEnd, settleScroll } from "./chatScroll";
+  import { followsEnd, settleScroll, watchReader, type Reader } from "./chatScroll";
   import { chatActionUi, chatActionsFor } from "$lib/bridge/chatActions.svelte";
   import { bridgeAgentLogo } from "$lib/bridge/agents";
   import { userAttachments, userText, type PendingSend } from "$lib/bridge/conversation.svelte";
@@ -388,6 +388,8 @@
   let lastTop = 0;
   /** The content's height when `lastTop` was read (see `followsEnd`). */
   let lastHeight = 0;
+  /** Whether the reader is moving the timeline themselves (see `watchReader`). */
+  let reader: Reader | undefined;
 
   // --- the rendered window (see chatWindow) ----------------------------------
   // `null`: the newest turns, following new ones as they arrive. A number: the
@@ -540,7 +542,8 @@
 
   /** Put the timeline where it belongs for its current size (see chatScroll). */
   function settle() {
-    if (!scroller) return;
+    // Never against the reader's own hand: it settles once they let go.
+    if (!scroller || (following && reader?.active)) return;
     const next = settleScroll(scroller, { following, pending, lastTop }, conversation.turns.length > 0);
     pending = next.pending;
     if (next.top !== null) {
@@ -568,7 +571,11 @@
     });
     ro.observe(el);
     ro.observe(content);
-    return () => ro.disconnect();
+    const watched = (reader = watchReader(el, settle));
+    return () => {
+      ro.disconnect();
+      watched.stop();
+    };
   });
 
   // --- the scroll rail: a mark per message sent -----------------------------
@@ -617,12 +624,15 @@
     // A hidden pane has no height: nothing it reports says where the reader is.
     if (!scroller || scroller.clientHeight === 0 || pending !== null) return;
     measureRail();
-    following = followsEnd(scroller, { following, top: lastTop, height: lastHeight });
+    const reading = reader?.active ?? false;
+    following = followsEnd(scroller, { following, top: lastTop, height: lastHeight }, reading);
     // In history: hold the window where it is, so newer turns arriving never
     // pull what the reader is looking at out of it.
     if (!following && windowStart === null) windowStart = start;
     lastTop = scroller.scrollTop;
     lastHeight = scroller.scrollHeight;
+    // The browser moved a reader who follows the end: back to it.
+    if (following && !reading) settle();
     if (scroller.scrollTop < 40) void revealOlder();
   }
 
