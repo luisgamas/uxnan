@@ -39,6 +39,8 @@ interface FakeSpawn {
   controls: ControlResponse[];
   /** True once the adapter closed the pipe; the CLI only exits after this. */
   stdinEnded: boolean;
+  /** Whether the adapter killed the process. */
+  killed: boolean;
   feed(lines: string[]): void;
   /** Feed lines WITHOUT ending stdout, so the turn stays open (steering tests). */
   feedOpen(lines: string[]): void;
@@ -87,6 +89,7 @@ function fakeSpawner(options: { holdEcho?: boolean } = {}): {
       contents: [],
       controls: [],
       stdinEnded: false,
+      killed: false,
       feed: (lines) => {
         for (const line of lines) stdout.write(`${line}\n`);
         stdout.end();
@@ -138,7 +141,10 @@ function fakeSpawner(options: { holdEcho?: boolean } = {}): {
       stdout,
       ...(extra?.stdin === 'pipe' ? { stdin } : {}),
       on: (event: string, listener: (...a: unknown[]) => void) => emitter.on(event, listener),
-      kill: () => emitter.emit('close', 0),
+      kill: () => {
+        record.killed = true;
+        return emitter.emit('close', 0);
+      },
     } as SpawnedProcess;
     spawns.push(record);
     return proc;
@@ -1854,6 +1860,96 @@ test('a turn with no background task still completes at its result, unchanged', 
   assert.equal(warnings(events).length, 0);
 });
 
+// Seen live (2026-12-30, claude 2.1.357): a download left in the background ended
+// while the model was still writing its reply. By the `result` no task was live,
+// so the turn was closed there — and the CLI woke the model for the notice it
+// already had queued: four minutes of work on a turn that was over, and the
+// person's next message started a second process on the same session. Only the
+// CLI's own `session_state_changed` says that nothing is left to run.
+const STATE = (state: string) =>
+  `{"type":"system","subtype":"session_state_changed","state":"${state}","session_id":"s"}`;
+
+test('a task that ends while the model still writes keeps the turn open for its wake-up', async () => {
+  const { spawnFn, last } = fakeSpawner();
+  const adapter = new ClaudeCodeAdapter({ binaryPath: 'claude', spawnFn });
+  const { done } = collectRun(adapter);
+  const types: string[] = [];
+  adapter.onEvent((event) => types.push(event.type));
+
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'download it, then build' });
+  assert.equal(last().env?.['CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS'], '1');
+  last().feedOpen([
+    STATE('running'),
+    '{"type":"system","subtype":"init","session_id":"s"}',
+    '{"type":"system","subtype":"task_started","task_id":"pull","session_id":"s"}',
+    '{"type":"system","subtype":"task_notification","status":"completed","task_id":"pull","session_id":"s"}',
+    '{"type":"assistant","session_id":"s","message":{"content":[{"type":"text","text":"It is downloading. "}]}}',
+    '{"type":"result","subtype":"success","is_error":false,"result":"It is downloading. ","session_id":"s"}',
+  ]);
+  await flush();
+  assert.equal(types.includes('turn_completed'), false, 'a wake-up is still owed');
+  assert.equal(last().stdinEnded, false);
+
+  last().feed([
+    '{"type":"system","subtype":"init","session_id":"s"}',
+    '{"type":"assistant","session_id":"s","message":{"content":[{"type":"text","text":"Downloaded and built."}]}}',
+    '{"type":"result","subtype":"success","is_error":false,"result":"Downloaded and built.","session_id":"s"}',
+    STATE('idle'),
+  ]);
+  const events = await done;
+  const completed = events.filter((e) => e.type === 'turn_completed');
+  assert.equal(completed.length, 1);
+  assert.equal(
+    (completed[0]?.data as { text: string }).text,
+    'It is downloading. Downloaded and built.',
+  );
+});
+
+test('an idle CLI with a task still running holds the turn and says it waits', async () => {
+  const { spawnFn, last } = fakeSpawner();
+  const adapter = new ClaudeCodeAdapter({ binaryPath: 'claude', spawnFn });
+  const { done } = collectRun(adapter);
+  const types: string[] = [];
+  adapter.onEvent((event) => types.push(event.type));
+
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'start it' });
+  last().feedOpen([
+    STATE('running'),
+    '{"type":"system","subtype":"task_started","task_id":"a","session_id":"s"}',
+    '{"type":"result","subtype":"success","is_error":false,"result":"Started.","session_id":"s"}',
+    STATE('idle'),
+  ]);
+  await flush();
+  assert.ok(types.includes('turn_waiting'));
+  assert.equal(types.includes('turn_completed'), false);
+  last().feed([
+    '{"type":"system","subtype":"task_notification","status":"completed","task_id":"a","session_id":"s"}',
+    STATE('running'),
+    '{"type":"system","subtype":"init","session_id":"s"}',
+    '{"type":"result","subtype":"success","is_error":false,"result":"Finished.","session_id":"s"}',
+    STATE('idle'),
+  ]);
+  assert.equal((await done).filter((e) => e.type === 'turn_completed').length, 1);
+});
+
+test('a CLI that starts another reply after its turn failed is ended, unheard', async () => {
+  const { spawnFn, last } = fakeSpawner();
+  const adapter = new ClaudeCodeAdapter({ binaryPath: 'claude', spawnFn });
+  const { events, done } = collect(adapter);
+
+  await adapter.sendTurn({ threadId: 't1', turnId: 'u1', text: 'go' });
+  last().feedOpen([
+    STATE('running'),
+    '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom","session_id":"s"}',
+  ]);
+  await done;
+  const ended = events.length;
+  last().feedOpen(['{"type":"system","subtype":"init","session_id":"s"}', DELTA('more')]);
+  await flush();
+  assert.equal(events.length, ended);
+  assert.equal(last().killed, true);
+});
+
 test('parseClaudeLine tells background-task lines apart from an init', () => {
   // Every `system` line used to parse as `init`, which is how the background
   // signal was thrown away — and why a second `init` (the CLI waking the model)
@@ -2063,7 +2159,10 @@ test('without desktop tools a run registers no MCP server', async () => {
   last().feed(['{"type":"result","subtype":"success","result":"ok","session_id":"s"}']);
   await done;
   assert.equal(last().args.includes('--mcp-config'), false);
-  assert.equal(last().env, undefined);
+  assert.equal(
+    Object.keys(last().env ?? {}).some((name) => name.startsWith('UXNAN_')),
+    false,
+  );
 });
 
 // --- commands: the CLI's own list, from a stream-json `initialize` ---

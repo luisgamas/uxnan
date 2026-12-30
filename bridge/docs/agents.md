@@ -92,6 +92,11 @@ then. The bridge does the same wherever the agent's CLI actually allows it:
   turn carries the rest of the same agent run — so what the agent says after
   reading the message shows under it, on every client, exactly like a queue
   that drained early (`turn/completed`, then `turn/started`);
+- an agent that finished its reply and **waits for work it left in the
+  background** (Claude Code, OpenCode 2 — see *When a turn ends*) is at a pause
+  too, for as long as that work takes: its adapter says so (`turn_waiting`) and
+  the message goes at once, even while a background subagent is inside a step.
+  Measured live: answered in about a second, and the wake-up still came;
 - one at a time, in order, one per step end; a message that meets no step end
   before the turn ends (the agent was only writing) runs as the next turn.
 
@@ -135,7 +140,7 @@ verified live on 2026-09-28):
 
 - **Claude Code** writes every stdin message with a `uuid` and runs with
   `--replay-user-messages`: the CLI echoes each one (`isReplay: true`) as it
-  reads it. A `result` ends the turn only once every message written was read,
+  reads it. The turn ends only once every message written was read,
   so a wake-up the CLI runs on its own (background work that finished, or a
   `<task-notification>` a resumed session still owed) or the model turn a late
   message missed never closes it — the case that closed a real turn in a second
@@ -1218,7 +1223,7 @@ An adapter must decide when the agent is done. There are two kinds:
 
 | Ends on | Adapters | Can the CLI emit after that? |
 |---|---|---|
-| A **protocol event** | Claude (`result`), Codex (`turn/completed`), OpenCode (`session.idle` on 1.x, `session.execution.succeeded` on 2.x), Pi (`agent_settled` — **not** `agent_end`, which ends one *run*: pi retries a run after a retryable provider error, `willRetry: true`, and a prompt sent in between is refused as "already processing"), Grok / Zero (the ACP `session/prompt` reply), Antigravity (`result`) | **Yes** — the process is still alive when the event arrives |
+| A **protocol event** | Claude (`session_state_changed` `idle` — **not** `result`, which ends one *reply*), Codex (`turn/completed`), OpenCode (`session.idle` on 1.x, `session.execution.succeeded` on 2.x), Pi (`agent_settled` — **not** `agent_end`, which ends one *run*: pi retries a run after a retryable provider error, `willRetry: true`, and a prompt sent in between is refused as "already processing"), Grok / Zero (the ACP `session/prompt` reply), Antigravity (`result`) | **Yes** — the process is still alive when the event arrives |
 
 That distinction matters because **Claude Code really does come back**. When the
 model starts a background task (`Bash` with `run_in_background`) and ends its
@@ -1258,7 +1263,20 @@ So the two cases split cleanly:
 So `claude-adapter.ts` tracks live background tasks (`system` lines with
 `subtype:"task_started"` / `"task_notification"` — the reason `system` is no
 longer parsed as one event kind) and **holds the completion** while any is live,
-emitting exactly one `turn_completed` carrying every reply. Work the CLI killed
+emitting exactly one `turn_completed` carrying every reply.
+
+**With no task live, `result` is still not the end.** A task that finishes while
+the model is *writing* is counted out before the `result` arrives, but its
+notice waits in the CLI's own queue, and the CLI wakes the model for it right
+after that `result` — closed input or not (measured on 2.1.357). Nothing in the
+`result` says so. The CLI does say when it has nothing left to run:
+`CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` makes it emit `system` /
+`session_state_changed` (`running`, `idle`), and `idle` comes after the last
+wake-up it owed. That `idle`, with no live task and no unread message, ends the
+turn. A CLI too old to report its state still ends at its `result`. Once a turn
+has ended nothing more is read from its process, and one that starts another
+reply all the same (after a failed turn) is killed, so two never work on one
+session. Work the CLI killed
 is reported to the user as a warning block rather than passing as a clean turn.
 
 **The input stays open from one wake-up to the next.** When the last live task
@@ -1284,12 +1302,14 @@ still live when the process exits — is reported. Counting every non-`completed
 end, as the adapter once did, put "interrupted when the turn ended" on turns
 whose tests had simply failed.
 
-Two guards make this safe for **every** adapter, present and future, since the
+Three guards make this safe for **every** adapter, present and future, since the
 first table row is where the hazard lives:
 
 - `ThreadStore` ignores appends and a second `completeTurn` once a turn is in a
   terminal status — a late completion used to overwrite the reply the user had
   already read.
+- `AgentManager` sends no client any output for a turn that ended (the store
+  alone refusing it left the text on screen until the next reload).
 - `AgentManager` ignores a duplicate terminal event, so the message queue is
   never drained twice (which would start a queued follow-up against a CLI that
   is still running).

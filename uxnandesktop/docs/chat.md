@@ -569,9 +569,12 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   again by itself (`ChatOnDemand.svelte`, `chatError.ts`).
 - **Where you were**: a conversation opens at its end, as on the phone. A reader
   who scrolled up keeps their place while its tab stays open, also behind other
-  tabs. Only moving up leaves the end (`followsEnd`): when a chat opens, its
-  turns take their real height a frame after the view was put at the end, and
-  being far from it then says nothing about the reader.
+  tabs. Only the reader leaves the end, as on the phone (`followsEnd`): moving up
+  counts while they have a hand on the timeline — the wheel or trackpad, a key,
+  a finger, its scrollbar (`watchReader`) — and nothing else that moves the view
+  does: turns taking their real height as a chat opens, a finished turn folding
+  its work, the composer changing size, WebKit rounding the offset it was given
+  by a pixel. While their hand is on it the view is never pulled back.
   The place is settled whenever the timeline changes size
   (`src/lib/components/chat/chatScroll.ts`): a chat tab or workspace that is
   not on screen is hidden and has no height, so one that loaded there reaches
@@ -617,7 +620,8 @@ profiles: a chat runs on the bridge's drive surface for each CLI
   images and files — only once the bridge confirms — and leaves no cancelled
   bubble behind) and cancel. On an agent that takes input mid-turn the bridge
   hands the first one over when the step the agent is in ends — a long or hung
-  command never locks it; only during that hand-over the bubble reads
+  command never locks it — or at once when the agent finished its reply and is
+  waiting for work it left in the background; only during that hand-over the bubble reads
   *Reaching the agent* (`queue.delivering`, from `deliveringTurnId`) with a
   spinner and no actions, and it drops into place when the agent reads it.
   **Send now** (`queue/sendNow`) forces it: while the agent works it reads

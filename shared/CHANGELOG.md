@@ -4,6 +4,12 @@ All notable changes to the shared contracts package are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+
+- `AgentStreamEvent` type `turn_waiting` (`data.waiting`): an adapter says its
+  agent finished its reply and waits for work it left running, and when it goes
+  on. Internal to the bridge — no client
+  sees it.
 
 ## [0.0.39-alpha.20261222] - 20261222
 ### Added

@@ -288,6 +288,8 @@ export interface ClaudeEvent {
     | 'result'
     | 'task_started'
     | 'task_ended'
+    /** `session_state_changed`: whether the CLI is working or has nothing left to do. */
+    | 'session_state'
     | 'permission_request'
     /** `rate_limit_event`: where the plan's usage window stands. */
     | 'rate_limit'
@@ -328,6 +330,11 @@ export interface ClaudeEvent {
    * down once its input is closed; only the last is work lost.
    */
   taskStatus?: 'completed' | 'failed' | 'stopped';
+  /**
+   * Only for `session_state`: `idle` once the CLI has nothing left to run —
+   * after a `result`, and after every wake-up it already owed by then.
+   */
+  sessionState?: string;
   /**
    * The `parent_tool_use_id` of the line, set when the event belongs to a
    * SUBAGENT (Task-tool) turn running in parallel with the main loop rather
@@ -474,6 +481,14 @@ export function parseClaudeLine(line: string): ClaudeEvent | null {
         const status =
           reported === 'completed' ? 'completed' : reported === 'failed' ? 'failed' : 'stopped';
         return { kind: 'task_ended', ...base, taskId, taskStatus: status };
+      }
+      if (subtype === 'session_state_changed') {
+        const state = parsed['state'];
+        return {
+          kind: 'session_state',
+          ...base,
+          ...(typeof state === 'string' ? { sessionState: state } : {}),
+        };
       }
       if (subtype === 'compact_boundary') {
         const metadata = isRecord(parsed['compact_metadata'])
@@ -877,6 +892,9 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
     if (servers.length) args.push('--mcp-config', claudeMcpConfig(servers));
 
     const env: Record<string, string> = {
+      // The CLI says when it has nothing left to run (`session_state_changed`),
+      // which its `result` does not: see `replyEnded` below.
+      CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
       ...(servers.length
         ? {
             ...Object.fromEntries(
@@ -890,7 +908,7 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
       // A real pipe, not the default closed stdin — this CLI is reading a
       // message stream, so it does not hang on an open one.
       stdin: 'pipe' as const,
-      ...(Object.keys(env).length > 0 ? { env } : {}),
+      env,
     };
 
     let child: SpawnedProcess;
@@ -1042,6 +1060,11 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
       if (wakeTimer !== undefined) clearTimeout(wakeTimer);
       wakeTimer = undefined;
     };
+    // Whether this CLI reports its session state. Then its `idle` ends the
+    // turn, not its `result`: a task that ended while the model was still
+    // writing has already been counted out by then, and the CLI wakes the
+    // model for it right after that `result` — on a turn that would be closed.
+    let reportsState = false;
     // Whether any `result` arrived at all: a CLI that exits without one did
     // not answer, however cleanly it exited.
     let sawResult = false;
@@ -1056,6 +1079,39 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
     // ends without another one.
     let pendingCompletion: { text: string; usage?: { tokens: number; contextWindow?: number } } = {
       text: '',
+    };
+
+    // Whether the model is free, only waiting for work it left running.
+    let waiting = false;
+    const setWaiting = (now: boolean): void => {
+      if (waiting === now) return;
+      waiting = now;
+      this.emit({ type: 'turn_waiting', threadId, turnId, data: { waiting } });
+    };
+
+    /**
+     * The model finished a reply ([idle]: and the CLI has nothing left to run).
+     * Decides whether that is the end of the turn.
+     */
+    const replyEnded = (idle: boolean): void => {
+      // The CLI answered something that is not (all of) ours: a wake-up it ran
+      // on its own, or the model turn a steer arrived too late to join. Our
+      // message is still to be read and answered — this turn goes on, and its
+      // own `result` ends it.
+      if (!sawResult || unread.size > 0) return;
+      if (liveBackgroundTasks.size > 0) {
+        // The model ended its reply but left work running, and the CLI keeps
+        // running to wait for it: when that work finishes the CLI wakes the
+        // model and another reply follows on this same process. Completing here
+        // would end the turn mid-work: the phone would drop its "responding"
+        // state, the queue would start a second process on a session still in
+        // use, and the wake-up would land on a closed turn. A message the
+        // person sends meanwhile does go in: the model is free to read it.
+        deferredCompletion = true;
+        setWaiting(true);
+      } else if (idle || !reportsState) {
+        completeOnce(pendingCompletion);
+      }
     };
 
     /** Emit the single `turn_completed` for this run, once. */
@@ -1207,6 +1263,17 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
     const reader = onLines(child.stdout, (line) => {
       const event = parseClaudeLine(line);
       if (!event) return;
+      if (run.finished) {
+        // The turn is over, so nothing the CLI still says belongs to it. One
+        // that starts another reply all the same (a wake-up owed when the turn
+        // failed) would work on unseen, beside the next message's own process.
+        if (event.kind === 'init') child.kill();
+        else if (event.permission) answerPermission(event.permission); // denied
+        return;
+      }
+      if (event.kind === 'session_state') reportsState = true;
+      // Every reply opens with an `init`: a wake-up's, or a message's.
+      if (event.kind === 'init') setWaiting(false);
       // The wake-up turn has begun (it opens with an `init`, then the model's
       // output): its own `result` decides whether the turn is over.
       if (wakeTimer !== undefined && event.kind !== 'other' && event.kind !== 'task_ended') {
@@ -1437,24 +1504,10 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
               : undefined;
           pendingCompletion = { text: finalText, ...(usage !== undefined ? { usage } : {}) };
           sawResult = true;
-          if (unread.size > 0) {
-            // The CLI answered something that is not (all of) ours: a wake-up
-            // it ran on its own, or the model turn a steer arrived too late to
-            // join. Our message is still to be read and answered — this turn
-            // goes on, and its own `result` ends it.
-          } else if (liveBackgroundTasks.size > 0) {
-            // The model ended its turn but left work running, and the CLI keeps
-            // running to wait for it — when that work finishes in time the CLI
-            // wakes the model and a SECOND turn follows on this same process.
-            // Completing here would end the turn mid-work: the phone would drop
-            // its "responding" state, the queue would drain a follow-up into a
-            // process that is still busy, and the wake-up turn would land on a
-            // turn already closed (its text overwriting the first reply).
-            deferredCompletion = true;
-          } else {
-            completeOnce(pendingCompletion);
-          }
+          replyEnded(false);
         }
+      } else if (event.kind === 'session_state') {
+        if (event.sessionState === 'idle') replyEnded(true);
       } else if (event.kind === 'task_started' && event.taskId) {
         liveBackgroundTasks.add(event.taskId);
       } else if (event.kind === 'task_ended' && event.taskId) {

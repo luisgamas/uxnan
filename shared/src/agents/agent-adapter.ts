@@ -26,6 +26,13 @@ export interface AgentStreamEvent {
     | 'turn_completed'
     | 'turn_error'
     | 'turn_aborted'
+    /**
+     * Whether the agent only waits (`data.waiting`): `true` once it finished its
+     * reply but left work of its own running, and the turn stays open until that
+     * work wakes it — the model is free meanwhile, so a queued message can go to
+     * it now ({@link IAgentAdapter.steerTurn}); `false` when it goes on.
+     */
+    | 'turn_waiting'
     /** The agent reported the concrete model it resolved an alias to (`data.text`). */
     | 'model_resolved';
   threadId: string;
