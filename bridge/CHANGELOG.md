@@ -4,6 +4,8 @@ All notable changes to the bridge daemon are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.0.59-alpha.20261230] - 20261230
 ### Fixed
 
 - **A Claude turn no longer ends while the agent still has work to do.** When
