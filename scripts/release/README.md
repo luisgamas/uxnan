@@ -79,7 +79,7 @@ base does not fail — it ships a build the Windows MSI and the updater cannot s
 
 Flags: `--channel=stable|nightly`, `--version=<exact>`, `--dry-run`, `--force`.
 
-## `plan.mjs` and `notes.mjs` — used by the workflow
+## `plan.mjs`, `land.mjs` and `notes.mjs` — used by the workflow
 
 `plan.mjs` decides **what a release run should cut and in what order**: it drops
 components with nothing release-worthy, orders `shared` ahead of the packages
@@ -87,6 +87,11 @@ that resolve it from npm, and refuses a version that would not move past every
 channel. Each cut lists the carried parts it also moves (`carries`), which the
 workflow prints next to the tag. `--scheduled` is the nightly cron's plan
 (desktop, nightly channel). `relay` is refused with a pointer to the bridge.
+
+`land.mjs <pr>` waits until the bump pull request may merge: every `verify` check
+on it passed. It outlasts a slow runner queue, runs a check again when GitHub
+cancelled it, and exits 1 — with the reason — whenever the pull request must stay
+open. It never merges; the workflow does, as the release app.
 
 `notes.mjs` produces the release body the way GitHub's *Generate release notes*
 button does, but with `previous_tag_name` pinned to the previous desktop build in
@@ -109,6 +114,7 @@ way to be wrong.
 | `changes.mjs` | "does this component need a release?" — what changed since its last tag across every path it ships, minus prose, tests and its own version bump; and which carried parts changed |
 | `git.mjs` | the only place that shells out to git |
 | `plan.mjs` | what to cut, in what order — the workflow's decisions |
+| `land.mjs` | whether the bump pull request may merge yet |
 | `notes.mjs` | the release body, with the baseline pinned |
 | `changelog.mjs` | heads `[Unreleased]` with the version being cut — and knows a desktop nightly must not |
 
@@ -119,7 +125,8 @@ version cut for nothing because the previous release's pull request was still
 open. `changes.test.mjs` drives a real git repository — that last one is a
 question about git's shape, and no stub can pose it — and `prepare.test.mjs` runs
 `prepare.mjs` itself in one, to pin that a bridge cut moves the relay Worker's
-version exactly when the Worker changed.
+version exactly when the Worker changed. `cut-step.test.mjs` runs the tagging step
+of `release.yml` itself, for the day npm never serves the shared it just cut.
 
 ## Adding a component, or a file that carries a version
 
