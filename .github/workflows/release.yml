@@ -242,12 +242,15 @@ jobs:
                   break
                 fi
                 if [ "$attempt" = "60" ]; then
-                  echo "::error::$waitFor@$version never appeared on npm; its consumers were NOT tagged."
+                  echo "::error::$waitFor@$version never appeared on npm; nothing planned after it was tagged."
                   # The loop runs in a subshell of the pipe: a file is the only
                   # way this reaches the step's outputs.
                   echo "$waitFor@$version" > .npm-never-served
                   echo "::endgroup::"
-                  break
+                  # Out of BOTH loops. A plain `break` left only this wait, and
+                  # the next component was tagged all the same: bridge 0.0.59
+                  # went out pinned to the previous shared.
+                  break 2
                 fi
                 sleep 30
               done
@@ -310,13 +313,13 @@ jobs:
             echo
             echo "### npm never served \`$MISSING\`"
             echo
-            echo "Its consumers were NOT tagged. The tags that were created are landing"
+            echo "Nothing planned after it was tagged. The tags that were created are landing"
             echo "through the bump pull request. To finish: check \`release-npm.yml\` on the"
             echo "\`$MISSING\` tag (re-run its \`publish\` job once the cause is fixed), wait for"
             echo "\`npm view\` to report the version, then dispatch this workflow again for the"
-            echo "consumers only."
+            echo "components that are still missing."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error::npm never served $MISSING; its consumers were not tagged (see the summary)."
+          echo "::error::npm never served $MISSING; nothing planned after it was tagged (see the summary)."
           exit 1
 
       - name: What happens next
@@ -327,7 +330,7 @@ jobs:
             echo "Each pushed tag triggers its own release workflow. A desktop nightly"
             echo "publishes itself once built; a stable waits as a draft for a human."
             echo "The bump pull request merges itself once its \`verify\` checks pass;"
-            echo "if they fail, the \`land\` job leaves it open on purpose and goes red."
+            echo "if they do not, the \`land\` job leaves it open on purpose and goes red."
             echo "Re-run just that job once the checks are fixed — it never re-cuts."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -345,10 +348,40 @@ jobs:
     # must still land — an unmerged tag is not an ancestor of `main`.
     if: ${{ !cancelled() && needs.cut.outputs.pr != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Longer than `WAIT_MS` in scripts/release/land.mjs, which is what ends it.
+    timeout-minutes: 270
+    permissions:
+      contents: read # check out the script
+      pull-requests: read # find the commit the pull request proposes
+      checks: read # what `verify` says about it
+      actions: write # run a check again that GitHub cancelled
+    env:
+      REPO: ${{ github.repository }}
+      PR: ${{ needs.cut.outputs.pr }}
     steps:
-      # The merge must be authenticated as the app: the ruleset bypass belongs to
-      # `Uxnan Releases`, not to Actions. GITHUB_TOKEN would be refused.
+      - name: Without the app, leave it to a person
+        if: vars.RELEASE_APP_ID == ''
+        run: |
+          echo "::warning::No app credential, so #$PR cannot merge itself — the bypass belongs to the app, not to GITHUB_TOKEN. Merge it by hand."
+
+      - name: Checkout
+        if: vars.RELEASE_APP_ID != ''
+        uses: actions/checkout@v4
+
+      # It waits for the pull request's OWN gate — the `verify` checks — for as
+      # long as GitHub's queue takes, and goes red if they do not pass: a pull
+      # request left open is never a green job. The rules, and why, are in the
+      # script, with their tests. A red `verify` means `main` itself is red,
+      # since this pull request adds nothing but version numbers.
+      - name: Wait for its verify checks
+        if: vars.RELEASE_APP_ID != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/land.mjs "$PR"
+
+      # Minted only now: it lasts an hour, and the wait can outlast it. The merge
+      # must be authenticated as the app: the ruleset bypass belongs to `Uxnan
+      # Releases`, not to Actions. GITHUB_TOKEN would be refused.
       - name: Mint a release token
         id: token
         if: vars.RELEASE_APP_ID != ''
@@ -357,57 +390,16 @@ jobs:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-      # It waits for the pull request's OWN gate — the `verify` checks — and not
-      # for every check on the commit: the release build reports onto the same
-      # SHA (the tag points at it) and a macOS leg is allowed to fail there on
-      # purpose. A red `verify` means `main` itself is red, since this pull
-      # request adds nothing but version numbers.
       - name: Land the bump pull request
+        if: vars.RELEASE_APP_ID != ''
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token || github.token }}
-          HAS_APP: ${{ steps.token.outputs.token != '' }}
-          REPO: ${{ github.repository }}
-          PR: ${{ needs.cut.outputs.pr }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           set -euo pipefail
 
-          if [ "$HAS_APP" != "true" ]; then
-            echo "::warning::No app credential, so #$PR cannot merge itself — the bypass belongs to the app, not to GITHUB_TOKEN. Merge it by hand."
+          if [ "$(gh pr view "$PR" --repo "$REPO" --json state --jq '.state')" = "MERGED" ]; then
+            echo "::notice::#$PR was merged meanwhile; main is level with the tags."
             exit 0
-          fi
-
-          # Measured, so nobody "simplifies" this back into `|| echo '[]'`:
-          # `gh pr checks --json` exits 0 even with pending or failing checks —
-          # the documented 8-and-1 codes belong to its human-readable mode. With
-          # `|| echo`, a future gh that did return them would append `[]` to the
-          # JSON already on stdout, jq would emit two numbers, every numeric test
-          # would error out as false, and the step would fall through to the
-          # merge. The failure mode is merging a red pull request unattended, so
-          # the fallback assigns instead of appending.
-          checks=""
-          for attempt in $(seq 1 40); do
-            checks=$(gh pr checks "$PR" --repo "$REPO" --json name,bucket 2>/dev/null) || checks=""
-            [ -z "$checks" ] && checks='[]'
-            total=$(jq '[.[] | select(.name | startswith("verify"))] | length' <<<"$checks")
-            pending=$(jq '[.[] | select(.name | startswith("verify")) | select(.bucket == "pending")] | length' <<<"$checks")
-            [ "$total" -gt 0 ] && [ "$pending" -eq 0 ] && break
-            sleep 30
-          done
-
-          total=$(jq '[.[] | select(.name | startswith("verify"))] | length' <<<"$checks")
-          pending=$(jq '[.[] | select(.name | startswith("verify")) | select(.bucket == "pending")] | length' <<<"$checks")
-          failed=$(jq '[.[] | select(.name | startswith("verify")) | select(.bucket == "fail")] | length' <<<"$checks")
-
-          if [ "$failed" -gt 0 ]; then
-            echo "::error::#$PR has $failed failing verify check(s) — NOT merging. main is red on its own; the release itself already shipped from the tag."
-            exit 1
-          fi
-          if [ "$pending" -gt 0 ]; then
-            echo "::warning::#$PR still had $pending verify check(s) running after 20 minutes — NOT merging. Re-run this job once they finish."
-            exit 0
-          fi
-          if [ "$total" -eq 0 ]; then
-            echo "::notice::#$PR has no verify checks (nothing in it matches a CI path filter) — merging."
           fi
 
           # The REST merge endpoint, deliberately, and not `gh pr merge`. That

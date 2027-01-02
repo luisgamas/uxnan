@@ -139,9 +139,17 @@ Deliberately not *every* check on the commit: the release build reports onto the
 same SHA, because the tag points at it, and a macOS leg is allowed to fail there
 on purpose. A red `verify` means `main` itself is red — this pull request adds
 nothing but version numbers — so it is left open and the job goes red with it.
+It waits up to four hours, because a `verify` leg can sit in GitHub's queue far
+longer than it runs, and runs a check again (twice at most) when GitHub cancelled
+it for want of a runner. **Green means merged** (or no app credential, which
+it warns about): anything else that leaves the pull request open is red, and says
+why. The rules are in
+`scripts/release/land.mjs`, with their tests.
 **Re-run just that job** once the checks are fixed; it is a separate job for
 exactly that reason, since re-running the cut would compute a *next* version and
-tag it, burning a number to fix a merge.
+tag it, burning a number to fix a merge. (GitHub refuses to re-run a job of a
+disabled workflow: with *Release — cut versions* disabled, enable it first, or
+merge the pull request by hand once every `verify` is green.)
 
 **Landing it does not run CI again.** The push that merges the bump pull request
 (`Merge pull request #… from …/release/…`) skips the `CI — Desktop / Mobile /
@@ -532,13 +540,14 @@ pull request. The wasted version number is not recoverable — bases never repea
 
 **npm never served the new shared.** The run goes red **after** opening the bump
 pull request, which the `land` job still merges, so `main` is level with the
-`shared` tag; the consumers were not tagged (they would have pinned the previous
-shared). The summary says the rest: check `release-npm.yml` on the `shared` tag
+`shared` tag; nothing planned after it was tagged (a bridge would have pinned the
+previous shared). The summary says the rest: check `release-npm.yml` on the `shared` tag
 — since Trusted Publishing, the usual cause is a package whose trusted publisher
 is not registered (`ENEEDAUTH`, see *npm: Trusted Publishing*) — once fixed,
 dispatch *Release — npm* with the tag (`-f tag=shared-v…`; a re-run of the old
 job would use the old workflow file), wait for `npm view @uxnan/shared version`
-to report the version, then dispatch the cut again for the consumers only. (Before 2026-09-20
+to report the version, then dispatch the cut again for the components still
+missing. (Before 2026-09-20
 the run failed *inside* the wait, skipped the pull request and left the tag on a
 commit that was not on `main`; the pull request had to be opened by hand from
 the tag's commit.)
@@ -582,6 +591,18 @@ existing tag with the current workflow file, and made the cut open its pull
 request before going red (#249). The recovery then ran end to end: the dispatch
 published 0.0.16, a consumers-only cut tagged and published bridge 0.0.25 pinned
 to it, and desktop 0.0.51 went out as a stable the same night.
+
+**And it failed once more, on 2026-12-30**: a flaky test kept shared 0.0.40 off
+npm, and the wait gave up as designed — out of its own loop only, so the run went
+on to tag the bridge and the desktop while saying it had not. Bridge 0.0.59 was
+published pinned to shared 0.0.39 (harmless that time: only a type differed). It
+now leaves both loops, and `cut-step.test.mjs` runs that very step.
+
+**`land` left a pull request open and said nothing**, on 2027-01-02 (bridge 0.0.60,
+desktop 0.0.96): no macOS runner was free for its twenty minutes, and it ended
+green. Reading it found two more: a *cancelled* `verify` counted as passed, and
+so did a commit whose checks could not be read. All three are gone with the
+script that replaced it.
 
 **Two steps still belong to a person before a mobile cut**, and both fail the
 release rather than degrade it: `.github/whatsnew/whatsnew-{en-US,es-ES}` must

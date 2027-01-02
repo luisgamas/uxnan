@@ -19,6 +19,8 @@ on:
       - "relay/**"
       # The release tooling lives here and its tests run in the root `npm test`.
       - "scripts/**"
+      # …and one of them runs a step of it.
+      - ".github/workflows/release.yml"
       - "package.json"
       - "package-lock.json"
       - "tsconfig.base.json"
@@ -34,6 +36,8 @@ on:
       - "relay/**"
       # The release tooling lives here and its tests run in the root `npm test`.
       - "scripts/**"
+      # …and one of them runs a step of it.
+      - ".github/workflows/release.yml"
       - "package.json"
       - "package-lock.json"
       - "tsconfig.base.json"
