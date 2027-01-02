@@ -5,6 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.0.96] - 20270102
 ## [0.0.95] - 20261230
 ### Fixed
 
