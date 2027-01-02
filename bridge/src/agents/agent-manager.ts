@@ -395,10 +395,14 @@ export class AgentManager {
    */
   readonly #steerInFlight = new Map<string, Promise<unknown>>();
   /**
-   * The steps (by `blockId`) each run is inside right now: a command, a tool, a
-   * subagent that started and has not settled. A queued message goes to the
-   * agent once the last one settles (see {@link #deliverAtPause}) — never while
-   * one runs, so it stays editable however long a step takes.
+   * The steps (by `blockId`) the agent of each run is inside right now: a
+   * command, a tool, a subagent that started, has not settled, and that the
+   * agent waits for. A queued message goes to the agent once the last one
+   * settles (see {@link #deliverAtPause}) — never while one runs, so it stays
+   * editable however long a step takes. Work that goes on without the agent is
+   * not here: what a subagent runs inside itself (the step that launched it
+   * holds the agent for as long as it waits), and a step still running when the
+   * agent goes on writing or ends its reply ({@link #leaveStepsBehind}).
    */
   readonly #runningStepsOfRun = new Map<string, Set<string>>();
   /**
@@ -1048,10 +1052,16 @@ export class AgentManager {
     if ((steps?.size ?? 0) === 0) this.#wakeStepWaiters(runId);
   }
 
-  /** Whether the agent itself is inside a step of run [runId]. One waiting for
-   *  a subagent it left in the background is not, though the subagent is. */
+  /** The agent of run [runId] writes again, or finished its reply: it waits for
+   *  none of the steps still running (Codex goes on beside a command it left
+   *  running). */
+  #leaveStepsBehind(runId: string): void {
+    if (this.#runningStepsOfRun.delete(runId)) this.#wakeStepWaiters(runId);
+  }
+
+  /** Whether the agent itself is inside a step of run [runId]. */
   #insideStep(runId: string): boolean {
-    return !this.#waitingRuns.has(runId) && (this.#runningStepsOfRun.get(runId)?.size ?? 0) > 0;
+    return (this.#runningStepsOfRun.get(runId)?.size ?? 0) > 0;
   }
 
   #wakeStepWaiters(runId: string): void {
@@ -2115,10 +2125,12 @@ export class AgentManager {
             break;
           }
           this.#waitingRuns.add(runId);
+          this.#leaveStepsBehind(runId);
           await this.#deliverAtPause(threadId);
           break;
         case 'delta': {
           const delta = readText(event.data);
+          this.#leaveStepsBehind(runId);
           // Buffered BEFORE the store write, and both are synchronous up to
           // here: adapters emit events without awaiting the handler
           // (`void this.#onEvent`), so only the synchronous prefix of each
@@ -2136,6 +2148,7 @@ export class AgentManager {
         }
         case 'thinking': {
           const delta = readText(event.data);
+          this.#leaveStepsBehind(runId);
           // A chunk grows a thought in `segments` where it stands, and every
           // client places it by the same rule (`appendThinkingSegment`) — so
           // it is told in arrival order, from the handler's synchronous
@@ -2161,10 +2174,12 @@ export class AgentManager {
           // under the new message would repeat it.
           const stepId = content !== undefined ? blockIdOf(content) : undefined;
           if (stepId !== undefined) {
-            const running = isRunning(content);
-            this.#trackStep(runId, stepId, running);
-            // A step ended: a message waiting in the queue can go now.
-            if (!running) void this.#deliverAtPause(threadId);
+            if (!readSubagent(event.data)) {
+              const running = isRunning(content);
+              this.#trackStep(runId, stepId, running);
+              // A step ended: a message waiting in the queue can go now.
+              if (!running) void this.#deliverAtPause(threadId);
+            }
             let steps = this.#stepsOfRun.get(runId);
             if (!steps) this.#stepsOfRun.set(runId, (steps = new Map()));
             const shownIn = steps.get(stepId);
@@ -2566,6 +2581,19 @@ function readBeforeText(data: unknown): boolean {
     typeof data === 'object' &&
     'beforeText' in data &&
     (data as { beforeText: unknown }).beforeText === true
+  );
+}
+
+/**
+ * Extract a block event's `subagent` marker: `true` when a subagent took the
+ * step inside itself. It is shown like any other, but the agent is not in it.
+ */
+function readSubagent(data: unknown): boolean {
+  return (
+    data !== null &&
+    typeof data === 'object' &&
+    'subagent' in data &&
+    (data as { subagent: unknown }).subagent === true
   );
 }
 

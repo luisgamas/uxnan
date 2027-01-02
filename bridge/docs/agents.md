@@ -81,8 +81,12 @@ then. The bridge does the same wherever the agent's CLI actually allows it:
   cancelled or sent now — the first one too — however long the agent's current
   step takes, even if it hangs;
 - the **first** queued message goes to the agent when the step it is in (a
-  command, a tool, a subagent reported `running`) **ends** and none is left
-  running (`#deliverAtPause`, `agent-manager.ts`). From that hand-over until
+  command, a tool, a subagent reported `running`) **ends** and it waits for no
+  other (`#deliverAtPause`, `agent-manager.ts`). Only the agent's **own** steps
+  count: what a subagent runs inside itself is marked by the adapter
+  (`subagent` on the block event — Claude Code, from `parent_tool_use_id`), and
+  a step still running when the agent writes on or ends its reply was left
+  running (Codex beside a long command). From that hand-over until
   the agent takes it, it stays in the queue marked `deliveringTurnId` and can
   no longer be taken back (`turn/cancel` refuses);
 - it is placed in the conversation when the agent **reads** it — Claude Code
@@ -95,7 +99,8 @@ then. The bridge does the same wherever the agent's CLI actually allows it:
 - an agent that finished its reply and **waits for work it left in the
   background** (Claude Code, OpenCode 2 — see *When a turn ends*) is at a pause
   too, for as long as that work takes: its adapter says so (`turn_waiting`) and
-  the message goes at once, even while a background subagent is inside a step.
+  the message goes at once, and its answer shows under it, even while a
+  background subagent is inside a step.
   Measured live: answered in about a second, and the wake-up still came;
 - one at a time, in order, one per step end; a message that meets no step end
   before the turn ends (the agent was only writing) runs as the next turn.

@@ -108,8 +108,14 @@ class SteerableAdapter extends BaseAgentAdapter {
   say(threadId: string, turnId: string, text: string): void {
     this.emit({ type: 'delta', threadId, turnId, data: { text } });
   }
-  step(threadId: string, turnId: string, content: Record<string, unknown>): void {
-    this.emit({ type: 'block', threadId, turnId, data: { content } });
+  step(threadId: string, turnId: string, content: Record<string, unknown>, subagent = false): void {
+    const data = { content, ...(subagent ? { subagent } : {}) };
+    this.emit({ type: 'block', threadId, turnId, data });
+  }
+  /** A command a subagent runs inside itself, started or ended. */
+  subagentStep(threadId: string, turnId: string, blockId: string, status: string): void {
+    const content = { type: 'command_execution', blockId, command: 'sleep 30', status };
+    this.step(threadId, turnId, content, true);
   }
   /** A command starts: the agent is inside a step. */
   startStep(threadId: string, turnId: string, blockId = 's1'): void {
@@ -805,8 +811,8 @@ test('a message goes at once to an agent waiting for work it left running', asyn
   try {
     const first = await h.manager.sendTurn(h.threadId, 'start the build');
     h.adapter.say(h.threadId, first.turnId, 'Building; I will report back.');
-    // A subagent it left in the background is inside a step; the agent is not.
-    h.adapter.startStep(h.threadId, first.turnId, 'subagent-step');
+    // A step still runs as it ends its reply: the agent is not in it.
+    h.adapter.startStep(h.threadId, first.turnId, 'left-running');
     h.adapter.wait(h.threadId, first.turnId);
     await tick();
     // Sent while it waits: no step will end for as long as the build takes.
@@ -818,7 +824,7 @@ test('a message goes at once to an agent waiting for work it left running', asyn
     );
     assert.deepEqual(h.adapter.cancelled, [], 'the waiting run was not stopped for it');
 
-    h.adapter.endStep(h.threadId, first.turnId, 'subagent-step');
+    h.adapter.endStep(h.threadId, first.turnId, 'left-running');
     // It answers, inside no step: the next message waits for a pause again…
     h.adapter.say(h.threadId, first.turnId, 'Only the tests.');
     const third = await h.manager.sendTurn(h.threadId, 'thanks');
@@ -848,6 +854,63 @@ test('a message goes at once to an agent waiting for work it left running', asyn
       ['start the build'],
       'one run carried them all',
     );
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('the answer to a message stays under it while a background subagent works on', async () => {
+  const h = await harness();
+  try {
+    const first = await h.manager.sendTurn(h.threadId, 'send an agent');
+    h.adapter.say(h.threadId, first.turnId, 'An agent is on it.');
+    h.adapter.subagentStep(h.threadId, first.turnId, 'inner', 'running');
+    h.adapter.wait(h.threadId, first.turnId);
+    await tick();
+    // The agent reads the message and sets out on the reply, in that order the
+    // CLI reports it: it no longer waits, and the message was read.
+    h.adapter.behaviour = 'hold';
+    const second = await h.manager.sendTurn(h.threadId, 'what is 17+25?');
+    await waitFor(() => h.adapter.release !== undefined);
+    h.adapter.wait(h.threadId, first.turnId, false);
+    h.adapter.release!(true);
+    await waitFor(() => h.manager.activeTurnId(h.threadId) === second.turnId);
+    h.adapter.say(h.threadId, first.turnId, '42');
+    // The subagent's step settles where it was shown, in the earlier turn.
+    h.adapter.subagentStep(h.threadId, first.turnId, 'inner', 'completed');
+    h.adapter.complete(h.threadId, first.turnId);
+    await waitFor(async () => (await h.store.getTurn(second.turnId)).status === 'completed');
+
+    const [earlier, later] = [
+      await h.store.getTurn(first.turnId),
+      await h.store.getTurn(second.turnId),
+    ];
+    assert.equal(earlier.messages[1]!.content, 'An agent is on it.');
+    assert.equal(later.messages[1]!.content, '42');
+    assert.equal(stepsOf(later.messages[1]!).length, 0);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('a step that goes on without the agent holds no message back', async () => {
+  const h = await harness();
+  try {
+    const first = await h.manager.sendTurn(h.threadId, 'work');
+    // A subagent in the background, and a command of its own left running: it
+    // writes on beside both, then takes a step it does wait for.
+    h.adapter.subagentStep(h.threadId, first.turnId, 'inner', 'running');
+    h.adapter.startStep(h.threadId, first.turnId, 'left-running');
+    h.adapter.say(h.threadId, first.turnId, 'Both are running.');
+    h.adapter.startStep(h.threadId, first.turnId, 'own');
+    const second = await h.manager.sendTurn(h.threadId, 'and the tests?');
+    // The end of a subagent's step is no pause of the agent's.
+    h.adapter.subagentStep(h.threadId, first.turnId, 'inner', 'completed');
+    await tick();
+    assert.deepEqual(h.manager.queueState(h.threadId).queuedTurnIds, [second.turnId]);
+
+    h.adapter.endStep(h.threadId, first.turnId, 'own');
+    await waitFor(() => h.manager.activeTurnId(h.threadId) === second.turnId);
   } finally {
     await h.cleanup();
   }
