@@ -4,6 +4,8 @@ All notable changes to the bridge daemon are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.0.60-alpha.20270102] - 20270102
 ### Fixed
 
 - **A message sent while a background subagent works shows its answer under it
