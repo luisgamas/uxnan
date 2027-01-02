@@ -4,6 +4,15 @@ All notable changes to the bridge daemon are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+
+- **A message sent while a background subagent works shows its answer under it
+  again** (Claude Code). The agent read it and answered at once, but the steps
+  the subagent was taking counted as the agent's own, so the message was placed
+  only when they ended — minutes later, below its own answer, on every client.
+- **A queued message no longer waits for work the agent is not waiting for**: a
+  background subagent's steps (Claude Code), or a command left running while
+  the agent goes on (Codex). It goes in when the agent's own step ends.
 
 ## [0.0.59-alpha.20261230] - 20261230
 ### Fixed

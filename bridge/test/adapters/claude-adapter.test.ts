@@ -1617,8 +1617,11 @@ test('ClaudeCodeAdapter flags a subagent block landing mid-text as beforeText', 
   assert.equal(boundaries.length, 1);
   // the subagent block that landed mid-run is flagged beforeText…
   assert.equal((activityBlocks[0]!.data as { beforeText?: boolean }).beforeText, true);
+  // …and as the subagent's, whose steps the agent itself is not inside…
+  assert.equal((activityBlocks[0]!.data as { subagent?: boolean }).subagent, true);
   // …the sequential main block is not
   assert.equal((activityBlocks[1]!.data as { beforeText?: boolean }).beforeText, undefined);
+  assert.equal((activityBlocks[1]!.data as { subagent?: boolean }).subagent, undefined);
   // and the main text run streamed whole, never polluted by subagent content
   const deltas = events
     .filter((e) => e.type === 'delta')

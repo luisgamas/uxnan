@@ -3335,6 +3335,11 @@ bloquea.
 // #enqueueTurn -> SIEMPRE a la cola (queued)
 // #onEvent(block con blockId) -> #trackStep(run, paso, isRunning) ; si el paso
 //   TERMINO -> #deliverAtPause
+//   Solo cuentan los pasos en que esta EL AGENTE: los que un subagente da por
+//   dentro llegan marcados (`data.subagent`) y no retienen nada — si el agente
+//   lo espera, ya esta dentro del paso que lo lanzo — y un paso que sigue
+//   corriendo cuando el agente vuelve a escribir o termina su respuesta lo dejo
+//   atras (#leaveStepsBehind)
 //
 // #deliverAtPause: entrega el PRIMERO de la cola, de uno en uno, cuando
 //   adapter.capabilities.steering && adapter.steerTurn
@@ -3346,7 +3351,7 @@ bloquea.
 //     sin un "Enviar ahora" deteniendo el turno
 //   entregando -> sigue en queuedTurnIds, marcado deliveringTurnId (ya no se
 //                 puede editar ni cancelar: turn/cancel lo rechaza)
-//   tomado     -> espera a que los pasos en curso de la ejecucion terminen
+//   tomado     -> espera a que los pasos en curso del agente terminen
 //                 (#stepsSettled; el fin de la ejecucion tambien libera) y
 //                 entonces #handOff: el turno en curso termina ahi (completed,
 //                 con lo dicho hasta ese momento, continuedIn) y el mensaje pasa

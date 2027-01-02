@@ -1283,6 +1283,12 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
       // their tool blocks still feed the work log, but their text/usage must
       // never fold into the main message or close the main text run.
       const subagent = event.parentToolUseId !== undefined;
+      // Where a step this line reports goes: before the text run it lands in,
+      // and marked when a subagent took it — the agent itself is not inside it.
+      const placement = {
+        ...(openTextIndex !== undefined ? { beforeText: true } : {}),
+        ...(subagent ? { subagent: true } : {}),
+      };
       if (event.kind === 'permission_request' && event.permission) {
         answerPermission(event.permission);
         return;
@@ -1302,10 +1308,7 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
               type: 'block',
               threadId,
               turnId,
-              data: {
-                content: started,
-                ...(openTextIndex !== undefined ? { beforeText: true } : {}),
-              },
+              data: { content: started, ...placement },
             });
           }
         }
@@ -1346,10 +1349,7 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
                 type: 'block',
                 threadId,
                 turnId,
-                data: {
-                  content,
-                  ...(openTextIndex !== undefined ? { beforeText: true } : {}),
-                },
+                data: { content, ...placement },
               });
             }
             continue;
@@ -1361,10 +1361,7 @@ export class ClaudeCodeAdapter extends BaseAgentAdapter {
             type: 'block',
             threadId,
             turnId,
-            data: {
-              content,
-              ...(openTextIndex !== undefined ? { beforeText: true } : {}),
-            },
+            data: { content, ...placement },
           });
         }
       }
